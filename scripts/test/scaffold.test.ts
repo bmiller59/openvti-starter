@@ -36,6 +36,7 @@ test("scaffold copies without node_modules, renames, and refuses an existing fol
   const root = mkdtempSync(join(tmpdir(), "scaffold-"));
   mkdirSync(join(root, "templates/t/src"), { recursive: true });
   mkdirSync(join(root, "templates/t/node_modules/x"), { recursive: true });
+  mkdirSync(join(root, "templates/t/android/app"), { recursive: true });
   writeFileSync(join(root, "templates/t/package.json"), '{"name":"@starter/t","version":"1.0.0"}');
   writeFileSync(join(root, "templates/t/src/a.ts"), "export {};");
   mkdirSync(join(root, "apps"));
@@ -43,6 +44,7 @@ test("scaffold copies without node_modules, renames, and refuses an existing fol
   assert.equal(JSON.parse(readFileSync(join(root, "apps/demo/package.json"), "utf8")).name, "@apps/demo");
   assert.ok(existsSync(join(root, "apps/demo/src/a.ts")));
   assert.equal(existsSync(join(root, "apps/demo/node_modules")), false);
+  assert.equal(existsSync(join(root, "apps/demo/android")), false);
   assert.throws(() => scaffold(root, "t", "demo"), /already exists/);
   assert.throws(() => scaffold(root, "nope", "other"), /no template/);
 });
@@ -55,6 +57,11 @@ test("nextSteps: a browser starter states the origin rule and the override; a No
   assert.match(web, /3000-3009, 3050, 4000-4009, 4173, 5173-5183 and 8000-8009/);
   assert.match(web, /CORS_ORIGINS_TOML='"http:\/\/localhost:4200"' npm run reset && npm run up/);
   assert.match(web, /dev-proxy\.ts/);
+  const mobile = nextSteps("hello-mobile", "my-app", "@apps/my-app");
+  assert.match(mobile, /npm run dev -w @apps\/my-app/);
+  assert.match(mobile, /adb reverse tcp:5173 tcp:5173/);
+  assert.match(mobile, /approvals:setup/);
+  assert.doesNotMatch(web, /adb reverse/);
   const node = nextSteps("hello-node", "my-app", "@apps/my-app");
   assert.match(node, /npm start -w @apps\/my-app/);
   assert.doesNotMatch(node, /CORS/);

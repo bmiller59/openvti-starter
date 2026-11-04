@@ -17,6 +17,11 @@ Labels: **[V]** verified in source or live while preparing this kit, **[D]** sta
 
 Only A is demonstrated, and only with a software stand-in.
 
+**A local-mode variant of A, without a wallet:** [`templates/hello-mobile`](../templates/hello-mobile) carries the VTA-signed request from the requester's screen to the phone in a
+QR code, not over messaging. The phone reaches the VTA through the laptop's dev server (USB `adb reverse`), so `MODE=local` is enough. The cost is that the phone
+uses a copy of the demo's software approver key (the DID named on the VTA's first boot) instead of a key it generated, and its biometric is an app-level gate. It is
+built and unit-tested; it has not been run on a phone **[unverified]**.
+
 ## Pattern A, step by step
 
 1. Run `MODE=tunnel` so the VTA has a public `did:webvh` DID and a mediator ([MODES.md](MODES.md)). Local mode cannot work: the DID names `localhost`, which a phone cannot reach and

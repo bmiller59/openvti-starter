@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#1f6feb" />
+    <title>Pocket approver</title>
+    <style>
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 32rem; margin: 0 auto; padding: max(1rem, env(safe-area-inset-top)) 1rem 2rem; }
+      pre { padding: .6rem; overflow: auto; border-radius: 6px; background: rgba(127, 127, 127, .15); font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+      button { font: inherit; padding: .55rem 1rem; margin: .2rem .2rem .2rem 0; min-height: 44px; }
+      textarea, input { font: inherit; width: 100%; box-sizing: border-box; padding: .4rem; }
+      #code { font: 1.6rem/1.2 ui-monospace, monospace; letter-spacing: .3em; text-transform: lowercase; text-align: center; }
+      video { width: 100%; border-radius: 6px; background: #000; }
+      .small { font-size: 13px; opacity: .8; overflow-wrap: anywhere; }
+      .warn { color: #b35900; }
+      details { margin: .6rem 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Pocket approver</h1>
+      <p class="small">Approves a VTA consent request from this phone. DEV ONLY: the approver key is a copy of <code>.vta/approver.json</code>.</p>
+      <p id="who" class="small">loading...</p>
+
+      <section id="key-setup" hidden>
+        <p class="warn">No approver key. On the laptop run <code>npm run approvals:setup</code> and open this page from <code>npm run dev</code>,
+          or paste the contents of <code>.vta/approver.json</code> (kept in this app's local storage).</p>
+        <textarea id="key-paste" rows="3" placeholder='{"did":"did:key:...","privateKeyMultibase":"z..."}'></textarea>
+        <button id="key-save">Use this key</button>
+      </section>
+
+      <section id="get">
+        <button id="scan">Scan the laptop's QR</button>
+        <button id="fetch">Fetch from the laptop</button>
+        <video id="video" muted hidden></video>
+        <details>
+          <summary>Paste instead</summary>
+          <textarea id="paste" rows="4" placeholder="the QR text: a task-consent request, or a link to one"></textarea>
+          <button id="use-paste">Verify pasted request</button>
+        </details>
+      </section>
+
+      <section id="request" hidden>
+        <h2>Approval requested</h2>
+        <pre id="details"></pre>
+        <label for="code">Type the 6-character code shown on the laptop</label>
+        <input id="code" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="6" />
+        <button id="approve">Approve</button>
+        <button id="deny">Deny</button>
+      </section>
+
+      <pre id="out">scan the QR on the laptop (http://localhost:5173/laptop.html there)</pre>
+      <p id="env" class="small"></p>
+    </main>
+    <script type="module" src="/src/phone.ts"></script>
+  </body>
+</html>

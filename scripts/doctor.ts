@@ -14,7 +14,7 @@ import { runtimeModeError } from "./lib/binary.js";
 import { anyRunning, binaryChecks } from "./lib/binary-run.js";
 import { modeLine, parseModeFlags } from "./lib/modes.js";
 import {
-  blocking, cloudflaredCheck, imagesToBuild, type Check, dockerCheck, DEV_PORTS, devPortCheck, formatChecks, imageChecks, imagesNeeded, CORS_PORTS, DEV_SCAN_RANGES, MEDIATOR_PORT, mediatorPortCheck, viteOriginCheck,
+  adbCheck, blocking, cloudflaredCheck, imagesToBuild, type Check, dockerCheck, DEV_PORTS, devPortCheck, formatChecks, imageChecks, imagesNeeded, CORS_PORTS, DEV_SCAN_RANGES, MEDIATOR_PORT, mediatorPortCheck, viteOriginCheck,
   cpuCheck, diskCheck, dockerVmCheck, ramSwapCheck, memoryCheck, nodeCheck, STACK_PORTS, stackPortCheck, summary, vtiCheckout,
 } from "./lib/doctor.js";
 import { limitsFromEnv, type BuildLimits } from "./lib/build-limits.js";
@@ -148,6 +148,7 @@ export async function runChecks(o: DoctorOptions): Promise<Check[]> {
       if (p.port === 4000 && isBusy) { free = undefined; for (let c = 4001; c < 4020 && free === undefined; c++) if (!(await busy(c))) free = c; }
       out.push(devPortCheck({ port: p.port, what: p.what, busy: isBusy, ownStack: false, use: p.use, server: "server" in p }, free));
     }
+    out.push(adbCheck(have("adb")));
   }
   return out;
 }

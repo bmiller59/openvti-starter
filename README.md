@@ -82,6 +82,7 @@ plus approving a gated task from a second key ([docs/APPROVALS.md](docs/APPROVAL
 | `templates/tsp-ping` | Browser page that sends a TSP ping to the VTA (`MODE=tunnel`; sends a TSP ping and shows the pong, see docs/MESSAGING.md). |
 | `templates/mcp-agent` | Stub for an AI agent with a scoped VTA identity. |
 | `templates/polls` | CLI and offline demo for community polls (create, list, vote, results, close). The pinned VTC does not serve elections: runs against a mock. |
+| `templates/hello-mobile` | Phone approver for the approvals demo (Capacitor for Android, or the phone's browser): scan the consent QR, verify, biometric, sign. |
 | `scripts/` | The npm commands (`up`, `hello`, `vtc:*`, `farm:*`, `vta:call`, checks). |
 | `docker-compose.yml`, `docker/` | Local VTA and VTC. |
 | `docs/` | Everything else: see the [docs index](docs/README.md). |
@@ -107,6 +108,7 @@ public, ephemeral quick-tunnel URLs, for messaging and TSP; heavy first build) o
 | [`templates/hello-node`](templates/hello-node), [`templates/hello-web`](templates/hello-web) | `npm run new -- my-app --from hello-node` (or `hello-web`) | The smallest apps: sign in, `whoami`, memory put/list; a one-button page. Start here. |
 | [`templates/inbox-verifier`](templates/inbox-verifier) | `npm run demo -w @starter/inbox-verifier` | Servers that accept signed Trust Tasks. Works offline, no VTA needed. |
 | [`templates/web-vta-app`](templates/web-vta-app) | `npm run dev -w @starter/web-vta-app` | Browser apps that talk to the VTA. Optional wallet. |
+| [`templates/hello-mobile`](templates/hello-mobile) | `npm run new -- my-approver --from hello-mobile` | "Pocket approver": the laptop shows a consent request as a QR plus match code, the phone verifies it, asks for a biometric and sends the signed decision ([APPROVALS.md](docs/APPROVALS.md)). Runs in a phone browser over `adb reverse`, or as a Capacitor Android app. No phone was used to build it; see its README for what is verified. |
 | [`templates/mcp-agent`](templates/mcp-agent) | see its README | AI agents with a scoped VTA identity. Partial: a stub. |
 | [`templates/polls`](templates/polls) | `npm run demo -w @starter/polls` | Community polls (VTI elections): create, list, vote, results, close. Offline against a mock; the pinned VTC does not serve elections, so not verified live. |
 | [`templates/community-dashboard`](templates/community-dashboard) | `npm run dev -w @starter/community-dashboard` | A React + TypeScript dashboard for the whole member journey with a VTC, no session: visit, apply (with a signed-request preview), pending (polls every 10 s, withdraw), member (card, directory, my card, renew, leave), re-apply, plus an "Under the hood" log of every Trust Task call. Its membership card has a per-mode "Credential delivery" note. Needs a VTC. Driven end to end in headless Chromium against the local stack; states are marked verified/inferred in its README. |
