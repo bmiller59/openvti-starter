@@ -10,7 +10,7 @@ for Android. The same page also runs as a plain web page (PWA-style) in the phon
 
 Labels: **[verified]** run while building this template; **[emulator]** run on an Android 15 (API 35, Google Play) emulator against a
 mock VTA (a real did:webvh log and real signatures, but no real auth, ACLs or task execution); **[unverified]** not tried. No physical
-phone and no live VTA were used for the Android app.
+phone and no live VTA were used for the Android app. On 2026-11-22 the protocol code (`src/flow.ts`) alone was also run against a live local VTA 0.83.0 / VTC 0.31.0 with a stubbed gate **[verified]**; the pages, camera and biometric were not. See [docs/MOBILE-APP.md](../../docs/MOBILE-APP.md) for the full table.
 
 ## Run the demo (laptop + phone browser, no Android SDK)
 
