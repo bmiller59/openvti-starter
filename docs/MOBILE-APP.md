@@ -6,10 +6,10 @@ Back to the [docs index](README.md). Read [SECURITY.md](SECURITY.md) first.
 
 Create your own copy with `npm run new` and pick `hello-mobile`. The template's own [README](../templates/hello-mobile/README.md) has the full run steps.
 
-## Why Capacitor, not keyring-wallet
+## Why Capacitor, not a native wallet app
 
 - The client packages are browser TypeScript, so the web code carries over to a phone almost unchanged.
-- keyring-wallet needs Node 20 only, JDK 17, Android Studio, Xcode and a first native build, and it reaches a VTA only over DIDComm through a mediator. That needs `MODE=tunnel`, which the event plan keeps out of the room. It stays a good optional stretch (for example as the approver in tunnel mode), not the base.
+- A native wallet app needs Node 20, JDK 17, Android Studio, Xcode and a first native build, and it reaches a VTA only over DIDComm through a mediator. That needs `MODE=tunnel`, which the event plan keeps out of the room. Such an app stays a good optional stretch (for example as the approver in tunnel mode), not the base.
 - A PWA needs no toolchain and is the fallback: the same pages run in a phone browser.
 
 ## Ways to run it
