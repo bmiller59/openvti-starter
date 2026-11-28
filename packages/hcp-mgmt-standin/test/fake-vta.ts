@@ -1,0 +1,424 @@
+// A fake VTA for the stand-in's tests and the end-to-end example.
+//
+// The agent's side is the vendored reference provider (examples/hcp-demo-ts,
+// in the agent client's test/reference/), used as it is: grants/request with
+// its hold, entries/query, and the person's approve or decline. The reference
+// provider has no consent request, audit/read, summary, tokenless revoke or
+// create, so this fake adds them around it, in the VTA's shapes:
+//
+//   - a held grant request raises a task-consent/request to the Management
+//     Client: VTA-signed (authentication), `parentThreadId` = the held thread,
+//     the six VTI hcp.md §5.1 effect kinds, no grantId;
+//   - a task-consent/decision (assertionMethod, by the admin DID, echoing the
+//     challenge and digest) approves or declines the hold;
+//   - tokenless governance from the admin DID only (question 56): revoke,
+//     audit/read, disclosures/summary, entries/create (person-declared);
+//   - audit events in hcp/_shared/0.1 AuditEvent shape: grant.issued,
+//     context.read (with `disclosed`), context.created, grant.revoked,
+//     revocation.notified (`data.outcome`);
+//   - the revocation notice goes to the agent only when something was
+//     disclosed under the grant, and only when the test says (`deliverNotices`),
+//     so "Telling…" can be seen first.
+//
+// Entries the Management Client creates are added to the reference provider's
+// query answers here (its store is not reachable): the reply is re-signed by
+// the VTA's own key.
+
+import { createHash } from "node:crypto";
+
+import { base58 } from "@scure/base";
+import { rejectWith, respondWith, type SpecPolicy, type TrustTaskDocument } from "@openvtc/trust-tasks/runtime";
+import { canonicalize, DataIntegrityProofVerifier, signTrustTask } from "@openvtc/trust-tasks-proof";
+import { TspConsumer, advertisedSender, packTrustTask, unpackTrustTask } from "@openvtc/trust-tasks-tsp";
+import * as auditRead from "@openvtc/trust-tasks/hcp/audit/read/0.1/payload";
+import * as summaryTask from "@openvtc/trust-tasks/hcp/disclosures/summary/0.1/payload";
+import * as create from "@openvtc/trust-tasks/hcp/entries/create/0.1/payload";
+import * as query from "@openvtc/trust-tasks/hcp/entries/query/0.1/payload";
+import * as grantRequest from "@openvtc/trust-tasks/hcp/grants/request/0.1/payload";
+import * as revoke from "@openvtc/trust-tasks/hcp/grants/revoke/0.1/payload";
+import * as revoked from "@openvtc/trust-tasks/hcp/grants/revoked/0.1/payload";
+import * as consentDecision from "@openvtc/trust-tasks/task-consent/decision/0.2/payload";
+import * as consentRequest from "@openvtc/trust-tasks/task-consent/request/0.1/payload";
+import type { Carrier } from "@starter/hcp-agent-client";
+
+import { proofPurposeOf, schemaValidator, type AuditEvent, type Effect } from "../src/index.js";
+// The reference provider and its harness, from the agent client's tests (see README, "Shared pieces").
+import { World, referenceCarrier } from "../../hcp-agent-client/test/harness.js";
+
+export { ASK, PURPOSE, World } from "../../hcp-agent-client/test/harness.js";
+
+const NEUTRAL_DENIAL = "The request is not authorized.";
+const GRANT_LIFETIME = 4 * 3600;
+const CONSENT_LIFETIME = 300;
+
+/** Builds the effects for a held request; the default is the §5.1 contract in the contract's order. */
+export type EffectsFor = (ask: grantRequest.Payload, client: { id: string; name: string; operator: { id: string; name: string } }, expiresAt: string) => Effect[];
+
+export const defaultEffects: EffectsFor = (ask, client, expiresAt) => {
+  const effects: Effect[] = [
+    { kind: "hcpClient", summary: `${client.name}, run by ${client.operator.name}`, detail: { clientId: client.id, name: client.name, operator: client.operator } },
+  ];
+  const purposes = new Map<string, string>();
+  for (const a of ask.access as { actions?: string[]; categories?: string[]; purposes?: { code: string; description: string }[] }[]) {
+    for (const c of a.categories ?? []) effects.push({ kind: "hcpCategory", summary: `${(a.actions ?? ["read"]).join(", ")} ${c}`, detail: { category: c, description: c.replace(/_/g, " "), actions: a.actions ?? ["read"] } });
+    for (const p of a.purposes ?? []) purposes.set(p.code, p.description);
+  }
+  for (const [purpose, description] of purposes) effects.push({ kind: "hcpPurpose", summary: `For: ${description}`, detail: { purpose, description } });
+  if (purposes.size === 0) effects.push({ kind: "hcpPurpose", summary: "You choose what it may use your context for", detail: { choose: true, description: "The request names no purpose" } });
+  effects.push(
+    { kind: "hcpUseUntil", summary: "Each answer usable for up to 1 hour", detail: { maxUseSeconds: 3600 } },
+    { kind: "hcpGrantTerm", summary: `Temporary, until ${expiresAt}`, detail: { persistence: "temporary", expiresAt } },
+    { kind: "hcpDirectives", summary: "Does not follow your directives yet", detail: { followsDirectives: false } },
+  );
+  return effects;
+};
+
+interface PendingConsent {
+  threadId: string;
+  clientVid: string;
+  challenge: string;
+  payloadDigest: string;
+  expiresAt: number;
+}
+
+export interface FakeVtaOptions {
+  effectsFor?: EffectsFor;
+  /** Refuse hcp/audit/read (an older VTA): the stand-in then falls back to the summary. */
+  auditReadRefused?: boolean;
+}
+
+export class FakeVta {
+  readonly world: World;
+  readonly events: AuditEvent[] = [];
+  /** Every consent request sent, and the Management Client's answer to it. */
+  readonly consentLog: { request: TrustTaskDocument<consentRequest.Payload>; status: string | undefined }[] = [];
+  /** Where a consent request is pushed: the Management Client's `receive`. */
+  pushConsent?: (wire: Uint8Array) => Promise<Uint8Array | undefined>;
+  /** Where a revocation notice is pushed: the agent client's `receive`. */
+  pushNotice?: (wire: Uint8Array) => Promise<Uint8Array | undefined>;
+  readonly agentCarrier: Carrier;
+  readonly mgmtCarrier: Carrier;
+
+  private readonly options: FakeVtaOptions;
+  private readonly pending = new Map<string, PendingConsent>();
+  private readonly raised = new Set<string>();
+  private readonly created: { entryId: string; category: string; value: string }[] = [];
+  private readonly consumer: TspConsumer;
+  private readonly specs: Record<string, SpecPolicy> = {
+    [revoke.TYPE_URI]: revoke.SPEC,
+    [auditRead.TYPE_URI]: auditRead.SPEC,
+    [summaryTask.TYPE_URI]: summaryTask.SPEC,
+    [create.TYPE_URI]: create.SPEC,
+    [consentDecision.TYPE_URI]: consentDecision.SPEC,
+  };
+
+  constructor(world = new World(), options: FakeVtaOptions = {}) {
+    this.world = world;
+    this.options = options;
+    const P = world.provider;
+    const M = world.management;
+    this.consumer = new TspConsumer({
+      recipientVid: P.vid,
+      decryptionKey: P.encPriv,
+      signingKey: P.sigPriv,
+      resolveSender: (vid) => {
+        const p = world.byVid(vid);
+        return { encryptionKey: p.encPub, signingKey: p.sigPub };
+      },
+      proofVerifier: new DataIntegrityProofVerifier({ now: world.clock.now }),
+      payloadValidator: schemaValidator,
+      now: world.clock.now,
+      newErrorId: world.ids.next,
+    });
+    const reference = referenceCarrier(world);
+    this.agentCarrier = async (wire, context) => this.fromAgent(wire, await reference(wire, context));
+    this.mgmtCarrier = async (wire) => {
+      const sender = world.byVid(advertisedSender(wire)!);
+      const unpacked = await unpackTrustTask(wire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: sender.sigPub } });
+      const spec = this.specs[unpacked.document.type.split("#")[0]!];
+      if (spec === undefined) throw new Error(`the fake VTA has no Management Client handler for ${unpacked.document.type}`);
+      const received = await this.consumer.consume(unpacked, spec, (doc) => this.governance(doc as TrustTaskDocument<any>, M.vid) as never);
+      if (received.reply === undefined) throw new Error(`no reply: ${received.outcome.kind}`);
+      return this.consumer.packReply(received);
+    };
+  }
+
+  // ── The agent's side: the reference provider, watched ──────────────────────
+
+  private async fromAgent(requestWire: Uint8Array, replyWire: Uint8Array): Promise<Uint8Array> {
+    const { provider: P, contextClient: C } = this.world;
+    const request = (await unpackTrustTask(requestWire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } })).document as unknown as TrustTaskDocument<any>;
+    const reply = (await unpackTrustTask(replyWire, { recipientVid: C.vid, keys: { receiverDecryptionKey: C.encPriv, senderSigningKey: P.sigPub } })).document as unknown as TrustTaskDocument<any>;
+    const type = request.type.split("#")[0];
+    const threadId = request.threadId ?? request.id;
+    const agentVid = request.issuer!;
+
+    if (type === grantRequest.TYPE_URI) {
+      const hold = this.world.held.get(threadId);
+      if (hold?.state === "pending" && !this.raised.has(threadId)) {
+        this.raised.add(threadId);
+        await this.raiseConsent(threadId, agentVid, request.payload as grantRequest.Payload);
+      }
+      if (reply.type === grantRequest.RESPONSE_TYPE_URI) {
+        const grant = (reply.payload as grantRequest.Response).grant;
+        if (!this.events.some((e) => e.eventType === "grant.issued" && e.grantId === grant.grantId)) {
+          this.audit("grant.issued", { role: "context-client", id: agentVid }, grant.grantId, { data: { modality: "task-consent", acr: "did-proof" } });
+        }
+      }
+      return replyWire;
+    }
+
+    if (type === query.TYPE_URI && reply.type === query.RESPONSE_TYPE_URI) {
+      const p = request.payload as query.Payload;
+      const grant = this.world.grants.find((g) => g.client === request.issuer && g.status === "active" && g.purposes.includes(p.purpose))!;
+      const asked = (p.categories ?? grant.categories) as string[];
+      const payload = structuredClone(reply.payload) as { entries: Record<string, unknown>[]; retrievalId: string };
+      const useUntil = this.world.clock.plus(3600);
+      for (const c of this.created.filter((e) => asked.includes(e.category))) {
+        payload.entries.unshift({
+          ref: `hcp-ref-${c.entryId.slice(-4)}`,
+          version: 1,
+          content: { profile: "https://hcp.example/spec/profiles/general-context/2.0", value: c.value, language: "en" },
+          assertion: { declarationType: "person-declared" },
+          classification: { categories: [c.category] },
+          standing: { assurance: "authenticated", confirmed: true },
+          useUntil,
+        });
+      }
+      const disclosed = payload.entries.map((e) => ({ entryId: entryIdOf(String(e.ref)), version: 1, useUntil: String(e.useUntil) }));
+      this.audit("context.read", { role: "context-client", id: agentVid }, grant.grantId, {
+        categories: asked,
+        purpose: p.purpose,
+        disclosed,
+        participants: { retrievalId: payload.retrievalId },
+      });
+      if (payload.entries.length === (reply.payload as { entries: unknown[] }).entries.length) return replyWire;
+      const { proof: _proof, ...unsigned } = reply;
+      const resigned = signTrustTask({ ...unsigned, payload }, P.signer, { proofPurpose: "authentication", created: new Date(Date.parse(reply.issuedAt!)) });
+      return packTrustTask(resigned as unknown as Record<string, unknown>, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } });
+    }
+    return replyWire;
+  }
+
+  /** The VTA raises a task-consent/request to the person's Management Client for a newly held request. */
+  private async raiseConsent(threadId: string, clientVid: string, ask: grantRequest.Payload): Promise<void> {
+    const { world } = this;
+    const P = world.provider;
+    const M = world.management;
+    const registration = world.registeredClients.get(clientVid)!;
+    const grantExpiresAt = world.clock.plus(GRANT_LIFETIME);
+    const challenge = createHash("sha256").update(`challenge:${threadId}`).digest("hex");
+    const digest = createHash("sha256").update(challenge).update(canonicalize(ask as unknown as Record<string, unknown>)).digest();
+    const payloadDigest = `z${base58.encode(Uint8Array.from([0x12, 0x20, ...digest]))}`;
+    const expiresAt = world.clock.plus(CONSENT_LIFETIME);
+    const effects = (this.options.effectsFor ?? defaultEffects)(ask, { id: clientVid, ...registration }, grantExpiresAt);
+    const payload: consentRequest.Payload = {
+      challenge,
+      taskType: grantRequest.TYPE_URI,
+      payloadDigest,
+      sideEffects: "mutating",
+      exposure: { discloses: "secret", actsAsSubject: false },
+      effects,
+      requester: clientVid,
+      approverSet: "owner",
+      minApprovals: 1,
+      excludeRequester: true,
+      expiresAt,
+    } as consentRequest.Payload;
+    const id = world.ids.next();
+    const doc = signTrustTask(
+      { id, type: `${consentRequest.TYPE_URI}#request`, issuer: P.vid, recipient: M.vid, issuedAt: world.clock.tick(), threadId: id, parentThreadId: threadId, payload } as TrustTaskDocument<consentRequest.Payload>,
+      P.signer,
+      { proofPurpose: "authentication", created: new Date(world.clock.now()) },
+    );
+    this.pending.set(challenge, { threadId, clientVid, challenge, payloadDigest, expiresAt: Date.parse(expiresAt) });
+    const entry: { request: TrustTaskDocument<consentRequest.Payload>; status: string | undefined } = { request: doc, status: undefined };
+    this.consentLog.push(entry);
+    if (this.pushConsent === undefined) return;
+    const wire = await packTrustTask(doc as unknown as Record<string, unknown>, { senderVid: P.vid, receiverVid: M.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: M.encPub } });
+    const replyWire = await this.pushConsent(wire);
+    if (replyWire === undefined) return;
+    const reply = (await unpackTrustTask(replyWire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: M.sigPub } })).document as unknown as TrustTaskDocument<any>;
+    entry.status = reply.payload?.status ?? reply.payload?.code;
+  }
+
+  // ── The Management Client's side ───────────────────────────────────────────
+
+  private governance(doc: TrustTaskDocument<any>, adminVid: string): TrustTaskDocument<unknown> {
+    const { world } = this;
+    const P = world.provider;
+    const reply = (payload: unknown) => signTrustTask(respondWith(doc, world.ids.next(), payload, world.clock.tick), P.signer, { proofPurpose: "authentication", created: new Date(world.clock.now()) }) as TrustTaskDocument<unknown>;
+    const refuse = (code: string, message = NEUTRAL_DENIAL) =>
+      signTrustTask(rejectWith(doc, world.ids.next(), { code, message, retryable: false }, world.clock.tick) as TrustTaskDocument<unknown>, P.signer, { proofPurpose: "authentication", created: new Date(world.clock.now()) });
+    const type = doc.type.split("#")[0];
+    const p = doc.payload;
+
+    // Only the enrolled admin DID, by its request proof (question 56; VTI hcp.md §4.4).
+    if (doc.issuer !== adminVid) return refuse("permissionDenied");
+    if (type === consentDecision.TYPE_URI) {
+      if (proofPurposeOf(doc) !== "assertionMethod") return refuse("permissionDenied");
+      const pending = this.pending.get(p.challenge);
+      if (pending === undefined || pending.payloadDigest !== p.payloadDigest) return refuse("task-consent/decision:challengeMismatch", "The challenge does not match a pending request.");
+      if (world.clock.now() > pending.expiresAt) return refuse("expired", "The consent request has expired.");
+      this.pending.delete(p.challenge);
+      if (p.decision === "approve") world.personApproves(pending.threadId);
+      else world.personDeclines(pending.threadId);
+      return reply({ status: p.decision === "approve" ? "granted" : "denied", payloadDigest: p.payloadDigest });
+    }
+    if (proofPurposeOf(doc) !== "authentication") return refuse("permissionDenied");
+    if (p.accessToken !== undefined) return refuse("permissionDenied"); // this fake takes the tokenless path only
+
+    switch (type) {
+      case revoke.TYPE_URI: {
+        const grant = world.grants.find((g) => g.grantId === p.grantId);
+        if (grant === undefined) return refuse("permissionDenied");
+        if (grant.status === "active") {
+          grant.status = "revoked";
+          grant.revokedAt = world.clock.iso();
+          this.audit("grant.revoked", { role: "management-client", id: adminVid }, grant.grantId, {});
+        }
+        return reply({});
+      }
+      case auditRead.TYPE_URI: {
+        if (this.options.auditReadRefused) return refuse("unsupportedType", "hcp/audit/read is not served.");
+        const matching = this.events.filter(
+          (e) =>
+            (p.client === undefined || this.clientOf(e) === p.client) &&
+            (p.eventType === undefined || e.eventType === p.eventType) &&
+            (p.from === undefined || Date.parse(e.timestamp) >= Date.parse(p.from)) &&
+            (p.to === undefined || Date.parse(e.timestamp) < Date.parse(p.to)),
+        );
+        const start = p.cursor === undefined ? 0 : Number(p.cursor.slice(1));
+        const limit = p.limit ?? 2; // small pages, so the client's cursor handling is exercised
+        const page = matching.slice(start, start + limit);
+        return reply(start + limit < matching.length ? { events: page, nextCursor: `c${start + limit}` } : { events: page });
+      }
+      case summaryTask.TYPE_URI:
+        return reply({ clients: this.summary(p.client) });
+      case create.TYPE_URI: {
+        if (p.assertion?.declarationType !== "person-declared") return refuse("invalidRequest", "Only person-declared entries are accepted.");
+        const entryId = world.ids.next();
+        for (const category of p.classification.categories as string[]) this.created.push({ entryId, category, value: String(p.content.value) });
+        this.audit("context.created", { role: "management-client", id: adminVid }, null, { entryId, categories: p.classification.categories });
+        // To a Management Client, the entry as stored (HCP 4.2), its provenance recorded by the provider (HCP 3.5).
+        const now = world.clock.iso();
+        const registration = { id: adminVid, name: "The person's app", operator: { id: adminVid, name: "The person" } };
+        return reply({
+          entry: {
+            schema: p.schema,
+            id: entryId,
+            type: ["ContextEntry"],
+            subject: p.subject,
+            content: p.content,
+            classification: p.classification,
+            assertion: p.assertion,
+            record: {
+              status: "active",
+              version: 1,
+              provenance: {
+                assertedBy: { id: adminVid, assurance: "authenticated" },
+                assertedAt: now,
+                source: p.record.provenance.source,
+                submittedByClient: registration,
+                authorizedUnder: "management-client",
+                recordedByProvider: world.provider.vid,
+                recordedAt: now,
+              },
+            },
+          },
+        });
+      }
+      default:
+        return refuse("unsupportedType", `Not served: ${type}`);
+    }
+  }
+
+  /** The client an event belongs to: the grant's client (question 29's assumption). */
+  private clientOf(e: AuditEvent): string | undefined {
+    if (e.grantId === null) return undefined;
+    return this.world.grants.find((g) => g.grantId === e.grantId)?.client;
+  }
+
+  private summary(client?: string): unknown[] {
+    const out: unknown[] = [];
+    for (const [vid, registration] of this.world.registeredClients) {
+      if (client !== undefined && vid !== client) continue;
+      const reads = this.events.filter((e) => e.eventType === "context.read" && this.clientOf(e) === vid && (e.disclosed?.length ?? 0) > 0);
+      if (reads.length === 0) continue; // listed only once it received context
+      const grants = this.world.grants.filter((g) => g.client === vid);
+      const notices = this.events.filter((e) => e.eventType === "revocation.notified" && this.clientOf(e) === vid);
+      const last = notices[notices.length - 1];
+      const useUntils = reads.flatMap((e) => e.disclosed!.map((d) => d.useUntil)).sort();
+      out.push({
+        client: { id: vid, name: registration.name, operator: registration.operator },
+        grants: grants.map((g) => ({ grantId: g.grantId, status: g.status })),
+        categories: [...new Set(reads.flatMap((e) => (e.categories as string[]) ?? []))],
+        purposes: [...new Set(reads.map((e) => e.purpose as string))],
+        entries: new Set(reads.flatMap((e) => e.disclosed!.map((d) => d.entryId))).size,
+        retrievals: reads.length,
+        firstAt: reads[0]!.timestamp,
+        lastAt: reads[reads.length - 1]!.timestamp,
+        usableUntil: last?.data?.outcome === "delivered" ? last.timestamp : (useUntils[useUntils.length - 1] ?? null),
+        notification: (last?.data?.outcome as string | undefined) ?? "none",
+      });
+    }
+    return out;
+  }
+
+  private audit(eventType: string, initiator: { role: string; id: string }, grantId: string | null, extra: { categories?: string[]; purpose?: string; disclosed?: AuditEvent["disclosed"]; data?: Record<string, unknown>; participants?: Record<string, unknown>; entryId?: string }): void {
+    const event: AuditEvent = {
+      eventId: this.world.ids.next(),
+      eventType,
+      timestamp: this.world.clock.iso(),
+      participants: { initiator, provider: { id: this.world.provider.vid }, ...(extra.participants ?? {}) },
+      entryId: extra.entryId ?? null,
+      relatedEntryId: null,
+      purpose: extra.purpose ?? null,
+      purposeDescription: null,
+      grantId,
+    };
+    if (extra.categories !== undefined) event.categories = extra.categories;
+    if (extra.disclosed !== undefined) event.disclosed = extra.disclosed;
+    if (extra.data !== undefined) event.data = extra.data;
+    this.events.push(event);
+  }
+
+  // ── Notices ────────────────────────────────────────────────────────────────
+
+  /**
+   * Send the revocation notice for each revoked grant under which something
+   * was disclosed and that has no final notice yet, and record the outcome.
+   * `abandon` records `abandoned` instead of sending (the agent stayed offline).
+   */
+  async deliverNotices(options: { abandon?: boolean } = {}): Promise<number> {
+    const { world } = this;
+    const P = world.provider;
+    const C = world.contextClient;
+    let sent = 0;
+    for (const grant of world.grants.filter((g) => g.status === "revoked")) {
+      if (this.events.some((e) => e.eventType === "revocation.notified" && e.grantId === grant.grantId)) continue;
+      const reads = this.events.filter((e) => e.eventType === "context.read" && e.grantId === grant.grantId && (e.disclosed?.length ?? 0) > 0);
+      if (reads.length === 0) continue; // nothing disclosed, so no notice is due
+      const lastUseUntil = reads.flatMap((e) => e.disclosed!.map((d) => d.useUntil)).sort().at(-1)!;
+      if (options.abandon || this.pushNotice === undefined) {
+        this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "abandoned", attempts: 1, lastUseUntil } });
+        continue;
+      }
+      const notice = world.request(P, C, `${revoked.TYPE_URI}#request`, { grantId: grant.grantId, noticeId: world.ids.next(), revokedAt: grant.revokedAt! });
+      const wire = await packTrustTask(notice as unknown as Record<string, unknown>, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } });
+      const ackWire = await this.pushNotice(wire);
+      const ack = ackWire === undefined ? undefined : ((await unpackTrustTask(ackWire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } })).document as unknown as TrustTaskDocument<any>);
+      if (ack?.type !== revoked.RESPONSE_TYPE_URI) continue; // not acknowledged: retried on the next call
+      world.clock.tick();
+      this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "delivered", attempts: 1, lastUseUntil } });
+      sent++;
+    }
+    return sent;
+  }
+}
+
+/** A stable urn:uuid for a reference entry's `ref` (the audit log names entries by id). */
+function entryIdOf(ref: string): string {
+  const h = createHash("sha256").update(ref).digest("hex");
+  return `urn:uuid:${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
