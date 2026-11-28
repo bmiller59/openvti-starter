@@ -29,6 +29,7 @@ export {
   type TspSocket,
 } from "./link.js";
 export {
+  GRANT_REVOKED,
   HcpAgentClient,
   MAX_USE_SECONDS,
   NOTICE_RETENTION_SECONDS,

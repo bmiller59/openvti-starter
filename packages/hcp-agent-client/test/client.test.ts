@@ -9,8 +9,8 @@ import { test } from "node:test";
 
 import { signTrustTask } from "@openvtc/trust-tasks-proof";
 
-import { DEFAULT_RETRY_AFTER, iso, pairingNumber, providerFromDidDocument, retryAfterOf, type Pairing } from "../src/index.js";
-import { ASK, PURPOSE, QUERY, World, harness, stepRevoke, tokenDigest } from "./harness.js";
+import { ContextTools, DEFAULT_RETRY_AFTER, GRANT_REVOKED, NO_ACCESS, iso, pairingNumber, providerFromDidDocument, retryAfterOf, type Carrier, type Pairing } from "../src/index.js";
+import { ASK, PURPOSE, QUERY, World, harness, referenceCarrier, stepRevoke, tokenDigest, type Harness } from "./harness.js";
 
 const ERROR = "https://trusttasks.org/spec/trust-task-error/0.6";
 
@@ -161,6 +161,81 @@ test("a query after revoke, before any notice, gets hcp:invalidToken and the cli
   const q = await client.query(outcome.grantId, QUERY);
   assert.deepEqual(q.kind === "refused" && [q.code, q.grantForgotten], ["hcp:invalidToken", true]);
   assert.equal(client.grants().length, 0);
+});
+
+/** A harness whose carrier runs `during` after the provider has answered and before the reply reaches the client. */
+function harnessWithHook() {
+  const world = new World();
+  const inner = referenceCarrier(world);
+  let during: ((h: Harness) => Promise<void>) | undefined;
+  const carrier: Carrier = async (wire, context) => {
+    const reply = await inner(wire, context);
+    const hook = during;
+    during = undefined;
+    if (hook !== undefined) await hook(h);
+    return reply;
+  };
+  const h: Harness = harness({ carrier }, world);
+  return { h, setDuring: (f: (h: Harness) => Promise<void>) => void (during = f) };
+}
+
+test("revocation during an in-flight query: the reply is dropped, nothing is kept, and the tool layer says no access", async () => {
+  const { h, setDuring } = harnessWithHook();
+  const { client, outcome, world } = await granted(h);
+  // The provider has answered the query with entries; before the reply is read, the revocation notice arrives.
+  setDuring(async (x) => {
+    await stepRevoke(world, outcome.grantId);
+    await x.sendNotice(outcome.grantId);
+  });
+  const q = await client.query(outcome.grantId, QUERY);
+  assert.deepEqual(q, { kind: "no-grant", grantId: outcome.grantId });
+  assert.equal(client.grant(outcome.grantId), undefined, "no token, no copies");
+  assert.equal(client.processedNotices().length, 1);
+
+  // Through the tool layer: the model gets the fixed no-access text, not the entries.
+  const { h: h2, setDuring: setDuring2 } = harnessWithHook();
+  const g2 = await granted(h2);
+  const tools = new ContextTools(g2.client, { tools: [{ name: "travel", description: "d", categories: QUERY.categories, purpose: PURPOSE }] });
+  setDuring2(async (x) => {
+    await stepRevoke(g2.world, g2.outcome.grantId);
+    await x.sendNotice(g2.outcome.grantId);
+  });
+  const r = await tools.call("travel", { question: QUERY.query });
+  assert.deepEqual([r.isError, r.text, r.entries], [true, NO_ACCESS, []]);
+});
+
+test("a grant response that arrives after the grant's revocation notice is dropped, its token never stored", async () => {
+  const { h, setDuring } = harnessWithHook();
+  const { client, world } = h;
+  const outcome = await client.requestGrant(ASK, {
+    onHeld: ({ threadId }) => {
+      world.personApproves(threadId);
+      // The resubmission is answered with the grant; the notice for it arrives before that response is read.
+      setDuring(async (x) => {
+        const grantId = world.grants[0]!.grantId;
+        await stepRevoke(world, grantId);
+        await x.sendNotice(grantId);
+      });
+    },
+  });
+  assert.equal(outcome.kind === "refused" && outcome.code, GRANT_REVOKED);
+  assert.deepEqual(client.grants(), []);
+  // A later resubmission on the same thread is refused the same way, whatever the provider answers.
+  const again = await client.resubmit(outcome.threadId);
+  assert.equal(again.kind, "refused");
+  assert.deepEqual(client.grants(), []);
+});
+
+test("query: useUntil is capped from the client's clock when the provider's respondedAt is later", async () => {
+  const world = new World();
+  const BEHIND = 50_000; // within the proofs' 60 s clock allowance
+  const h = harness({ clock: { now: () => world.clock.now() - BEHIND, issue: world.clock.tick, sleep: async (s) => world.clock.advance(s) } }, world);
+  const g = await granted(h);
+  const q = await g.client.query(g.outcome.grantId, QUERY);
+  if (q.kind !== "entries") throw new Error(q.kind);
+  // The reference provider writes respondedAt + 1 h; the client's clock is 50 s behind, so its own now + 1 h is earlier.
+  const bound = world.clock.now() - BEHIND + 3600_000;
+  for (const e of q.entries) assert.ok(Date.parse(e.useUntil) <= bound, `${e.useUntil} is past ${iso(Math.floor(bound / 1000) * 1000)}`);
 });
 
 test("decline and an expired hold end with permissionDenied; a hold past maxHoldSeconds returns held", async () => {

@@ -62,7 +62,14 @@ export const PIPELINE_CODES: ReadonlySet<string> = new Set([
 export type GrantOutcome =
   | { kind: "granted"; threadId: string; grantId: string; grant: GrantObject; tokenExpiresAt: string; tokenCount: number }
   | { kind: "held"; threadId: string; retryAfter: number }
+  /** The provider's refusal, or {@link GRANT_REVOKED} when the grant had already been revoked by a notice. */
   | { kind: "refused"; threadId: string; code: string; message: string };
+
+/**
+ * The client's own refusal code for a grant response that arrives after a revocation notice for the same grant: the
+ * token is dropped, never stored (HCP 6.2.2).
+ */
+export const GRANT_REVOKED = "grantRevoked";
 
 /** A disclosed entry as the client returns it: no token, provider order kept. */
 export interface DisclosedEntry {
@@ -169,6 +176,8 @@ export class HcpAgentClient {
   private readonly wallet = new Wallet();
   private readonly threads = new Map<string, Thread>();
   private readonly notices = new Map<string, ProcessedNotice>();
+  /** Every grant a notice revoked: a late reply under one is dropped. Grant ids only, kept for the client's life. */
+  private readonly revokedGrants = new Set<string>();
   private readonly consumer: TspConsumer;
 
   constructor(options: HcpAgentClientOptions) {
@@ -261,6 +270,10 @@ export class HcpAgentClient {
     if (reply.type === grantRequest.RESPONSE_TYPE_URI) {
       const { accessToken, tokenExpiresAt, grant } = reply.payload as grantRequest.Response;
       if (grant.client.id !== this.vid) throw new Error("the grant names another client");
+      // A notice revoked this grant while the request was in flight: drop the response, never store the token.
+      if (this.revokedGrants.has(grant.grantId)) {
+        return { kind: "refused", threadId, code: GRANT_REVOKED, message: "The grant was revoked before its response arrived." };
+      }
       this.wallet.addToken(threadId, grant, accessToken, tokenExpiresAt);
       const view = this.wallet.view(grant.grantId)!;
       return { kind: "granted", threadId, grantId: grant.grantId, grant, tokenExpiresAt, tokenCount: view.tokenCount };
@@ -275,8 +288,11 @@ export class HcpAgentClient {
    * Query the person's context under `grantId`. Entries come back in the
    * provider's order, never filtered, reordered or padded here. Each copy's
    * `useUntil` is capped at min(the response + 1 hour, the grant's
-   * `expiresAt`). On `hcp:invalidToken` the client forgets the grant at once
-   * (hcp/grants/revoked "Independence").
+   * `expiresAt`), the response time being the earlier of the provider's
+   * `respondedAt` and the client's clock. On `hcp:invalidToken` the client
+   * forgets the grant at once (hcp/grants/revoked "Independence"). A reply
+   * that arrives after the grant was forgotten (a revocation notice came in
+   * while the query was in flight) is dropped: `no-grant` (HCP 6.2.2).
    */
   async query(grantId: string, input: QueryInput): Promise<QueryOutcome> {
     const token = this.wallet.tokenFor(grantId);
@@ -290,9 +306,14 @@ export class HcpAgentClient {
       const grantForgotten = refusal.code === "hcp:invalidToken" && this.wallet.forget(grantId);
       return { kind: "refused", grantId, ...refusal, grantForgotten };
     }
-    const r = reply.payload as query.Response;
+    // Revoked (or forgotten) while the query was in flight: nothing disclosed under it may be used.
     const grant = this.wallet.view(grantId)?.grant;
-    const cap = Math.min(Date.parse(r.respondedAt) + MAX_USE_SECONDS * 1000, grant?.expiresAt ? Date.parse(grant.expiresAt) : Infinity);
+    if (grant === undefined) return { kind: "no-grant", grantId };
+    const r = reply.payload as query.Response;
+    const now = this.clock.now();
+    const responded = Date.parse(r.respondedAt);
+    const base = Number.isNaN(responded) ? now : Math.min(responded, now);
+    const cap = Math.min(base + MAX_USE_SECONDS * 1000, grant.expiresAt ? Date.parse(grant.expiresAt) : Infinity);
     const entries: DisclosedEntry[] = (r.entries as unknown[]).map((raw) => {
       const e = raw as { ref?: string; id?: string; content?: { value?: unknown }; classification?: { categories?: string[] }; useUntil?: string };
       const useUntil = e.useUntil === undefined ? cap : Math.min(Date.parse(e.useUntil), cap);
@@ -346,6 +367,7 @@ export class HcpAgentClient {
     if (!this.notices.has(noticeId)) {
       const record: ProcessedNotice = { noticeId, grantId, revokedAt, processedAt: now, notice: doc };
       this.notices.set(noticeId, record);
+      this.revokedGrants.add(grantId);
       this.wallet.forget(grantId);
       this.onRevoked?.(record);
     }
