@@ -7,6 +7,7 @@ import "./lib/cli.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { hasGit, repoFiles } from "./lib/files.js";
+import { showChunks } from "./lib/show-chunks.js";
 
 const B58 = "[1-9A-HJ-NP-Za-km-z]";
 // Shared HCP test vectors, vendored unmodified: the golden transcript's did:keys are the upstream DEMO ONLY keys
@@ -53,9 +54,14 @@ if (process.argv.includes("--history") && !GIT) {
   console.log("check:generic: no git history here (a ZIP download?), so --history was skipped; the files were scanned.");
 } else if (process.argv.includes("--history")) {
   for (const c of git("rev-list", "HEAD").split("\n").filter(Boolean)) {
-    const show = git("show", "--format=%B", "--no-color", "-U0", c, "--", ".", `:!${SELF}`, ":!package-lock.json", ...VECTOR_PATHS.map((p) => `:!${p}`));
-    // The author and Signed-off-by trailer identify the committer by design; everything else must be generic.
-    scan(`commit ${c.slice(0, 8)}`, show.split("\n").filter((l) => !/^Signed-off-by:/i.test(l)).join("\n"));
+    const show = git("show", "--format=%B", "--no-color", "-U0", c, "--", ".", `:!${SELF}`, ":!package-lock.json");
+    // Each file's diff is scanned with its path, so a rule's path allow-list (the vendored vectors' did:keys) applies
+    // to that file only and every other rule still applies to it. The author and Signed-off-by trailer identify the
+    // committer by design; everything else must be generic.
+    for (const { path, text } of showChunks(show)) {
+      const where = `commit ${c.slice(0, 8)}${path ? ` ${path}` : ""}`;
+      scan(where, path ? text : text.split("\n").filter((l) => !/^Signed-off-by:/i.test(l)).join("\n"), path);
+    }
   }
 }
 for (const f of repoFiles(/(^|\/)package\.json$/).filter((p) => !p.includes("node_modules"))) {
