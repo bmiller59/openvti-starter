@@ -185,7 +185,8 @@ run `npm run generate -w @starter/hcp-agent-client` (the generated `src/trust-ta
   and a live VTA.
 - **The VTA side.** Holding and approving `hcp/grants/request`, `hcp/entries/query` and the revocation notices are being
   built in the VTA. Until they land, this package runs only against the reference provider.
-- **Directives (P1).** `applyDirectives` is the hook; no directive action is interpreted yet.
+- **Directives (P1).** `applyDirectives` is the hook; no directive action is interpreted yet. Until a host passes one,
+  a result that carries any directive is withheld.
 
 ## Assumptions and open questions
 
@@ -194,8 +195,11 @@ run `npm run generate -w @starter/hcp-agent-client` (the generated `src/trust-ta
   with leading zeros (Keyring's `packages/core/src/modules/connected-agents/hcp/matchNumber.ts`). Keyring's five shared
   vectors are vendored unmodified in [`test/vectors/match-number.json`](test/vectors/match-number.json), and
   `client.test.ts` checks `pairingNumber` against every one.
-- **The `useUntil` cap.** The client applies min(response + 1 h, grant `expiresAt`) to every copy. The reference
-  provider writes response + 1 h even when the grant ends sooner; the client's cap covers that.
+- **The `useUntil` cap is a deliberate client policy, stricter than HCP.** The client applies min(response + 1 h, grant
+  `expiresAt`) to every copy, the response time being the earlier of the provider's `respondedAt` and the client's own
+  clock. HCP 7.6 says the grant does not cap `useUntil`; this client caps it anyway, so that nothing disclosed under a
+  grant outlives the grant. The reference provider writes response + 1 h even when the grant ends sooner; the cap
+  covers that.
 - **Resubmission and the replay record.** A provider's library may answer a re-delivered copy of an earlier
   `hcp/grants/request` from its replay record. The client never relies on it: every attempt is a new document.
 - **did:webvh logs are checked here as well as by `didwebvh-ts`.** The resolver makes its own entry checks before the
@@ -204,3 +208,15 @@ run `npm run generate -w @starter/hcp-agent-client` (the generated `src/trust-ta
   publish did:webvh 1.0 logs, or 0.5 logs hashed per the spec.
 - **Notices from the provider only.** The client accepts notices only from the provider it asked, with an
   `authentication` proof, and acknowledges a notice for a grant it no longer holds.
+- **Revocation and the host.** A notice (or `hcp:invalidToken`) drops the grant's tokens and every copy the client
+  holds. It cannot reach text that has already gone to a model: a conversation, a prompt cache, a log or anything the
+  host derived from a tool result. HCP 6.2.2 requires that use of every copy stops, so the host must end use there too,
+  for example by acting on `onRevoked` (drop or end the conversation's use of what that tool returned).
+- **The signed notice is the host's to keep.** The client keeps each processed notice, signed, for 25 hours, as its
+  de-duplication record, and then drops it. hcp/grants/revoked "Retention" says the client should keep the signed
+  notice for as long as it might be asked to account for the revocation: a host that needs that keeps
+  `ProcessedNotice.notice` from `onRevoked`.
+- **Nested library versions.** This package pins its own `@openvtc/trust-tasks` 0.31.11, `@openvtc/trust-tasks-proof`
+  0.2.5 and `@openvtc/vti-tsp-js` 0.4.0, nested under it, while the rest of the workspace has 0.28.1, 0.1.6 and 0.2.0
+  (through `@openvtc/pnm-core`). That works at runtime, but the two copies' types and classes are not interchangeable:
+  pass this package's own values (documents, verifiers, keys) to it, not ones built with the workspace copies.
