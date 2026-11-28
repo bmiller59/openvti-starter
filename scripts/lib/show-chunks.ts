@@ -22,7 +22,7 @@ export function showChunks(show: string): ShowChunk[] {
     const m = HEADER.exec(line);
     if (m) {
       flush();
-      current = { path: m[1]! };
+      current = { path: m[1]!, text: "" };
     }
     lines.push(line);
   }
