@@ -5,10 +5,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { identityFromKeys } from "@starter/hcp-agent-client";
+import type { TrustTaskDocument } from "@openvtc/trust-tasks/runtime";
+import * as create from "@openvtc/trust-tasks/hcp/entries/create/0.1/payload";
 import * as consentRequest from "@openvtc/trust-tasks/task-consent/request/0.1/payload";
+import * as error from "@openvtc/trust-tasks/trust-task-error/0.6/payload";
 
-import { HcpManagementStandin, approveAll, declineAll, proofPurposeOf, schemaErrors, type Effect } from "../src/index.js";
-import { ASK, PURPOSE, defaultEffects } from "./fake-vta.js";
+import { ENTRY_SOURCE, HcpManagementStandin, approveAll, declineAll, proofPurposeOf, schemaErrors, type Effect } from "../src/index.js";
+import { ASK, ISSUER_ATTESTED_REFUSED, MODEL_INFERRED_REFUSED, PURPOSE, defaultEffects } from "./fake-vta.js";
 import { setup, type Setup } from "./setup.js";
 
 const QUERY = { query: "How do they like to fly?", purpose: PURPOSE, categories: ["travel_preferences"] };
@@ -189,6 +192,46 @@ test("not told: the notice was abandoned", async () => {
   await s.vta.deliverNotices({ abandon: true });
   const st = await s.standin.telling({ grantId: granted.grantId, client: s.client.vid, revokedAt: revoked.revokedAt });
   assert.equal(st.state, "notTold");
+  // The VTA's revocation.notified carries only data.outcome (VTI A2): the time comes from the grant's context.read.
+  const read = await s.standin.audit({ client: s.client.vid, eventType: "revocation.notified" });
+  assert.ok(read.kind === "events");
+  assert.deepEqual(read.events.map((e) => e.data), [{ outcome: "abandoned" }]);
+  const reads = await s.standin.audit({ client: s.client.vid, eventType: "context.read" });
+  assert.ok(reads.kind === "events");
+  const latest = reads.events.flatMap((e) => (e.disclosed ?? []).map((d) => d.useUntil)).sort().at(-1);
+  assert.ok(latest !== undefined);
+  assert.equal(st.state === "notTold" && st.usableUntil, latest);
+});
+
+test("ended: revoking a grant that had already expired appends no grant.revoked and sends no notice (VTI hcp.md §8)", async () => {
+  const s = setup();
+  const granted = await pairAndAsk(s);
+  assert.ok(granted.kind === "granted");
+  await s.client.query(granted.grantId, QUERY);
+  const expiresAt = granted.grant.expiresAt!;
+  await s.clock.sleep((Date.parse(expiresAt) - s.clock.now()) / 1000 + 1);
+  const revoked = await s.standin.revoke(granted.grantId);
+  assert.ok(revoked.kind === "revoked");
+  assert.equal(await s.vta.deliverNotices(), 0);
+  const log = await s.standin.audit({ client: s.client.vid, eventType: "grant.revoked" });
+  assert.ok(log.kind === "events");
+  assert.equal(log.events.length, 0);
+  const input = { grantId: granted.grantId, client: s.client.vid, revokedAt: revoked.revokedAt, grantExpiresAt: expiresAt };
+  assert.equal((await s.standin.telling(input)).state, "ended");
+});
+
+test("control: a live grant's revoke appends grant.revoked, and is not ended", async () => {
+  const s = setup();
+  const granted = await pairAndAsk(s);
+  assert.ok(granted.kind === "granted");
+  await s.client.query(granted.grantId, QUERY);
+  const revoked = await s.standin.revoke(granted.grantId);
+  assert.ok(revoked.kind === "revoked");
+  const log = await s.standin.audit({ client: s.client.vid, eventType: "grant.revoked" });
+  assert.ok(log.kind === "events");
+  assert.equal(log.events.length, 1);
+  const input = { grantId: granted.grantId, client: s.client.vid, revokedAt: revoked.revokedAt, grantExpiresAt: granted.grant.expiresAt! };
+  assert.equal((await s.standin.telling(input)).state, "telling");
 });
 
 test("fallback: with audit/read refused, the summary gives Telling… and then told", async () => {
@@ -227,6 +270,43 @@ test("governance is tokenless and signed for authentication; another DID is refu
   });
   const refused = await impostor.revoke("urn:uuid:00000000-0000-4000-8000-000000000999");
   assert.deepEqual(refused, { kind: "refused", code: "permissionDenied", message: "The request is not authorized." });
+});
+
+test("the audit read's `to` is inclusive: an event at exactly `to` is listed", async () => {
+  const s = setup();
+  const granted = await pairAndAsk(s);
+  assert.ok(granted.kind === "granted");
+  const all = await s.standin.audit({ client: s.client.vid });
+  assert.ok(all.kind === "events");
+  const issued = all.events.find((e) => e.eventType === "grant.issued")!;
+  const upTo = await s.standin.audit({ client: s.client.vid, to: issued.timestamp });
+  assert.ok(upTo.kind === "events");
+  assert.ok(upTo.events.some((e) => e.eventId === issued.eventId));
+});
+
+test("a create that is not person-declared is refused malformedRequest, as the VTA refuses it (no invalidRequest)", async () => {
+  const s = setup();
+  // The stand-in only ever writes person-declared entries; send the others by hand.
+  const raw = s.standin as unknown as {
+    build(type: string, payload: unknown): TrustTaskDocument<unknown>;
+    exchange(doc: TrustTaskDocument<unknown>): Promise<TrustTaskDocument<any>>;
+  };
+  for (const [declarationType, message] of [
+    ["model-inferred", MODEL_INFERRED_REFUSED],
+    ["issuer-attested", ISSUER_ATTESTED_REFUSED],
+  ] as const) {
+    const payload = {
+      schema: "https://hcp.example/spec/entry/2.0",
+      subject: { id: s.standin.vid },
+      content: { profile: "https://hcp.example/spec/profiles/general-context/2.0", value: "Aisle seat.", language: "en" },
+      classification: { categories: ["travel_preferences"] },
+      assertion: { declarationType },
+      record: { provenance: { source: ENTRY_SOURCE } },
+    };
+    const reply = await raw.exchange(raw.build(`${create.TYPE_URI}#request`, payload));
+    assert.equal(reply.type, error.TYPE_URI, declarationType);
+    assert.deepEqual([reply.payload.code, reply.payload.message], ["malformedRequest", message]);
+  }
 });
 
 test("the audit read follows nextCursor across pages", async () => {

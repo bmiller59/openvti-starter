@@ -87,7 +87,8 @@ read stops being usable), `nothingToTell`, `ended` or `disconnected`. The last f
 
 1. **The grant's own event.** `hcp/audit/read` for the client from the grant's approval: the `revocation.notified`
    event whose `grantId` is this grant gives `told` (`data.outcome: delivered`) or `notTold` (`abandoned`, with
-   `data.lastUseUntil`). An event for another grant of the same client, or from before the revoke, is ignored.
+   `data.lastUseUntil` where the VTA gives one, else the latest `useUntil` disclosed under the grant; VTI's A2 event
+   carries only `data.outcome`). An event for another grant of the same client, or from before the revoke, is ignored.
    The revoke instant is the `grant.revoked` event's timestamp once seen.
 2. **Nothing to tell.** No notice is due when nothing was disclosed under the grant (HCP 6.2.2): no `context.read`
    event for it with a non-empty `disclosed`, or the grant absent from the client's `grants` in

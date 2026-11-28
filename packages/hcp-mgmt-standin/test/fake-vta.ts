@@ -15,7 +15,11 @@
 //     audit/read, disclosures/summary, entries/create (person-declared);
 //   - audit events in hcp/_shared/0.1 AuditEvent shape: grant.issued,
 //     context.read (with `disclosed`), context.created, grant.revoked,
-//     revocation.notified (`data.outcome`);
+//     revocation.notified (`data.outcome` only, as VTI A2 records it);
+//   - VTI A2's revoke rules: an unknown grantId is permissionDenied; an
+//     already-revoked or expired grant is revoked with no event and no notice;
+//   - a create that is not person-declared is malformedRequest, as VTI A4
+//     refuses it;
 //   - the revocation notice goes to the agent only when something was
 //     disclosed under the grant, and only when the test says (`deliverNotices`),
 //     so "Telling…" can be seen first.
@@ -48,6 +52,10 @@ import { World, referenceCarrier } from "../../hcp-agent-client/test/harness.js"
 export { ASK, PURPOSE, World } from "../../hcp-agent-client/test/harness.js";
 
 const NEUTRAL_DENIAL = "The request is not authorized.";
+/** The VTA's refusal of a model-inferred create (VTI A4; HCP 15.1). */
+export const MODEL_INFERRED_REFUSED = "provider does not accept model-inferred entries (no Memory Manager Profile, HCP 15.1)";
+/** The VTA's refusal of an issuer-attested create (VTI A4; V0 is person-declared only). */
+export const ISSUER_ATTESTED_REFUSED = "this provider does not accept issuer-attested entries yet";
 const GRANT_LIFETIME = 4 * 3600;
 const CONSENT_LIFETIME = 300;
 
@@ -272,7 +280,9 @@ export class FakeVta {
       case revoke.TYPE_URI: {
         const grant = world.grants.find((g) => g.grantId === p.grantId);
         if (grant === undefined) return refuse("permissionDenied");
-        if (grant.status === "active") {
+        // VTI hcp.md §8 ("Repeats and unknown grants"): revoking an already-revoked or an expired grant succeeds with
+        // the empty response, appends no event and sends no notice.
+        if (grant.status === "active" && Date.parse(grant.expiresAt) > world.clock.now()) {
           grant.status = "revoked";
           grant.revokedAt = world.clock.iso();
           this.audit("grant.revoked", { role: "management-client", id: adminVid }, grant.grantId, {});
@@ -286,7 +296,7 @@ export class FakeVta {
             (p.client === undefined || this.clientOf(e) === p.client) &&
             (p.eventType === undefined || e.eventType === p.eventType) &&
             (p.from === undefined || Date.parse(e.timestamp) >= Date.parse(p.from)) &&
-            (p.to === undefined || Date.parse(e.timestamp) < Date.parse(p.to)),
+            (p.to === undefined || Date.parse(e.timestamp) <= Date.parse(p.to)), // both bounds inclusive (hcp/audit/read)
         );
         const start = p.cursor === undefined ? 0 : Number(p.cursor.slice(1));
         const limit = p.limit ?? 2; // small pages, so the client's cursor handling is exercised
@@ -296,7 +306,9 @@ export class FakeVta {
       case summaryTask.TYPE_URI:
         return reply({ clients: this.summary(p.client) });
       case create.TYPE_URI: {
-        if (p.assertion?.declarationType !== "person-declared") return refuse("invalidRequest", "Only person-declared entries are accepted.");
+        // As the VTA refuses them (VTI A4): HCP "invalid request" is malformedRequest; there is no invalidRequest code.
+        if (p.assertion?.declarationType === "model-inferred") return refuse("malformedRequest", MODEL_INFERRED_REFUSED);
+        if (p.assertion?.declarationType !== "person-declared") return refuse("malformedRequest", ISSUER_ATTESTED_REFUSED);
         const entryId = world.ids.next();
         for (const category of p.classification.categories as string[]) this.created.push({ entryId, category, value: String(p.content.value) });
         this.audit("context.created", { role: "management-client", id: adminVid }, null, { entryId, categories: p.classification.categories });
@@ -399,9 +411,10 @@ export class FakeVta {
       if (this.events.some((e) => e.eventType === "revocation.notified" && e.grantId === grant.grantId)) continue;
       const reads = this.events.filter((e) => e.eventType === "context.read" && e.grantId === grant.grantId && (e.disclosed?.length ?? 0) > 0);
       if (reads.length === 0) continue; // nothing disclosed, so no notice is due
-      const lastUseUntil = reads.flatMap((e) => e.disclosed!.map((d) => d.useUntil)).sort().at(-1)!;
+      // The VTA's revocation.notified carries only `data.outcome` (VTI A2's event has no lastUseUntil or attempts):
+      // the stand-in takes the latest useUntil from the grant's context.read events.
       if (options.abandon || this.pushNotice === undefined) {
-        this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "abandoned", attempts: 1, lastUseUntil } });
+        this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "abandoned" } });
         continue;
       }
       const notice = world.request(P, C, `${revoked.TYPE_URI}#request`, { grantId: grant.grantId, noticeId: world.ids.next(), revokedAt: grant.revokedAt! });
@@ -410,7 +423,7 @@ export class FakeVta {
       const ack = ackWire === undefined ? undefined : ((await unpackTrustTask(ackWire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } })).document as unknown as TrustTaskDocument<any>);
       if (ack?.type !== revoked.RESPONSE_TYPE_URI) continue; // not acknowledged: retried on the next call
       world.clock.tick();
-      this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "delivered", attempts: 1, lastUseUntil } });
+      this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "delivered" } });
       sent++;
     }
     return sent;
