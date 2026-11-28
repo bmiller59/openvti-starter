@@ -154,6 +154,12 @@ The client takes the reference Context Client's place and every message is a rea
   chain or misnumbered, a `versionTime` not after the previous one or in the future, a deactivated DID, a 0.5 log
   hashed over the placeholder, and a log naming witnesses with no `did-witness.json` (without touching the global
   `fetch`).
+- `webvh-real.test.ts`: real-world did:webvh logs. The `didwebvh-rs` 0.8.3 and did:webvh test-suite vectors and logs
+  from the `affinidi-webvh-service` corpus, vendored unmodified in `test/vectors/webvh/` with their provenance and
+  hashes in its `SOURCE.json`, and a log in the shape a VTA publishes (create, then a TSP update that rotates the update
+  key under pre-rotation), built from the spec in `vta-log.ts`. Every log a VTA would serve resolves; each refused one
+  is listed with its reason (a tampered entry, a log off the spec's hash chain, a deactivated DID, a witness threshold
+  not met).
 - `mediator.test.ts`: the mediator carrier against a fake mediator (`fake-mediator.ts`) in front of the reference provider, with direct and
   nested delivery: the relationship invite, a held grant and a query; wrap and unwrap; a notice through the receive
   loop with its acknowledgement; a notice that arrives during a request; the reply timeout; backoff and giving up;
@@ -204,8 +210,9 @@ run `npm run generate -w @starter/hcp-agent-client` (the generated `src/trust-ta
   `hcp/grants/request` from its replay record. The client never relies on it: every attempt is a new document.
 - **did:webvh logs are checked here as well as by `didwebvh-ts`.** The resolver makes its own entry checks before the
   library's, whatever the library version, so the log's integrity does not rest on one library alone. They follow the
-  spec's hash chain, so a 0.5 log whose entries are hashed over the `{SCID}` placeholder is refused; VTAs are assumed to
-  publish did:webvh 1.0 logs, or 0.5 logs hashed per the spec.
+  spec's hash chain, so a 0.5 log whose entries are hashed over the `{SCID}` placeholder is refused. VTAs write their
+  logs with `didwebvh-rs`, which writes did:webvh 1.0 only and hashes each entry from the previous `versionId`, as the
+  spec says; that library's published vectors and a VTA-shaped log resolve (`webvh-real.test.ts`).
 - **Notices from the provider only.** The client accepts notices only from the provider it asked, with an
   `authentication` proof, and acknowledges a notice for a grant it no longer holds.
 - **Revocation and the host.** A notice (or `hcp:invalidToken`) drops the grant's tokens and every copy the client

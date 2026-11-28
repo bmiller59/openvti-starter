@@ -14,12 +14,16 @@ const B58 = "[1-9A-HJ-NP-Za-km-z]";
 // (32 repeated bytes) and the match-number vectors use the did:key specification's public example keys.
 const VECTOR_PATHS = ["packages/hcp-agent-client/test/reference/transcript.golden.txt", "packages/hcp-agent-client/test/vectors/match-number.json"];
 const GOLDEN = new RegExp(`^(${VECTOR_PATHS.map((p) => p.replace(/[.]/g, "\\.")).join("|")})$`);
+// Published did:webvh logs, vendored unmodified with their provenance (test/vectors/webvh/SOURCE.json): the DIDs and
+// keys in them are the logs' own public ones.
+const WEBVH_VECTORS = /^packages\/hcp-agent-client\/test\/vectors\/webvh\/[\w./-]+\.jsonl?$/;
+const VENDORED = new RegExp(`${GOLDEN.source}|${WEBVH_VECTORS.source}`);
 // [label, pattern, optional path allow-list]
 const RULES: [string, RegExp, RegExp?][] = [
   ["email address", /[A-Za-z0-9._%+-]+@(?!example\.)[A-Za-z0-9-]+\.(com|edu|org|net|io|dev|ai)\b/i],
-  ["did:webvh with a concrete scid", new RegExp(`did:webvh:Qm${B58}{20,}`)],
-  ["did:key with a concrete key", new RegExp(`did:key:z6Mk${B58}{30,}`), GOLDEN],
-  ["bare ed25519 multibase key", new RegExp(`\\bz6Mk${B58}{30,}`), GOLDEN],
+  ["did:webvh with a concrete scid", new RegExp(`did:webvh:Qm${B58}{20,}`), WEBVH_VECTORS],
+  ["did:key with a concrete key", new RegExp(`did:key:z6Mk${B58}{30,}`), VENDORED],
+  ["bare ed25519 multibase key", new RegExp(`\\bz6Mk${B58}{30,}`), VENDORED],
   ["private key material", /privateKeyMultibase["']?\s*[:=]\s*["']z[1-9A-Za-z]{20,}/],
   ["absolute path on a dev machine", /(\/srv\/dev|\/home\/[a-z][\w.-]*\/|\/Users\/[a-z]|\/var\/tmp\/sea-|\/tmp\/claude)/],
   ["personal or account name", /\b(brendan|miller|harvard|seas-?account)\b/i],

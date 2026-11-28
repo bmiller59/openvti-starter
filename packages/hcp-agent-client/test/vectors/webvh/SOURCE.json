@@ -1,0 +1,61 @@
+{
+  "description": "Real did:webvh logs, vendored unmodified, that the resolver is checked against (test/webvh-real.test.ts). Each group names where its files come from; update a group from one upstream commit or release, never by hand.",
+  "sources": [
+    {
+      "name": "didwebvh-rs",
+      "description": "didwebvh-rs 0.8.3 (the did:webvh library the VTA and VTC use; VTI origin/main pins it) test vectors, from the crates.io release.",
+      "repository": "https://github.com/decentralized-identity/didwebvh-rs",
+      "path": "tests/test_vectors",
+      "commit": "c2bfbc23623d3fe1d061e844e52d9724f62dbe42",
+      "license": "Apache-2.0",
+      "files": {
+        "didwebvh-rs/did-generate_history.jsonl": "af0146985282f86b9a7c1c86ee8ebadecd81d3cc5b5c58b99757e610c18ead50",
+        "didwebvh-rs/did-witness-generate_history.json": "759a5bb22dcd1ee166f140544a7882a9e6125a63c0e1bacdef12d4b80fdd41ab",
+        "didwebvh-rs/first_log_entry_good.jsonl": "3889528ea0c74e69c6099358bac4ca6e3b8e16b13ba28de9a96547c2772b193e",
+        "didwebvh-rs/first_log_entry_verify_full.jsonl": "5091815aeed9db32e1bc0cd22adb236bce412b26765a7831f31e7c6ecdb1956b",
+        "didwebvh-rs/first_log_entry_verify_tampered.jsonl": "5f89723eccf57f855d28803717ab316d68c7fa51af7aefef7afadf131d23d1da",
+        "didwebvh-rs/plain_rotation_no_prerotation.jsonl": "960863312d66ea578d985b6f8ca3993ee5a0dabcc7d31a6d85b1edd95818c246",
+        "didwebvh-rs/pre-1_0-spec.jsonl": "0f032837b469308a4f8fcb563521e6fa7d599fb182cb6fbf309ab72d84e766d2"
+      }
+    },
+    {
+      "name": "didwebvh-test-suite",
+      "description": "The DIF did:webvh test-suite vectors as imported into didwebvh-rs 0.8.3 (tests/test_vectors/test_suite).",
+      "repository": "https://github.com/decentralized-identity/didwebvh-test-suite",
+      "path": "vectors/<scenario>",
+      "commit": "7be2491f04102e322197774504ff986c18b1f63e",
+      "license": "Apache-2.0",
+      "files": {
+        "didwebvh-test-suite/basic-create/did.jsonl": "c7efc0e7598d60c2e55c8fa54b32cbb49658121cb5d0e8fb67e821a0caeed9db",
+        "didwebvh-test-suite/basic-update/did.jsonl": "9612acd43784a972a23dd193152eaa80a443d1e9cee829a4eff8af830114dbe8",
+        "didwebvh-test-suite/deactivate/did.jsonl": "923e74ec59879454b4d60304b681bb3fa66d1410f320c2fed6b58e7b51a87088",
+        "didwebvh-test-suite/key-rotation/did.jsonl": "f5d218aea9a3b0234b3d8ff3d0b624451f1ad053bbbbb9d994385fb421ff3b50",
+        "didwebvh-test-suite/multiple-update-keys/did.jsonl": "5ab8f8c489d47020c79953a8165451b9c9675eddd9052cb4fd7b912ccd1ea2af",
+        "didwebvh-test-suite/multi-update/did.jsonl": "73237260ae032b25bbe0885bc42bfea869d1b9d7781b8f76a7990206c78b3be3",
+        "didwebvh-test-suite/portable/did.jsonl": "c38a0e857078d2cd728080b5a09aac7851a67912786e75127bba097bc421e4d6",
+        "didwebvh-test-suite/portable-move/did.jsonl": "b352e3f8699019a03dde1c66aa53655cd7ca85521a7064f6478386a71a3284f7",
+        "didwebvh-test-suite/pre-rotation-consume/did.jsonl": "786a65eaf069267ab8cfb4288cfa3b73866a0fae6761b6e3b69dd3eca5a3e3a8",
+        "didwebvh-test-suite/pre-rotation/did.jsonl": "cd4bdb55b396ee7bb89faf4e05705dc561e722cf62d334ed5a4820df23da2e29",
+        "didwebvh-test-suite/services/did.jsonl": "b841e11251a615d72f1f86579c2c62be1c0f850f8d90f021be6a97f7709b20c4",
+        "didwebvh-test-suite/witness-threshold/did.jsonl": "f6eb20008dba7b01e16c9510c81273c902cc98674891d518228402f19b506789",
+        "didwebvh-test-suite/witness-threshold/did-witness.json": "245ba23a2a62605cfedee63af38ba62215b8f22cfd837074849d38371e4fe31e",
+        "didwebvh-test-suite/witness-update/did.jsonl": "24d97fe0e856cbae2b6b6338422a3198aeed6347322498e02b3c00596e3b059c",
+        "didwebvh-test-suite/witness-update/did-witness.json": "0004d7cae9f1e5f4f837cfb218772142024c39497a74a6c0317d3e7f2b7c053b"
+      }
+    },
+    {
+      "name": "affinidi-webvh-service",
+      "description": "Logs written by didwebvh-rs for the webvh hosting service fuzz corpus.",
+      "repository": "https://github.com/affinidi/affinidi-webvh-service",
+      "path": "fuzz/corpus/validate_did_jsonl",
+      "commit": "1686668623e0bba0e18880074d82794cb929a7fc",
+      "license": "Apache-2.0",
+      "files": {
+        "affinidi-webvh-service/chain_deactivated.jsonl": "97e9a7160b490edfe581a1d2b7e4082c8db5c2b782f1a538eb16d5b9961b0989",
+        "affinidi-webvh-service/chain_prerotation.jsonl": "a07beb73e405aeb64c669e4805aea7dd2adb3ea37b6883e06719680ab96a41ce",
+        "affinidi-webvh-service/chain_simple.jsonl": "89775a843d6df6aa4dde8b65178470b84809c64bab190489f9a742f83ac30ddc",
+        "affinidi-webvh-service/chain_witnessed.jsonl": "d998937026a4d366feae161bc2c44a50b4325ab17f046d1214d701e6c890261f"
+      }
+    }
+  ]
+}
