@@ -92,7 +92,7 @@ npm run example -w @starter/hcp-agent-client
 | `new SocketMediatorLink(socket, { maxQueue, onDrop })` | The `MediatorLink` over an open socket (`sendBinary`, `onInboundTsp`, `close`, `isOpen`: pnm-core's `MediatorConnection`). Every inbound TSP frame goes on a queue (default at most 1000, the oldest dropped beyond that) that `receive` drains. The mediator deletes its copy once the frame is queued, so frames queued and not yet read are lost if the process ends; the provider re-sends an unacknowledged notice and the client de-duplicates on `noticeId`. |
 | `mc.run({ onInbound, signal, runForMs, minBackoffMs, maxBackoffMs, maxConsecutiveFailures })` | The receive loop: each read waits at most `pollTimeoutMs` (default 5 s); a message the provider pushes goes to `onInbound` (usually `client.receive`) and its reply goes back through the mediator; a link failure backs off from 500 ms, doubling to at most 30 s, and the loop rejects after 5 in a row; an unreadable frame, a reply nobody waits for, or a message `onInbound` throws on is dropped (`onDrop`). Stops on the signal or after `runForMs`. A notice read while a request waits is kept for the loop (at most `maxInbox`, default 100). |
 | `ResolvingProofVerifier({ resolveDid })` | Verifies Data Integrity proofs from any DID `resolveDid` resolves: the key must be listed in the issuer's DID document under the proof's purpose and controlled by the issuer; the signature is checked over the document as received (`eddsa-jcs-2022`, Ed25519). did:key issuers go to the library's verifier, unresolved. Never throws; `verifyDetailed` says why a proof failed. |
-| `didWebvhResolver(fetchText)`, `resolveDidWebvhLog(did, log, witness?)`, `didWebvhUrl(did)` | A `resolveDid` for did:webvh: fetches `did.jsonl` (and `did-witness.json`, when there is one) with your `fetchText` and **verifies the log** with `didwebvh-ts` (SCID, entry-hash chain, update-key proofs, witnesses) before using its document. |
+| `didWebvhResolver(fetchText, { now? })`, `resolveDidWebvhLog(did, log, witness?, { now? })`, `didWebvhUrl(did)`, `checkDidWebvhEntries(log)`, `didWebvhEntryHash(entry, previousVersionId)` | A `resolveDid` for did:webvh: fetches `did.jsonl` (and `did-witness.json`, when there is one) with your `fetchText` and **verifies the log** before using its document. The package makes its own checks on every entry first: a non-empty proof, the entry hash recomputed from the previous `versionId` (the SCID for the first entry) and equal to the entry's own, the version number, and `versionTime` strictly increasing and not more than 5 minutes ahead. Then `didwebvh-ts` checks the SCID, that each proof is by an authorised update key (verified with strict Ed25519), pre-rotation and portability, and the witness threshold. A deactivated DID is refused. With no `did-witness.json`, the witness proofs are none: a log that names witnesses then fails, and nothing is fetched behind your `fetchText`. See the note on `didwebvh-ts` under [Assumptions](#assumptions-and-open-questions). |
 | `ed25519KeyOf(doc, vmId, purpose)` | The Ed25519 key a DID document lists under a signing purpose, controlled by the document's DID. |
 | `identityFromKeys`, `identityFromPeer`, `publicKeysOf` | The agent's identity: a `did:key`, or the `did:peer:2` with a mediator route that `@starter/tsp-client`'s `didPeerFromSeed` makes. |
 
@@ -138,6 +138,11 @@ The client takes the reference Context Client's place and every message is a rea
   seeds): the key under the proof's purpose, the controller, an unresolvable DID, the proof's own checks; the client's
   replies and revocation notices from that VTA, refused without `resolveDid`; and a did:webvh log that verifies, is
   tampered with, or is missing.
+- `webvh.test.ts`: did:webvh 0.5 and 1.0 logs: a two-entry log resolves, and `didWebvhEntryHash` matches the library's
+  hashes; refused: an entry with no proof (`[]`, `{}` or none), an entry signed by the update key but off the hash
+  chain or misnumbered, a `versionTime` not after the previous one or in the future, a deactivated DID, a 0.5 log
+  hashed over the placeholder, and a log naming witnesses with no `did-witness.json` (without touching the global
+  `fetch`).
 - `mediator.test.ts`: the mediator carrier against a fake mediator (`fake-mediator.ts`) in front of the reference provider, with direct and
   nested delivery: the relationship invite, a held grant and a query; wrap and unwrap; a notice through the receive
   loop with its acknowledgement; a notice that arrives during a request; the reply timeout; backoff and giving up;
@@ -181,5 +186,9 @@ run `npm run generate -w @starter/hcp-agent-client` (the generated `src/trust-ta
   provider writes response + 1 h even when the grant ends sooner; the client's cap covers that.
 - **Resubmission and the replay record.** A provider's library may answer a re-delivered copy of an earlier
   `hcp/grants/request` from its replay record. The client never relies on it: every attempt is a new document.
+- **did:webvh logs are checked here as well as by `didwebvh-ts`.** The resolver makes its own entry checks before the
+  library's, whatever the library version, so the log's integrity does not rest on one library alone. They follow the
+  spec's hash chain, so a 0.5 log whose entries are hashed over the `{SCID}` placeholder is refused; VTAs are assumed to
+  publish did:webvh 1.0 logs, or 0.5 logs hashed per the spec.
 - **Notices from the provider only.** The client accepts notices only from the provider it asked, with an
   `authentication` proof, and acknowledges a notice for a grant it no longer holds.

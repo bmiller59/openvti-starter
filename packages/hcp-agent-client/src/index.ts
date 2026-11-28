@@ -67,4 +67,13 @@ export {
   type VerificationMethod,
 } from "./provider.js";
 export { ResolvingProofVerifier, type ResolvingProofVerifierOptions } from "./verifier.js";
-export { didWebvhResolver, didWebvhUrl, resolveDidWebvhLog, type FetchText } from "./webvh.js";
+export {
+  MAX_VERSION_TIME_SKEW_MS,
+  checkDidWebvhEntries,
+  didWebvhEntryHash,
+  didWebvhResolver,
+  didWebvhUrl,
+  resolveDidWebvhLog,
+  type DidWebvhOptions,
+  type FetchText,
+} from "./webvh.js";

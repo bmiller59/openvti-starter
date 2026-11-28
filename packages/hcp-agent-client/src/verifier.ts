@@ -147,7 +147,7 @@ function instant(value: string): number | undefined {
  * Ed25519 as the library verifier and the Rust, Go and Dart ones check it:
  * RFC 8032 decoding (no ZIP-215), and the cofactorless equation [S]B = R + [k]A.
  */
-function ed25519VerifyStrict(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
+export function ed25519VerifyStrict(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
   if (!ed25519.verify(signature, message, publicKey, { zip215: false })) return false;
   const Point = ed25519.Point;
   const A = Point.fromBytes(publicKey);
