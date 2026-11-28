@@ -44,8 +44,16 @@ export interface GrantView {
   directives: readonly unknown[];
 }
 
+/** How many dropped tokens the last guard still checks for (the oldest go first). */
+export const MAX_GUARDED_FORGOTTEN_TOKENS = 1000;
+
 export class Wallet {
   private readonly held = new Map<string, Held>();
+  /**
+   * Tokens of grants the client has forgotten, kept in memory only so the tool
+   * layer's last guard still recognises one; never presented, never handed out.
+   */
+  private readonly forgotten: string[] = [];
 
   /** Record a token issued under `grant` (a first grant response, or a resubmission's new token). */
   addToken(threadId: string, grant: GrantObject, token: string, tokenExpiresAt: string): void {
@@ -69,9 +77,14 @@ export class Wallet {
     return h?.tokens[h.tokens.length - 1];
   }
 
-  /** Every token held, across grants: what a tool's output is checked against. */
+  /** Every token held, across grants. */
   allTokens(): string[] {
     return [...this.held.values()].flatMap((h) => h.tokens);
+  }
+
+  /** What a tool's output is checked against: every token held, and the last ones dropped. */
+  guardTokens(): string[] {
+    return [...this.allTokens(), ...this.forgotten];
   }
 
   addCopies(grantId: string, copies: Copy[], directives: unknown[]): void {
@@ -86,6 +99,10 @@ export class Wallet {
    * (HCP 6.2.2, 7.6). Returns whether the client held it.
    */
   forget(grantId: string): boolean {
+    const h = this.held.get(grantId);
+    if (h === undefined) return false;
+    this.forgotten.push(...h.tokens);
+    if (this.forgotten.length > MAX_GUARDED_FORGOTTEN_TOKENS) this.forgotten.splice(0, this.forgotten.length - MAX_GUARDED_FORGOTTEN_TOKENS);
     return this.held.delete(grantId);
   }
 

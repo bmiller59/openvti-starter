@@ -10,9 +10,14 @@
 //     layer never reads it (HCP 3.11 invariant 14, hcp/entries/query
 //     "The access token");
 //   - directives are applied here, in code, through `applyDirectives`, never by
-//     placing them in the model's context (HCP 6.4, 10.5);
+//     placing them in the model's context (HCP 6.4, 10.5). A host that passes
+//     no `applyDirectives` cannot apply them, so a result that carries any
+//     directive is withheld;
+//   - entries come back in the provider's order, all of them: one whose content
+//     is not text is shown as a placeholder line in its place, never dropped;
 //   - as a last guard, every result is checked against every token the client
-//     holds, and one that contains a token is replaced by an error.
+//     holds (and the last ones it dropped), and one that contains a token is
+//     replaced by an error.
 
 import type { HcpAgentClient, QueryOutcome } from "./client.js";
 import type { GrantView } from "./wallet.js";
@@ -45,7 +50,8 @@ export interface ToolDefinition {
 
 /** One entry as a model sees it. */
 export interface ToolEntry {
-  text: string;
+  /** The entry's text; absent when its content is not text (structured content, a credential). */
+  text?: string;
   categories: string[];
   useUntil: string;
 }
@@ -66,8 +72,9 @@ export type DirectiveDecision = { allow: true } | { allow: false; reason: string
 export interface ContextToolsOptions {
   tools: ContextToolSpec[];
   /**
-   * Applies the directives a query returned, in code. Defaults to allowing.
-   * The directives themselves are never given to the model.
+   * Applies the directives a query returned, in code. The directives themselves are never given to the model. Without
+   * it, a result that carries any directive is withheld (this host cannot honour what the person set); a result with
+   * none is shown. A host that does not apply directives must say so to the person.
    */
   applyDirectives?(directives: readonly unknown[], tool: ContextToolSpec): DirectiveDecision;
 }
@@ -135,12 +142,20 @@ export class ContextTools {
 
   private render(spec: ContextToolSpec, outcome: QueryOutcome): ToolResult {
     if (outcome.kind !== "entries") return { isError: true, text: NO_ACCESS, entries: [] };
-    const decision = this.options.applyDirectives?.(outcome.directives, spec) ?? { allow: true };
+    const decision: DirectiveDecision =
+      this.options.applyDirectives?.(outcome.directives, spec) ??
+      (outcome.directives.length === 0 ? { allow: true } : { allow: false, reason: "the person set directives this assistant cannot apply" });
     if (!decision.allow) return { isError: true, text: `The person's settings do not allow this: ${decision.reason}`, entries: [], purpose: outcome.purpose };
-    const entries: ToolEntry[] = outcome.entries
-      .filter((e): e is typeof e & { text: string } => e.text !== undefined)
-      .map((e) => ({ text: e.text, categories: e.categories, useUntil: e.useUntil }));
-    const lines = entries.map((e) => `- ${e.text} (use until ${e.useUntil})`);
+    const entries: ToolEntry[] = outcome.entries.map((e) => {
+      const entry: ToolEntry = { categories: e.categories, useUntil: e.useUntil };
+      if (e.text !== undefined) entry.text = e.text;
+      return entry;
+    });
+    const lines = entries.map((e) =>
+      e.text !== undefined
+        ? `- ${e.text} (use until ${e.useUntil})`
+        : `- [an entry that cannot be shown as text; categories: ${e.categories.join(", ") || "none"}] (use until ${e.useUntil})`,
+    );
     const text =
       entries.length === 0
         ? `Nothing in the person's context matched. Purpose: ${outcome.purpose}.`

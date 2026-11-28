@@ -4,7 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ContextTools, NO_ACCESS, toMcpResult, type ContextToolSpec, type HcpAgentClient } from "../src/index.js";
+import type { TrustTaskDocument } from "@openvtc/trust-tasks/runtime";
+
+import { ContextTools, NO_ACCESS, accessTokenDigest, toMcpResult, type ContextToolSpec, type HcpAgentClient } from "../src/index.js";
 import { ASK, PURPOSE, harness, stepRevoke } from "./harness.js";
 
 const TRAVEL: ContextToolSpec = {
@@ -39,8 +41,28 @@ test("a tool returns the disclosed entries, in order, with purpose and useUntil,
   assert.match(result.text, /use until 2026-11-25T\d\d:\d\d:\d\dZ/);
   assert.ok(!JSON.stringify(result).includes(TOKEN_PREFIX));
   assert.ok(!JSON.stringify(toMcpResult(result)).includes(TOKEN_PREFIX));
-  // The token was presented, by the client, in the document it built.
-  assert.ok(String((sent.at(-1)!.payload as { accessToken: string }).accessToken).startsWith(TOKEN_PREFIX));
+  // The token was presented, by the client, in the document it built; the observer saw only its digest.
+  const observed = sent.at(-1)!.payload as { accessToken?: string; accessTokenDigest?: string };
+  assert.equal(observed.accessToken, undefined);
+  assert.equal(observed.accessTokenDigest, accessTokenDigest("hcp_at_demo_0002"));
+});
+
+test("observers get copies with every token replaced by its digest: a transcript holds no token", async () => {
+  const seen: TrustTaskDocument<unknown>[] = [];
+  const observer = { sent: (d: TrustTaskDocument<unknown>) => void seen.push(d), received: (d: TrustTaskDocument<unknown>) => void seen.push(d), notice: (d: TrustTaskDocument<unknown>) => void seen.push(d) };
+  const h = harness({ observer });
+  const out = await h.client.requestGrant(ASK, { onHeld: ({ threadId }) => h.world.personApproves(threadId) });
+  if (out.kind !== "granted") throw new Error(out.kind);
+  const tools = new ContextTools(h.client, { tools: [TRAVEL] });
+  await tools.call("get_travel_preferences", { question: "Seat?" });
+  await stepRevoke(h.world, out.grantId);
+  await h.sendNotice(out.grantId);
+  const transcript = JSON.stringify(seen);
+  assert.ok(!transcript.includes(TOKEN_PREFIX), "no token in anything an observer saw");
+  // The grant response and the query both carried the token; the observer saw its digest in each place.
+  assert.equal(transcript.split(`"accessTokenDigest":"${accessTokenDigest("hcp_at_demo_0001")}"`).length - 1, 2);
+  assert.ok(seen.some((d) => d.type.startsWith("https://trusttasks.org/spec/hcp/grants/revoked/0.1")), "the notice was observed");
+  assert.match(accessTokenDigest("x"), /^uEiA[A-Za-z0-9_-]{43}$/, "multihash sha2-256, base64url multibase, no padding");
 });
 
 test("tool definitions carry no token and no grant identifier", async () => {
@@ -79,6 +101,49 @@ test("directives are applied in code: a deny stops the result, and the directive
   assert.equal(result.isError, true);
   assert.deepEqual(result.entries, []);
   assert.deepEqual(seen, [[]]);
+});
+
+/** A client stub with one active travel grant whose query returns `entries` and `directives`. */
+function stubClient(entries: unknown[], directives: unknown[] = []): HcpAgentClient {
+  return {
+    purgeExpired: () => 0,
+    grants: () => [{ grantId: "g", grant: { status: "active", access: [{ actions: ["read"], categories: ["travel_preferences"], purposes: [{ code: PURPOSE }] }] } }],
+    query: async () => ({ kind: "entries", grantId: "g", purpose: PURPOSE, retrievalId: "r", entries, categoriesSearched: [], minimization: {}, directives }),
+    containsToken: () => false,
+  } as unknown as HcpAgentClient;
+}
+
+test("with no applyDirectives, a result that carries directives is withheld; one with none is shown", async () => {
+  const entry = { ref: "x", text: "Aisle seat.", categories: ["travel_preferences"], useUntil: "2026-11-25T11:00:00Z" };
+  const withheld = await new ContextTools(stubClient([entry], [{ type: "https://hcp.example/directive/no-ads" }]), { tools: [TRAVEL] }).call("get_travel_preferences", { question: "?" });
+  assert.deepEqual([withheld.isError, withheld.entries], [true, []]);
+  assert.match(withheld.text, /cannot apply/);
+  assert.ok(!withheld.text.includes("no-ads"), "the directive itself never reaches the model");
+  const shown = await new ContextTools(stubClient([entry]), { tools: [TRAVEL] }).call("get_travel_preferences", { question: "?" });
+  assert.equal(shown.isError, false);
+});
+
+test("an entry that is not text is shown as a placeholder in its place, never dropped", async () => {
+  const entries = [
+    { ref: "a", text: "Aisle seat.", categories: ["travel_preferences"], useUntil: "2026-11-25T11:00:00Z" },
+    { ref: "b", categories: ["travel_preferences", "loyalty"], useUntil: "2026-11-25T11:00:00Z" },
+    { ref: "c", text: "No red-eyes.", categories: ["travel_preferences"], useUntil: "2026-11-25T11:00:00Z" },
+  ];
+  const r = await new ContextTools(stubClient(entries), { tools: [TRAVEL] }).call("get_travel_preferences", { question: "?" });
+  assert.equal(r.entries.length, 3);
+  assert.deepEqual(r.entries.map((e) => e.text), ["Aisle seat.", undefined, "No red-eyes."]);
+  const lines = r.text.split("\n").slice(1);
+  assert.equal(lines.length, 3);
+  assert.match(lines[1]!, /^- \[an entry that cannot be shown as text; categories: travel_preferences, loyalty\] \(use until 2026-11-25T11:00:00Z\)$/);
+  assert.doesNotMatch(r.text, /Nothing in the person's context matched/);
+});
+
+test("the last guard still knows a token after its grant is forgotten", async () => {
+  const { client, grantId } = await setup();
+  assert.ok(client.forgetGrant(grantId));
+  assert.ok(client.containsToken("leaked hcp_at_demo_0001 here"));
+  assert.ok(client.containsToken("hcp_at_demo_0002"));
+  assert.ok(!client.containsToken("hcp_at_demo_0003"));
 });
 
 test("the last guard: a result that would contain a held token is withheld", async () => {

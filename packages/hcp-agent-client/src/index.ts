@@ -31,6 +31,8 @@ export {
 export {
   GRANT_REVOKED,
   HcpAgentClient,
+  accessTokenDigest,
+  redactTokens,
   MAX_SEEN_REPLIES,
   MAX_USE_SECONDS,
   NOTICE_RETENTION_SECONDS,
@@ -47,7 +49,7 @@ export {
   type RequestGrantOptions,
 } from "./client.js";
 export { DEFAULT_RETRY_AFTER, retryAfterOf } from "./validate.js";
-export type { Copy, GrantObject, GrantView } from "./wallet.js";
+export { MAX_GUARDED_FORGOTTEN_TOKENS, type Copy, type GrantObject, type GrantView } from "./wallet.js";
 export {
   ContextTools,
   NO_ACCESS,

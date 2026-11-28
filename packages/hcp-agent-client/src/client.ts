@@ -20,6 +20,8 @@
 import { rejectWith, respondWith, type ProofVerifier, type TrustTaskDocument } from "@openvtc/trust-tasks/runtime";
 import { DataIntegrityProofVerifier, DEFAULT_CLOCK_SKEW_MS, signTrustTask } from "@openvtc/trust-tasks-proof";
 import { TspConsumer, packTrustTask, unpackTrustTask } from "@openvtc/trust-tasks-tsp";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base64urlnopad } from "@scure/base";
 import * as discovery from "@openvtc/trust-tasks/trust-task-discovery/0.4/payload";
 import * as error from "@openvtc/trust-tasks/trust-task-error/0.6/payload";
 import * as nextStep from "@openvtc/trust-tasks/trust-task-next-step/0.1/payload";
@@ -116,14 +118,38 @@ export interface ProcessedNotice {
   notice: TrustTaskDocument<revoked.Payload>;
 }
 
-/** Hooks for code that watches the traffic (logs, a transcript). They see whole documents: never feed them to a model. */
+/**
+ * Hooks for code that watches the traffic (logs, a transcript). Each sees a copy of the document with every
+ * `accessToken` replaced by its `accessTokenDigest` (hcp/entries/query "Retained copies"), so a log never holds a
+ * token; that copy's proof no longer verifies. Never feed them to a model.
+ */
 export interface Observer {
   /** A request the client is about to seal and send. */
   sent?(doc: TrustTaskDocument<unknown>): void;
   /** A reply to one of the client's requests, after it passed every check. */
   received?(doc: TrustTaskDocument<unknown>): void;
-  /** A notice the provider pushed, as opened (before the pipeline runs). */
+  /**
+   * UNTRUSTED: a message the provider's TSP key sealed, as opened, BEFORE any check of the document (issuer,
+   * freshness, replay, proof, schema). For logs only; never act on it. `onRevoked` is the checked event.
+   */
   notice?(doc: TrustTaskDocument<unknown>): void;
+}
+
+/** A token's digest as a kept copy records it: the SHA-256 multihash of its UTF-8 bytes, base64url multibase (`u`). */
+export function accessTokenDigest(token: string): string {
+  return `u${base64urlnopad.encode(new Uint8Array([0x12, 0x20, ...sha256(new TextEncoder().encode(token))]))}`;
+}
+
+/** A copy of `value` with every string `accessToken` member replaced by `accessTokenDigest`. */
+export function redactTokens<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(redactTokens) as T;
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "accessToken" && typeof v === "string") out.accessTokenDigest = accessTokenDigest(v);
+    else out[k] = redactTokens(v);
+  }
+  return out as T;
 }
 
 export interface HcpAgentClientOptions {
@@ -362,7 +388,7 @@ export class HcpAgentClient {
       keys: { receiverDecryptionKey: this.identity.decryptionKey, senderSigningKey: this.provider.signingKey },
     });
     if (unpacked.document.type.split("#")[0] !== revoked.TYPE_URI) throw new Error(`no handler for ${unpacked.document.type}`);
-    this.observer.notice?.(unpacked.document as unknown as TrustTaskDocument<unknown>);
+    this.observer.notice?.(redactTokens(unpacked.document as unknown as TrustTaskDocument<unknown>));
     const received = await this.consumer.consume(unpacked, revoked.SPEC, (doc) => this.onNotice(doc as TrustTaskDocument<revoked.Payload>));
     if (received.reply === undefined) return undefined;
     return this.consumer.packReply(received);
@@ -412,11 +438,12 @@ export class HcpAgentClient {
   }
 
   /**
-   * Whether `text` contains any token the client holds. The tool layer checks
-   * every result with it before a model sees the result.
+   * Whether `text` contains any token the client holds, or one of the last
+   * tokens it dropped (kept in memory for this check only). The tool layer
+   * checks every result with it before a model sees the result.
    */
   containsToken(text: string): boolean {
-    return this.wallet.allTokens().some((t) => text.includes(t));
+    return this.wallet.guardTokens().some((t) => text.includes(t));
   }
 
   // ── Documents ──────────────────────────────────────────────────────────────
@@ -442,7 +469,7 @@ export class HcpAgentClient {
 
   /** Seal `doc` to the provider, carry it, open the reply and check it before use. */
   private async exchange(doc: TrustTaskDocument<unknown>): Promise<TrustTaskDocument<any>> {
-    this.observer.sent?.(doc);
+    this.observer.sent?.(redactTokens(doc));
     const wire = await packTrustTask(doc as unknown as Record<string, unknown>, {
       senderVid: this.vid,
       receiverVid: this.provider.vid,
@@ -455,7 +482,7 @@ export class HcpAgentClient {
     });
     const reply = opened.document as unknown as TrustTaskDocument<any>;
     await this.checkReply(reply, doc.threadId ?? doc.id, doc);
-    this.observer.received?.(reply);
+    this.observer.received?.(redactTokens(reply));
     return reply;
   }
 

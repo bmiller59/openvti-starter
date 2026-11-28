@@ -36,7 +36,7 @@ interface WorldInternals {
 export interface Harness {
   world: World;
   client: HcpAgentClient;
-  /** Every document the client sent, in order. */
+  /** Every document the client sent, in order, as its observer saw it (tokens replaced by their digests). */
   sent: TrustTaskDocument<any>[];
   /** Push a revocation notice for `grantId` from the provider, as the next delivery attempt of `previous` when given. */
   sendNotice(grantId: string, previous?: TrustTaskDocument<any>): Promise<{ notice: TrustTaskDocument<any>; ack: TrustTaskDocument<any> | undefined }>;
@@ -66,7 +66,17 @@ export function harness(options: Partial<HcpAgentClientOptions> = {}, world = ne
     world.transcript.push(`--> ${from} -> ${to} (TSP) ${doc.type}\n${pretty(redact(doc))}\n`);
   const sent: TrustTaskDocument<any>[] = [];
 
-  const carrier = referenceCarrier(world);
+  // The transcript is printed from the sealed messages themselves, as the reference World prints its own: the
+  // observer only ever sees copies with the token replaced by its digest.
+  const inner = referenceCarrier(world);
+  const carrier: Carrier = async (wire, context) => {
+    const request = await unpackTrustTask(wire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } });
+    print("Context Client", "Provider", request.document as unknown as TrustTaskDocument<unknown>);
+    const reply = await inner(wire, context);
+    const opened = await unpackTrustTask(reply, { recipientVid: C.vid, keys: { receiverDecryptionKey: C.encPriv, senderSigningKey: P.sigPub } });
+    print("Provider", "Context Client", opened.document as unknown as TrustTaskDocument<unknown>);
+    return reply;
+  };
 
   const client = new HcpAgentClient({
     identity: identityFromKeys(C.sigPriv, C.encPriv), // DEMO ONLY keys: the registered Context Client's
@@ -74,13 +84,7 @@ export function harness(options: Partial<HcpAgentClientOptions> = {}, world = ne
     carrier,
     clock: { now: world.clock.now, issue: world.clock.tick, sleep: async (s) => world.clock.advance(s) },
     newId: world.ids.next,
-    observer: {
-      sent: (d) => {
-        sent.push(d);
-        print("Context Client", "Provider", d);
-      },
-      received: (d) => print("Provider", "Context Client", d),
-    },
+    observer: { sent: (d) => void sent.push(d) },
     ...options,
   });
 

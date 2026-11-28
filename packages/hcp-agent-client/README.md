@@ -78,7 +78,7 @@ npm run example -w @starter/hcp-agent-client
 
 | | |
 |---|---|
-| `new HcpAgentClient(options)` | `identity`, `provider` (VID and TSP public keys), `carrier` (`(wire, { id, threadId }) => reply`); optional `resolveDid` (so a did:webvh VTA's proofs verify), `clock`, `newId`, `proofVerifier` (default: `ResolvingProofVerifier` over `resolveDid`, else did:key only), `maxHoldSeconds` (default 600), `clockSkewMs` (default 60 s, for reply freshness), `observer` (sees whole documents: logs only, never a model), `onRevoked`. |
+| `new HcpAgentClient(options)` | `identity`, `provider` (VID and TSP public keys), `carrier` (`(wire, { id, threadId }) => reply`); optional `resolveDid` (so a did:webvh VTA's proofs verify), `clock`, `newId`, `proofVerifier` (default: `ResolvingProofVerifier` over `resolveDid`, else did:key only), `maxHoldSeconds` (default 600), `clockSkewMs` (default 60 s, for reply freshness), `observer` (`sent`, `received`, `notice`: logs only, never a model; each gets a copy with every `accessToken` replaced by its `accessTokenDigest`, whose proof therefore no longer verifies; `notice` sees a message **before any check** and is untrusted), `onRevoked`. |
 | `discover()` | The provider's `hcp/*` Type URIs (`trust-task-discovery` 0.4). |
 | `requestGrant(ask, { vtaDid, onPairing, onHeld, maxHoldSeconds })` | Sends the request; on each `trust-task-next-step` waits the hint's `retryAfter` (default 5 s when the hint is absent or invalid), counted from receipt, then resubmits a **new document** on the same thread. A `retryAfter` that reaches past `maxHoldSeconds` is waited only until the limit. Returns `granted` (the grant object, no token), `refused` (`code`, `message`) or `held` (gave up waiting). A grant response that arrives after a revocation notice for that grant is dropped and its token never stored: `refused` with the client's own code `grantRevoked`. |
 | `resubmit(threadId)` | One resubmission. After approval the provider issues a **new token under the same grant**; the client keeps it beside the earlier ones, which stay valid until the grant ends. This is how to recover a lost response: the client never re-sends an earlier document and does not rely on a replay record. |
@@ -111,10 +111,14 @@ in the shape MCP takes, and runs a call:
 - it picks the active grant that covers the tool's categories and purpose; if there is none, or the grant has ended, the
   model gets one fixed "no access" text and nothing is sent;
 - the client builds the query and presents the token; the tool layer never reads it;
-- the result has only the entries' text, categories and `useUntil`, and the purpose. No token, no `ref`, no grant id;
+- the result has only the entries' text, categories and `useUntil`, and the purpose. No token, no `ref`, no grant id.
+  Every disclosed entry is listed, in the provider's order: one whose content is not text (structured content, a
+  credential) appears as a placeholder line with its categories, never dropped;
 - the provider's directives are passed to your `applyDirectives` hook, in code, and never to the model. A deny turns the
-  result into a refusal;
-- a last check compares every result with every token the client holds and withholds one that contains any.
+  result into a refusal. **Without `applyDirectives`, a result that carries any directive is withheld**, because the
+  host cannot honour it; a host that does not apply directives must say so to the person;
+- a last check compares every result with every token the client holds, and the last 1000 it dropped (kept in memory
+  for this check only), and withholds one that contains any.
 
 `toMcpResult(result)` gives an MCP `CallToolResult`.
 
@@ -160,8 +164,9 @@ The client takes the reference Context Client's place and every message is a rea
   pushed while the agent is logged out, delivered when it logs in again. `HCP_LIVE_MEDIATOR_INSECURE=1` allows an
   `http://` mediator (a local test mediator only); `HCP_LIVE_REPORT=<prefix>` writes how each frame arrived.
 - `example.test.ts`: runs `examples/walkthrough.ts` end to end.
-- `tools.test.ts`: tool results and definitions never contain a token, including after revocation; directives are
-  applied in code; the last guard.
+- `tools.test.ts`: tool results and definitions never contain a token, including after revocation; observers see
+  digests, never tokens; directives are applied in code, and withheld without a hook; a non-text entry is a
+  placeholder in its place; the last guard, including for a forgotten grant's tokens.
 
 To move to a newer reference: copy `src/demo.ts`, `src/validator.ts` and `transcript.golden.txt` from one upstream
 commit into `test/reference/`, its `trust-tasks.lock` and `trust-tasks/` into this package, update `SOURCE.json`, and
