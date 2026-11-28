@@ -57,7 +57,7 @@ One ref: commit `8e483b26` is both `vta-service-v0.89.0` and `vtc-service-v0.37.
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.89.0` | `8e483b26` | Advanced from 0.83.0 on 2026-11-28 by `pins:update`: the first VTI release on trust-tasks-rs 0.43.0 (trust-tasks-build 0.3.0, affinidi-messaging-sdk 0.52.0, affinidi-tsp 0.5.0). **Unverified:** the gate has not run (no images yet; see [the bump survey](#bump-to-089037-static-survey)). |
+| `vta` | `vta-service-v0.89.0` | `8e483b26` | Advanced from 0.83.0 on 2026-11-28 by `pins:update`: the first VTI release on trust-tasks-rs 0.43.0 (trust-tasks-build 0.3.0, affinidi-messaging-sdk 0.52.0, affinidi-tsp 0.5.0). Verified 2026-11-28: `pins:verify` passed in MODE=local with images built locally from the pinned ref (not MODE=tunnel, not `farm:*`, not rooms; the images are not published yet; see [the bump survey](#bump-to-089037-static-survey)). |
 | `vtc` | `vtc-service-v0.37.0` | `8e483b26` | The VTC cut from the same release commit as the VTA (was 0.31.0). |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:

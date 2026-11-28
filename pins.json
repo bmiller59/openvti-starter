@@ -20,8 +20,8 @@
       "service": "vtc-service"
     },
     "pinnedOn": "2026-11-28",
-    "why": "Advanced to vta-service-v0.89.0 and vtc-service-v0.37.0 (commit 8e483b26) by npm run pins:update. UNVERIFIED: the gate (docs/PINS.md) has not been run yet.",
-    "note": "Both pins are commit 8e483b26, where the release tooling cut both tags (VTI #2855, after the #2842 release PR set 0.89.0/0.37.0; it also contains the HCP skeleton #2852). trust-tasks-rs 0.43.0; the lockfile names affinidi-messaging-mediator 0.57.0, the mediator pin. The gate has not run on this pin (docs/PINS.md, PINS_LOG.md)."
+    "why": "Advanced to vta-service-v0.89.0 and vtc-service-v0.37.0 (commit 8e483b26) by npm run pins:update. Verified by npm run pins:verify (images built locally from the pinned ref), MODE=local, 2026-11-28 (PINS_LOG.md); not MODE=tunnel, not farm:*. The images are not published yet.",
+    "note": "Both pins are commit 8e483b26, where the release tooling cut both tags (VTI #2855, after the #2842 release PR set 0.89.0/0.37.0; it also contains the HCP skeleton #2852). trust-tasks-rs 0.43.0; the lockfile names affinidi-messaging-mediator 0.57.0, the mediator pin. Gate passed in MODE=local with locally built images (not MODE=tunnel, not farm:*): see PINS_LOG.md and the bump survey in docs/PINS.md."
   },
   "messaging": {
     "pinnedOn": "2026-11-28",
