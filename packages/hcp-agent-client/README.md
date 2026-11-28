@@ -78,9 +78,9 @@ npm run example -w @starter/hcp-agent-client
 
 | | |
 |---|---|
-| `new HcpAgentClient(options)` | `identity`, `provider` (VID and TSP public keys), `carrier` (`(wire, { id, threadId }) => reply`); optional `resolveDid` (so a did:webvh VTA's proofs verify), `clock`, `newId`, `proofVerifier` (default: `ResolvingProofVerifier` over `resolveDid`, else did:key only), `maxHoldSeconds` (default 600), `observer` (sees whole documents: logs only, never a model), `onRevoked`. |
+| `new HcpAgentClient(options)` | `identity`, `provider` (VID and TSP public keys), `carrier` (`(wire, { id, threadId }) => reply`); optional `resolveDid` (so a did:webvh VTA's proofs verify), `clock`, `newId`, `proofVerifier` (default: `ResolvingProofVerifier` over `resolveDid`, else did:key only), `maxHoldSeconds` (default 600), `clockSkewMs` (default 60 s, for reply freshness), `observer` (sees whole documents: logs only, never a model), `onRevoked`. |
 | `discover()` | The provider's `hcp/*` Type URIs (`trust-task-discovery` 0.4). |
-| `requestGrant(ask, { vtaDid, onPairing, onHeld, maxHoldSeconds })` | Sends the request; on each `trust-task-next-step` waits the hint's `retryAfter` (default 5 s when the hint is absent or invalid), counted from receipt, then resubmits a **new document** on the same thread. Returns `granted` (the grant object, no token), `refused` (`code`, `message`) or `held` (gave up waiting). A grant response that arrives after a revocation notice for that grant is dropped and its token never stored: `refused` with the client's own code `grantRevoked`. |
+| `requestGrant(ask, { vtaDid, onPairing, onHeld, maxHoldSeconds })` | Sends the request; on each `trust-task-next-step` waits the hint's `retryAfter` (default 5 s when the hint is absent or invalid), counted from receipt, then resubmits a **new document** on the same thread. A `retryAfter` that reaches past `maxHoldSeconds` is waited only until the limit. Returns `granted` (the grant object, no token), `refused` (`code`, `message`) or `held` (gave up waiting). A grant response that arrives after a revocation notice for that grant is dropped and its token never stored: `refused` with the client's own code `grantRevoked`. |
 | `resubmit(threadId)` | One resubmission. After approval the provider issues a **new token under the same grant**; the client keeps it beside the earlier ones, which stay valid until the grant ends. This is how to recover a lost response: the client never re-sends an earlier document and does not rely on a replay record. |
 | `query(grantId, { query, purpose, categories?, maxEntries? })` | `entries` in the provider's relevance order, never filtered, reordered or padded by the client, each with its text, categories and `useUntil`. The client caps each `useUntil` at min(response + 1 h, grant `expiresAt`), where the response time is the earlier of the provider's `respondedAt` and the client's clock. On `hcp:invalidToken` it forgets the grant at once. Returns `no-grant` without sending anything once a grant is forgotten, and `no-grant` for a reply that arrives after the grant was revoked while the query was in flight (the entries are dropped, never returned or kept). |
 | `receive(wire)` | One sealed message from the provider: an `hcp/grants/revoked` notice. Runs the receiving pipeline (sender, freshness, replay, proof, schema), refuses a notice without an `authentication` proof, then: a new `noticeId` purges the grant and calls `onRevoked`; a known one is only acknowledged. Returns the sealed acknowledgement. Processed notices are kept 25 hours, with the signed notice. |
@@ -97,8 +97,11 @@ npm run example -w @starter/hcp-agent-client
 | `identityFromKeys`, `identityFromPeer`, `publicKeysOf` | The agent's identity: a `did:key`, or the `did:peer:2` with a mediator route that `@starter/tsp-client`'s `didPeerFromSeed` makes. |
 
 Every document the client issues is signed with `proofPurpose: authentication`. Every reply is checked before use:
-from the provider, on the thread, signed (unless it is a refusal the receiver's library pipeline builds unsigned), an
-`authentication` proof that verifies, and a payload valid against its schema.
+from the provider, addressed to this client, on the thread, fresh (`issuedAt` no earlier than the request's and not
+ahead of the client's clock, each within `clockSkewMs`), not a reply already accepted (ids are remembered while a
+replay could still pass the freshness check, at most 10 000), signed (unless it is a refusal the receiver's library
+pipeline builds unsigned), an `authentication` proof that verifies, and a payload valid against its schema. A mediator
+cannot forge a reply, but it could replay or mis-deliver one; these checks refuse that.
 
 ## The tool layer (HCP 10.5)
 
@@ -133,7 +136,8 @@ The client takes the reference Context Client's place and every message is a rea
 - `client.test.ts`: the hold and resubmission, a new token on resubmission with both tokens valid, the authentication
   proofs, the pairing, query order and the `useUntil` cap (from the client's clock when the provider's is ahead),
   copies dropped at `useUntil`, revocation and purge, revocation while a query or a grant response is in flight, a
-  duplicate notice, `hcp:invalidToken` before any notice, decline and an expired hold, the reply checks, a notice with
+  duplicate notice, `hcp:invalidToken` before any notice, decline and an expired hold, a `retryAfter` past `maxHoldSeconds`, the reply checks (recipient, freshness, a
+  replayed reply and a replayed next step), a notice with
   the wrong proof purpose, the next step's hint, and the provider's keys from a DID document.
 - `verifier.test.ts`: proofs from a did:webvh VTA against a fixture DID document (`did-fixture.ts`, built from fixed
   seeds): the key under the proof's purpose, the controller, an unresolvable DID, the proof's own checks; the client's

@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { signTrustTask } from "@openvtc/trust-tasks-proof";
+import { packTrustTask, unpackTrustTask } from "@openvtc/trust-tasks-tsp";
 
 import { ContextTools, DEFAULT_RETRY_AFTER, GRANT_REVOKED, NO_ACCESS, iso, pairingNumber, providerFromDidDocument, retryAfterOf, type Carrier, type Pairing } from "../src/index.js";
 import { ASK, PURPOSE, QUERY, World, harness, referenceCarrier, stepRevoke, tokenDigest, type Harness } from "./harness.js";
@@ -249,19 +250,81 @@ test("decline and an expired hold end with permissionDenied; a hold past maxHold
   assert.equal(held.kind === "held" && held.retryAfter, 1);
 });
 
-test("reply checks: unsigned refusals, a wrong proof purpose, another issuer or thread are refused", async () => {
+test("reply checks: unsigned refusals, a wrong proof purpose, another issuer, recipient or thread are refused", async () => {
   const { client, world } = harness();
   const P = world.provider;
-  const base = { id: world.ids.next(), type: ERROR, issuer: P.vid, recipient: client.vid, issuedAt: iso(world.clock.now()), threadId: "urn:uuid:00000000-0000-4000-8000-0000000000ff" };
-  const denied = { ...base, payload: { code: "permissionDenied", message: "The request is not authorized.", retryable: false } };
-  const pipeline = { ...base, payload: { code: "proofInvalid", message: "bad proof", retryable: false } };
+  const base = () => ({ id: world.ids.next(), type: ERROR, issuer: P.vid, recipient: client.vid, issuedAt: iso(world.clock.now()), threadId: "urn:uuid:00000000-0000-4000-8000-0000000000ff" });
+  const denied = () => ({ ...base(), payload: { code: "permissionDenied", message: "The request is not authorized.", retryable: false } });
+  const pipeline = { ...base(), payload: { code: "proofInvalid", message: "bad proof", retryable: false } };
   const sign = (doc: object, proofPurpose = "authentication", signer = P.signer) => signTrustTask(doc as never, signer, { proofPurpose, created: new Date(world.clock.now()) });
-  await client.checkReply(pipeline as never, base.threadId); // the library's own unsigned refusal
-  await client.checkReply(sign(denied), base.threadId);
-  await assert.rejects(client.checkReply(denied as never, base.threadId), /no proof/);
-  await assert.rejects(client.checkReply(sign(denied, "assertionMethod"), base.threadId), /proof purpose/);
-  await assert.rejects(client.checkReply(sign({ ...denied, issuer: world.management.vid }, "authentication", world.management.signer), base.threadId), /issuer/);
-  await assert.rejects(client.checkReply(sign(denied), "urn:uuid:00000000-0000-4000-8000-0000000000fe"), /threadId/);
+  const thread = pipeline.threadId;
+  await client.checkReply(pipeline as never, thread); // the library's own unsigned refusal
+  await client.checkReply(sign(denied()), thread);
+  await assert.rejects(client.checkReply(denied() as never, thread), /no proof/);
+  await assert.rejects(client.checkReply(sign(denied(), "assertionMethod"), thread), /proof purpose/);
+  await assert.rejects(client.checkReply(sign({ ...denied(), issuer: world.management.vid }, "authentication", world.management.signer), thread), /issuer/);
+  await assert.rejects(client.checkReply(sign({ ...denied(), recipient: world.management.vid }), thread), /recipient/);
+  await assert.rejects(client.checkReply(sign(denied()), "urn:uuid:00000000-0000-4000-8000-0000000000fe"), /threadId/);
+});
+
+test("reply checks: a stale reply, one from the future, one with no issuedAt, and a replayed one are refused", async () => {
+  const { client, world } = harness();
+  const P = world.provider;
+  const thread = "urn:uuid:00000000-0000-4000-8000-0000000000ff";
+  const at = (ms: number) => ({ id: world.ids.next(), type: ERROR, issuer: P.vid, recipient: client.vid, issuedAt: iso(ms), threadId: thread, payload: { code: "permissionDenied", message: "no", retryable: false } });
+  const sign = (doc: object) => signTrustTask(doc as never, P.signer, { proofPurpose: "authentication", created: new Date(world.clock.now()) });
+  const now = world.clock.now();
+  const request = { issuedAt: iso(now) };
+  // Issued 61 s before the request (past the 60 s allowance): a reply to an earlier attempt.
+  await assert.rejects(client.checkReply(sign(at(now - 61_000)), thread, request), /stale/);
+  await client.checkReply(sign(at(now - 59_000)), thread, request);
+  await assert.rejects(client.checkReply(sign(at(now + 61_000)), thread), /future/);
+  const { issuedAt: _i, ...noTime } = at(now);
+  await assert.rejects(client.checkReply(noTime as never, thread), /issuedAt/);
+  const once = sign(at(now));
+  await client.checkReply(once, thread, request);
+  await assert.rejects(client.checkReply(once, thread, request), /already seen/);
+});
+
+/** Open the provider's sealed reply, change it, re-sign it as the provider and seal it again. */
+async function rewriteReply(world: World, wire: Uint8Array, change: (doc: Record<string, any>) => void): Promise<Uint8Array> {
+  const P = world.provider;
+  const C = world.contextClient;
+  const opened = await unpackTrustTask(wire, { recipientVid: C.vid, keys: { receiverDecryptionKey: C.encPriv, senderSigningKey: P.sigPub } });
+  const { proof: _p, ...doc } = structuredClone(opened.document) as Record<string, any>;
+  change(doc);
+  const signed = signTrustTask(doc as never, P.signer, { proofPurpose: "authentication", created: new Date(Date.parse(doc.issuedAt)) });
+  return packTrustTask(signed as never, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } });
+}
+
+test("a replayed next step (the first held reply, delivered again for the resubmission) is refused", async () => {
+  const world = new World();
+  const inner = referenceCarrier(world);
+  let first: Uint8Array | undefined;
+  const carrier: Carrier = async (wire, context) => {
+    const reply = await inner(wire, context);
+    first ??= reply;
+    return first;
+  };
+  const h = harness({ carrier }, world);
+  await assert.rejects(h.client.requestGrant(ASK), /already seen/);
+});
+
+test("a retryAfter past maxHoldSeconds is waited only until the limit, then held is returned", async () => {
+  const world = new World();
+  const inner = referenceCarrier(world);
+  const carrier: Carrier = async (wire, context) =>
+    rewriteReply(world, await inner(wire, context), (doc) => {
+      if (doc.type === "https://trusttasks.org/spec/trust-task-next-step/0.1") doc.payload.expects[0].hint = { retryAfter: 3600 };
+    });
+  const slept: number[] = [];
+  const h = harness({ carrier, clock: { now: world.clock.now, issue: world.clock.tick, sleep: async (s) => (slept.push(s), world.clock.advance(s)) } }, world);
+  const startedAt = world.clock.now();
+  const outcome = await h.client.requestGrant(ASK, { maxHoldSeconds: 10 });
+  assert.deepEqual(outcome.kind === "held" && outcome.retryAfter, 3600);
+  assert.equal(h.sent.length, 1, "no resubmission after the limit");
+  assert.ok(slept.length === 1 && slept[0]! <= 10, `slept ${slept}`);
+  assert.ok(world.clock.now() - startedAt <= 11_000);
 });
 
 test("a notice signed for another proof purpose is refused and the grant is kept", async () => {

@@ -18,7 +18,7 @@
 // returns carries it (HCP 10.5); see tools.ts for the model-facing layer.
 
 import { rejectWith, respondWith, type ProofVerifier, type TrustTaskDocument } from "@openvtc/trust-tasks/runtime";
-import { DataIntegrityProofVerifier, signTrustTask } from "@openvtc/trust-tasks-proof";
+import { DataIntegrityProofVerifier, DEFAULT_CLOCK_SKEW_MS, signTrustTask } from "@openvtc/trust-tasks-proof";
 import { TspConsumer, packTrustTask, unpackTrustTask } from "@openvtc/trust-tasks-tsp";
 import * as discovery from "@openvtc/trust-tasks/trust-task-discovery/0.4/payload";
 import * as error from "@openvtc/trust-tasks/trust-task-error/0.6/payload";
@@ -43,6 +43,9 @@ export const MAX_USE_SECONDS = 3600;
 
 /** How long a processed `noticeId` is remembered (hcp/grants/revoked "Deduplication": at least 25 hours). */
 export const NOTICE_RETENTION_SECONDS = 25 * 3600;
+
+/** How many reply ids the client remembers to refuse a replayed reply (the oldest are dropped first). */
+export const MAX_SEEN_REPLIES = 10_000;
 
 /** The codes the receiving end's SPEC §7.2 pipeline raises before any handler runs; the library sends them unsigned. */
 export const PIPELINE_CODES: ReadonlySet<string> = new Set([
@@ -141,8 +144,10 @@ export interface HcpAgentClientOptions {
    * given, else to the did:key Data Integrity verifier.
    */
   proofVerifier?: ProofVerifier;
-  /** Stop waiting on a held request after this many seconds (default 600). */
+  /** Stop waiting on a held request after this many seconds (default 600). A `retryAfter` past it is not waited out. */
   maxHoldSeconds?: number;
+  /** Allowance on a reply's `issuedAt` against the request's and the client's clock (default 60 000 ms). */
+  clockSkewMs?: number;
   observer?: Observer;
   /** Called once a notice has been processed (not on a duplicate). */
   onRevoked?(notice: ProcessedNotice): void;
@@ -178,6 +183,9 @@ export class HcpAgentClient {
   private readonly notices = new Map<string, ProcessedNotice>();
   /** Every grant a notice revoked: a late reply under one is dropped. Grant ids only, kept for the client's life. */
   private readonly revokedGrants = new Set<string>();
+  /** Reply ids already accepted, with their `issuedAt` (ms): a replayed reply is refused. */
+  private readonly seenReplies = new Map<string, number>();
+  private readonly clockSkewMs: number;
   private readonly consumer: TspConsumer;
 
   constructor(options: HcpAgentClientOptions) {
@@ -194,6 +202,7 @@ export class HcpAgentClient {
         ? new ResolvingProofVerifier({ resolveDid: options.resolveDid, now })
         : new DataIntegrityProofVerifier({ now }));
     this.maxHoldSeconds = options.maxHoldSeconds ?? 600;
+    this.clockSkewMs = options.clockSkewMs ?? DEFAULT_CLOCK_SKEW_MS;
     this.observer = options.observer ?? {};
     this.onRevoked = options.onRevoked;
     this.consumer = new TspConsumer({
@@ -224,7 +233,8 @@ export class HcpAgentClient {
    * Ask for a grant and wait through the hold: each next step is followed, no
    * sooner than its `retryAfter`, by a resubmission (a new document, fresh
    * `id`, same `threadId` and payload). Ends with the grant, a refusal, or
-   * `held` once `maxHoldSeconds` has passed.
+   * `held` once `maxHoldSeconds` has passed. A `retryAfter` that reaches past
+   * `maxHoldSeconds` is waited only until then, and `held` is returned.
    */
   async requestGrant(ask: GrantAsk, options: RequestGrantOptions = {}): Promise<GrantOutcome> {
     const threadId = this.newId();
@@ -237,9 +247,10 @@ export class HcpAgentClient {
       const heldAt = this.clock.now();
       if (heldAt - startedAt >= limit) return outcome;
       await options.onHeld?.({ threadId, attempt, retryAfter: outcome.retryAfter });
-      // Not sooner than retryAfter, counted from receipt of the next step.
-      const waitMs = heldAt + outcome.retryAfter * 1000 - this.clock.now();
+      // Not sooner than retryAfter, counted from receipt of the next step, and never past the hold limit.
+      const waitMs = Math.min(heldAt + outcome.retryAfter * 1000, startedAt + limit) - this.clock.now();
       if (waitMs > 0) await this.clock.sleep(waitMs / 1000);
+      if (this.clock.now() - startedAt >= limit) return outcome;
       outcome = await this.sendGrantRequest(threadId, ask);
     }
     return outcome;
@@ -443,19 +454,30 @@ export class HcpAgentClient {
       keys: { receiverDecryptionKey: this.identity.decryptionKey, senderSigningKey: this.provider.signingKey },
     });
     const reply = opened.document as unknown as TrustTaskDocument<any>;
-    await this.checkReply(reply, doc.threadId ?? doc.id);
+    await this.checkReply(reply, doc.threadId ?? doc.id, doc);
     this.observer.received?.(reply);
     return reply;
   }
 
   /**
-   * The checks on a reply before it is used: from the provider, on the thread,
-   * signed unless the library pipeline built it, the proof an authentication
-   * proof that verifies, and the payload valid against its schema.
+   * The checks on a reply before it is used: from the provider, to this
+   * client, on the thread, fresh (`issuedAt` no earlier than the request's and
+   * not ahead of the client's clock, each within the clock allowance), not a
+   * reply already accepted, signed unless the library pipeline built it, the
+   * proof an authentication proof that verifies, and the payload valid
+   * against its schema. A reply that passes is remembered by `id`.
    */
-  async checkReply(reply: TrustTaskDocument<any>, threadId: string): Promise<void> {
+  async checkReply(reply: TrustTaskDocument<any>, threadId: string, request?: { issuedAt?: string }): Promise<void> {
     if (reply.issuer !== this.provider.vid) throw new Error(`reply issuer ${reply.issuer} is not the provider`);
+    if (reply.recipient !== this.vid) throw new Error(`reply recipient ${reply.recipient} is not this client`);
     if (reply.threadId !== threadId) throw new Error(`reply threadId ${reply.threadId} is not ${threadId}`);
+    const now = this.clock.now();
+    const issuedAt = typeof reply.issuedAt === "string" ? Date.parse(reply.issuedAt) : NaN;
+    if (Number.isNaN(issuedAt)) throw new Error("reply has no valid issuedAt");
+    if (issuedAt > now + this.clockSkewMs) throw new Error("reply issuedAt is in the future");
+    const requested = request?.issuedAt === undefined ? NaN : Date.parse(request.issuedAt);
+    if (!Number.isNaN(requested) && issuedAt < requested - this.clockSkewMs) throw new Error("reply issuedAt is before the request: a stale reply");
+    if (typeof reply.id !== "string" || this.seenReplies.has(reply.id)) throw new Error(`reply ${String(reply.id)} was already seen: a replayed reply`);
     const libraryError = reply.type === error.TYPE_URI && PIPELINE_CODES.has(reply.payload?.code);
     if (reply.proof === undefined) {
       if (!libraryError) throw new Error(`reply ${reply.type} carries no proof`);
@@ -464,6 +486,18 @@ export class HcpAgentClient {
       if (!(await this.verifier.verify(reply))) throw new Error("reply proof does not verify");
     }
     validateReply(reply);
+    this.rememberReply(reply.id, issuedAt, now);
+  }
+
+  /**
+   * Remember an accepted reply's id. A reply issued before now - 2 x skew can
+   * no longer pass the freshness check for any later request, so its id is
+   * dropped; at most {@link MAX_SEEN_REPLIES} are kept.
+   */
+  private rememberReply(id: string, issuedAt: number, now: number): void {
+    for (const [seen, at] of this.seenReplies) if (at < now - 2 * this.clockSkewMs) this.seenReplies.delete(seen);
+    this.seenReplies.set(id, issuedAt);
+    while (this.seenReplies.size > MAX_SEEN_REPLIES) this.seenReplies.delete(this.seenReplies.keys().next().value!);
   }
 
   private refusal(reply: TrustTaskDocument<any>): { code: string; message: string } {
