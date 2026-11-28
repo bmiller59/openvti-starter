@@ -345,9 +345,53 @@ test("a notice signed for another proof purpose is refused and the grant is kept
     { proofPurpose: "assertionMethod", created: new Date(world.clock.now()) },
   );
   const wire = await packTrustTask(notice as never, { senderVid: P.vid, receiverVid: client.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: world.contextClient.encPub } });
-  await client.receive(wire);
+  const reply = await ackOf(world, await client.receive(wire));
+  assert.deepEqual([reply.type, reply.payload.code], [ERROR, "proofInvalid"], "revoked/0.1 Errors: a proof failure is proofInvalid");
   assert.ok(client.grant(outcome.grantId), "not acted on");
   assert.equal(client.processedNotices().length, 0);
+});
+
+/** The client's sealed reply to a notice, opened as the provider. */
+async function ackOf(world: World, wire: Uint8Array | undefined): Promise<Record<string, any>> {
+  const P = world.provider;
+  const C = world.contextClient;
+  if (wire === undefined) throw new Error("no reply");
+  return (await unpackTrustTask(wire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } })).document as Record<string, any>;
+}
+
+test("a notice from anyone but the provider is not acted on: sealed with another party's key, or issued by another", async () => {
+  const { client, outcome, world } = await granted();
+  await stepRevoke(world, outcome.grantId);
+  const { provider: P, management: M, contextClient: C } = world;
+  const payload = { grantId: outcome.grantId, noticeId: world.ids.next(), revokedAt: world.grants[0]!.revokedAt! };
+  // Issued and TSP-sealed by the Management Client: the TSP layer refuses it (not the provider's key).
+  const fromM = world.request(M, C, "https://trusttasks.org/spec/hcp/grants/revoked/0.1#request", payload);
+  const sealedByM = await packTrustTask(fromM as never, { senderVid: M.vid, receiverVid: C.vid, keys: { senderSigningKey: M.sigPriv, receiverEncryptionKey: C.encPub } });
+  await assert.rejects(client.receive(sealedByM));
+  // TSP-sealed by the provider, but the document is issued and signed by the Management Client.
+  const sealedByP = await packTrustTask(fromM as never, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } });
+  const refused = await ackOf(world, await client.receive(sealedByP));
+  assert.deepEqual([refused.type, refused.payload.code], [ERROR, "identityMismatch"], "the pipeline refuses a document whose issuer is not the TSP sender");
+  assert.ok(client.grant(outcome.grantId), "the grant is kept");
+  assert.equal(client.processedNotices().length, 0);
+});
+
+test("notice records: a duplicate inside 25 h is only acknowledged; after 25 h the record is gone and it counts again", async () => {
+  const seen: string[] = [];
+  const h = harness({ onRevoked: (n) => void seen.push(n.noticeId) });
+  const { client, outcome, world, sendNotice } = await granted(h);
+  await stepRevoke(world, outcome.grantId);
+  const first = await sendNotice(outcome.grantId);
+  world.clock.advance(25 * 3600 - 10);
+  const inside = await sendNotice(outcome.grantId, first.notice);
+  assert.deepEqual(inside.ack!.payload, {});
+  assert.equal(seen.length, 1, "a duplicate inside the window is not acted on again");
+  world.clock.advance(20);
+  const outside = await sendNotice(outcome.grantId, first.notice);
+  assert.deepEqual(outside.ack!.payload, {});
+  assert.equal(seen.length, 2, "past 25 h the record has expired, so the attempt is processed (harmlessly) again");
+  assert.equal(client.processedNotices().length, 1, "the expired record was dropped");
+  assert.equal(client.grant(outcome.grantId), undefined);
 });
 
 test("the next step's hint: a valid retryAfter is used, anything else means the default", () => {
@@ -365,8 +409,8 @@ test("provider seam: keys and the TSP route come from the VTA's DID document, wh
   const doc = {
     id: "did:example:vta",
     verificationMethod: [
-      { id: "did:example:vta#key-1", type: "Multikey", publicKeyMultibase: mb([0xed, 0x01], P.sigPub) },
-      { id: "did:example:vta#key-2", type: "Multikey", publicKeyMultibase: mb([0xec, 0x01], P.encPub) },
+      { id: "did:example:vta#key-1", type: "Multikey", controller: "did:example:vta", publicKeyMultibase: mb([0xed, 0x01], P.sigPub) },
+      { id: "did:example:vta#key-2", type: "Multikey", controller: "did:example:vta", publicKeyMultibase: mb([0xec, 0x01], P.encPub) },
     ],
     authentication: ["#key-1"],
     keyAgreement: ["did:example:vta#key-2"],
@@ -377,6 +421,9 @@ test("provider seam: keys and the TSP route come from the VTA's DID document, wh
   assert.deepEqual(endpoint.keys.encryptionKey, P.encPub);
   assert.equal(endpoint.tspEndpoint, "did:example:mediator");
   assert.throws(() => providerFromDidDocument({ ...doc, keyAgreement: [] }), /keyAgreement/);
+  // A key another DID controls is not the provider's.
+  const foreign = { ...doc, verificationMethod: doc.verificationMethod.map((m) => (m.id.endsWith("#key-1") ? { ...m, controller: "did:example:other" } : m)) };
+  assert.throws(() => providerFromDidDocument(foreign), /authentication/);
 });
 
 function base58(bytes: Uint8Array): string {

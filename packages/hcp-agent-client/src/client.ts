@@ -108,7 +108,11 @@ export interface QueryInput {
   maxEntries?: number;
 }
 
-/** A notice the client has processed, kept as its record of why it stopped. */
+/**
+ * A notice the client has processed, kept as its record of why it stopped. The client keeps it for 25 hours, for
+ * de-duplication only; a host that must account for the revocation for longer keeps the signed `notice` itself (it
+ * is handed to `onRevoked`).
+ */
 export interface ProcessedNotice {
   noticeId: string;
   grantId: string;
@@ -396,7 +400,11 @@ export class HcpAgentClient {
 
   private onNotice(doc: TrustTaskDocument<revoked.Payload>): TrustTaskDocument<unknown> {
     const now = this.clock.now();
-    if (doc.issuer !== this.provider.vid || doc.proof === undefined || proofPurposeOf(doc) !== PROOF_PURPOSE) {
+    // hcp/grants/revoked "Errors": a missing or wrong proof is proofInvalid; a notice from anyone else is permissionDenied.
+    if (doc.proof === undefined || proofPurposeOf(doc) !== PROOF_PURPOSE) {
+      return rejectWith(doc, this.newId(), { code: "proofInvalid", message: "The proof is missing or is not an authentication proof.", retryable: false }, () => this.clock.issue()) as TrustTaskDocument<unknown>;
+    }
+    if (doc.issuer !== this.provider.vid) {
       return rejectWith(doc, this.newId(), { code: "permissionDenied", message: "The request is not authorized.", retryable: false }, () => this.clock.issue()) as TrustTaskDocument<unknown>;
     }
     for (const [id, n] of this.notices) if (now - n.processedAt > NOTICE_RETENTION_SECONDS * 1000) this.notices.delete(id);

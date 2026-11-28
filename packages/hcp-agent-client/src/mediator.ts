@@ -50,7 +50,7 @@ export interface MediatorCarrierOptions {
   pollTimeoutMs?: number;
   /** Pushed messages kept for the loop while it is not running (default 100); the oldest is dropped beyond that. */
   maxInbox?: number;
-  /** Called with each inbound frame that was dropped, and why. For logs. */
+  /** Called with each inbound frame that was dropped, and why. For logs. Defaults to `console.warn`. */
   onDrop?(reason: string): void;
 }
 
@@ -116,7 +116,7 @@ export class MediatorCarrier {
     this.replyTimeoutMs = options.replyTimeoutMs ?? 30_000;
     this.pollTimeoutMs = options.pollTimeoutMs ?? 5_000;
     this.maxInbox = options.maxInbox ?? 100;
-    this.onDrop = options.onDrop ?? (() => {});
+    this.onDrop = options.onDrop ?? ((reason) => console.warn(`hcp-agent-client: dropped an inbound frame: ${reason}`));
   }
 
   /** The `Carrier` to give `HcpAgentClient`. */

@@ -160,6 +160,14 @@ test("receive loop: unreadable frames and replies nobody waits for are dropped; 
   assert.deepEqual(refused, { stopped: "deadline", delivered: 0, dropped: 1 });
   assert.match(s.drops[2]!, /handler refused a pushed message: not for me/);
 
+  // A frame from neither the mediator nor the provider is dropped by the loop, and says why.
+  const strangerSeed = new Uint8Array(32).fill(0x61);
+  const stranger = signerFromPrivateKey("ed25519", strangerSeed);
+  s.link.queue.push((await pack(new Uint8Array([5]), stranger.did, C.vid, { senderSigningKey: strangerSeed, receiverEncryptionKey: C.encPub })).bytes);
+  const strangers = await s.mc.run({ onInbound: async () => assert.fail("not for the handler"), runForMs: 2_000 });
+  assert.deepEqual(strangers, { stopped: "deadline", delivered: 0, dropped: 1 });
+  assert.match(s.drops.at(-1)!, /neither the mediator nor the provider/);
+
   const controller = new AbortController();
   controller.abort();
   assert.equal((await s.mc.run({ onInbound: async () => undefined, signal: controller.signal })).stopped, "signal");

@@ -54,8 +54,10 @@ function methodFor(doc: DidDocument, refs: (string | { id: string })[] | undefin
   for (const ref of refs ?? []) {
     const id = typeof ref === "string" ? ref : ref.id;
     const full = id.startsWith("#") ? `${doc.id}${id}` : id;
-    const vm = doc.verificationMethod?.find((m) => m.id === full || m.id === id || `${doc.id}${m.id}` === full);
-    const bytes = vm?.publicKeyMultibase ? keyBytes(vm.publicKeyMultibase, codec) : undefined;
+    const vm = typeof ref === "string" ? doc.verificationMethod?.find((m) => m.id === full || m.id === id || `${doc.id}${m.id}` === full) : (ref as VerificationMethod);
+    // Like ed25519KeyOf: only a key the document's own DID controls.
+    if (vm === undefined || vm.controller !== doc.id) continue;
+    const bytes = vm.publicKeyMultibase ? keyBytes(vm.publicKeyMultibase, codec) : undefined;
     if (bytes !== undefined) return bytes;
   }
   return undefined;

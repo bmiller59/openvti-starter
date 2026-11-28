@@ -28,6 +28,7 @@ import {
 
 import type { AgentIdentity, PeerKeys } from "./identity.js";
 import type { MediatorLink } from "./mediator.js";
+import { resolveProvider, type ResolveDid } from "./provider.js";
 
 /** The part of a mediator socket the link uses (`@openvtc/pnm-core`'s `MediatorConnection` has it). */
 export interface TspSocket {
@@ -41,7 +42,7 @@ export interface TspSocket {
 export interface SocketMediatorLinkOptions {
   /** Frames kept until read (default 1000); beyond that the oldest is dropped. */
   maxQueue?: number;
-  /** Called with each frame dropped for a full queue. For logs. */
+  /** Called with each frame dropped for a full queue. For logs. Defaults to `console.warn`. */
   onDrop?(reason: string): void;
 }
 
@@ -58,7 +59,7 @@ export class SocketMediatorLink implements MediatorLink {
     options: SocketMediatorLinkOptions = {},
   ) {
     this.maxQueue = options.maxQueue ?? 1000;
-    this.onDrop = options.onDrop ?? (() => {});
+    this.onDrop = options.onDrop ?? ((reason) => console.warn(`hcp-agent-client: ${reason}`));
     socket.onInboundTsp((bytes) => this.push(bytes));
   }
 
@@ -138,7 +139,14 @@ export interface ConnectMediatorLinkOptions extends SocketMediatorLinkOptions {
   allowInsecure?: boolean;
   /** WebSocket constructor; defaults to the global one (Node 22+). */
   webSocketImpl?: WebSocketCtor;
+  /** The fetch the login uses. */
   fetch?: typeof fetch;
+  /**
+   * Resolves the mediator's DID for its TSP keys (Ed25519 `authentication`, X25519 `keyAgreement`). Without it,
+   * pnm-core's built-in resolver is used, which does not take `fetch` or `allowInsecure`: pass one when the mediator's
+   * DID needs a fetch of your own.
+   */
+  resolveDid?: ResolveDid;
 }
 
 export interface MediatorConnectionLink {
@@ -153,20 +161,29 @@ export async function connectMediatorLink(options: ConnectMediatorLinkOptions): 
   const login = options.login ?? didKeyLogin(options.identity);
   const holder = Identity.fromSecretJwk({ did: options.identity.vid, kid: login.kid, jwk: login.jwk });
   let link: SocketMediatorLink | undefined;
+  // A close before the link exists (between the session resolving and the link being built) is kept and applied.
+  let closedEarly = false;
   let conn: Awaited<ReturnType<typeof connectMediatorSession>> | undefined;
   try {
     conn = await connectMediatorSession({
       holder,
       mediatorDid: options.mediatorDid,
       vtaDid: options.providerDid,
-      onClose: () => link?.socketClosed(),
+      onClose: () => (link === undefined ? (closedEarly = true) : link.socketClosed()),
       ...(options.allowInsecure ? { allowInsecure: true } : {}),
       ...(options.webSocketImpl ? { webSocketImpl: options.webSocketImpl } : {}),
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });
+    // Built in the same turn as the session resolves, so the inbound handler is registered before any frame can be
+    // dispatched to it; a frame pnm-core delivered before that (none is expected) would not reach the link.
     link = new SocketMediatorLink(conn, options);
-    const m = await resolveVtaTspEndpoint(options.mediatorDid);
-    const mediator: PeerKeys = { vid: m.vid, signingKey: m.signingPublicKey, encryptionKey: m.encryptionPublicKey };
+    if (closedEarly) link.socketClosed();
+    let mediator: PeerKeys;
+    if (options.resolveDid !== undefined) mediator = (await resolveProvider(options.mediatorDid, options.resolveDid)).keys;
+    else {
+      const m = await resolveVtaTspEndpoint(options.mediatorDid);
+      mediator = { vid: m.vid, signingKey: m.signingPublicKey, encryptionKey: m.encryptionPublicKey };
+    }
     const opened = link;
     return {
       link: opened,
