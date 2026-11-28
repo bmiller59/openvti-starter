@@ -1,0 +1,25 @@
+{
+  "name": "@starter/hcp-mgmt-standin",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "A stand-in for the person's HCP Management Client (the role Keyring plays): approves or declines the VTA's consent request from its effects checklist, seeds entries, revokes a grant and reports whether the agent was told. For demos and tests. Node.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "example": "tsx examples/end-to-end.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "@openvtc/trust-tasks": "0.31.11",
+    "@openvtc/trust-tasks-proof": "0.2.5",
+    "@openvtc/trust-tasks-tsp": "0.2.1",
+    "@scure/base": "2.4.0",
+    "@starter/hcp-agent-client": "0.1.0",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  }
+}

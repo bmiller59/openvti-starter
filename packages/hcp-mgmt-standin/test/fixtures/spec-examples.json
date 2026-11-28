@@ -1,0 +1,426 @@
+{
+  "description": "The JSON examples of each specification, extracted unmodified (type and payload) from its spec.md. Tests validate each against the schema of the prebuilt module the stand-in uses, and build the fake VTA's fixtures from them.",
+  "repository": "https://github.com/trustoverip/dtgwg-trust-tasks-tf",
+  "commit": "f8a3181b40a50e8d302c3aef2457399d2fc0ff48",
+  "specs": {
+    "hcp/grants/revoke/0.1": {
+      "blob": "e4a294779f6fd01271bf15c9c3d68dab3b95998f",
+      "examples": [
+        {
+          "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#request",
+          "payload": {
+            "grantId": "urn:uuid:c4d2e1f0-9a8b-4c7d-8e6f-5a4b3c2d1e0f",
+            "accessToken": "hcp_mt_8f3a1c9e7b2d4f60"
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/hcp/grants/revoke/0.1#response",
+          "payload": {}
+        }
+      ]
+    },
+    "hcp/disclosures/summary/0.1": {
+      "blob": "a56447ac03c918fa425188f6021d7d5ccc13363e",
+      "examples": [
+        {
+          "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#request",
+          "payload": {
+            "accessToken": "hcp_mt_8f3a1c9e7b2d4f60",
+            "category": "health_context",
+            "from": "2026-01-01T00:00:00Z"
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/hcp/disclosures/summary/0.1#response",
+          "payload": {
+            "clients": [
+              {
+                "client": {
+                  "id": "https://booking-agent.example/client",
+                  "name": "Table Finder",
+                  "operator": {
+                    "id": "https://booking-agent.example",
+                    "name": "Table Finder Inc."
+                  }
+                },
+                "grants": [
+                  {
+                    "grantId": "urn:uuid:5e7a9c1b-3d4f-4a6b-8c0e-2f4a6c8e0b28",
+                    "status": "active"
+                  }
+                ],
+                "categories": [
+                  "health_context"
+                ],
+                "purposes": [
+                  "https://hcp.example/purposes/reservation"
+                ],
+                "entries": 1,
+                "retrievals": 3,
+                "firstAt": "2026-10-12T19:04:10Z",
+                "lastAt": "2026-11-24T10:00:01Z",
+                "usableUntil": "2026-11-24T22:00:01Z",
+                "notification": "none"
+              },
+              {
+                "client": {
+                  "id": "https://clinic.example/hcp-client",
+                  "name": "Riverside Clinic intake",
+                  "operator": {
+                    "id": "https://clinic.example",
+                    "name": "Riverside Clinic"
+                  }
+                },
+                "grants": [
+                  {
+                    "grantId": "urn:uuid:8a0c2e4f-6b7d-4f9a-b1c3-5d7f9b1d3e64",
+                    "status": "revoked"
+                  }
+                ],
+                "categories": [
+                  "health_context"
+                ],
+                "purposes": [
+                  "https://hcp.example/purposes/treatment"
+                ],
+                "entries": 4,
+                "retrievals": 2,
+                "firstAt": "2026-06-03T08:15:00Z",
+                "lastAt": "2026-06-03T08:16:12Z",
+                "usableUntil": "2026-09-01T14:02:37Z",
+                "notification": "delivered",
+                "legalRetention": {
+                  "record": "Patient medical record",
+                  "obligation": "State medical records retention law",
+                  "period": "10 years after the last visit"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "hcp/audit/read/0.1": {
+      "blob": "48dcf4feafd74da53f833c1b13e6a88d5f451e66",
+      "examples": [
+        {
+          "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#request",
+          "payload": {
+            "accessToken": "hcp_mt_8f3a1c9e7b2d4f60",
+            "category": "health_context",
+            "eventType": "context.read",
+            "from": "2026-11-01T00:00:00Z",
+            "to": "2026-11-25T23:59:59Z",
+            "limit": 50
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+          "payload": {
+            "events": [
+              {
+                "eventId": "urn:uuid:1d3f5b7c-9e0a-4c2e-8b4d-6f8a0c2e4b17",
+                "eventType": "context.read",
+                "timestamp": "2026-11-24T10:00:01Z",
+                "participants": {
+                  "initiator": {
+                    "role": "context-client",
+                    "id": "https://booking-agent.example/client"
+                  },
+                  "clientOperator": {
+                    "id": "https://booking-agent.example"
+                  },
+                  "authorizingPrincipal": {
+                    "id": "subject-7f2c"
+                  },
+                  "provider": {
+                    "id": "https://context.provider.example"
+                  },
+                  "retrievalId": "urn:uuid:9a1e5c73-2d4b-4e8f-a6c1-7b0d3e2f1a99"
+                },
+                "entryId": null,
+                "relatedEntryId": null,
+                "categories": [
+                  "general_preferences",
+                  "health_context"
+                ],
+                "purpose": "https://hcp.example/purposes/reservation",
+                "purposeDescription": "Book a table that can serve the guest's diet.",
+                "grantId": "urn:uuid:5e7a9c1b-3d4f-4a6b-8c0e-2f4a6c8e0b28",
+                "disclosed": [
+                  {
+                    "entryId": "urn:uuid:7b9d1f3a-5c6e-4b8a-9d0f-1a3c5e7b9d40",
+                    "version": 1,
+                    "useUntil": "2026-11-24T22:00:01Z"
+                  }
+                ],
+                "data": {
+                  "maxEntries": 3,
+                  "categoriesSearched": [
+                    "general_preferences",
+                    "health_context"
+                  ],
+                  "directives": []
+                }
+              }
+            ],
+            "nextCursor": "Y3VyLTRmOWEyYzdlLTEx"
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/hcp/audit/read/0.1#response",
+          "payload": {
+            "events": [
+              {
+                "eventId": "urn:uuid:2e4a6c8e-0f1b-4d3a-8c5e-7a9c1e3b5d16",
+                "eventType": "context.read",
+                "timestamp": "2026-03-02T15:12:44Z",
+                "participants": {
+                  "initiator": {
+                    "role": "context-client",
+                    "id": "https://tutor.example/client"
+                  },
+                  "clientOperator": {
+                    "id": "https://tutor.example"
+                  },
+                  "provider": {
+                    "id": "https://context.provider.example"
+                  }
+                },
+                "entryId": null,
+                "relatedEntryId": null,
+                "categories": [
+                  "learning_context"
+                ],
+                "purpose": "https://hcp.example/purposes/tutoring",
+                "purposeDescription": "Plan this week's maths practice.",
+                "grantId": "urn:uuid:6f8b0d2e-4a5c-4e7b-9d1f-3b5d7f9a1c39"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "hcp/entries/create/0.1": {
+      "blob": "6587eb9a299c2951e1b1f5d9ee94dab2386f22ed",
+      "examples": [
+        {
+          "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#request",
+          "payload": {
+            "schema": "https://hcp.example/spec/entry/2.0",
+            "subject": {
+              "id": "urn:uuid:3f8a1c2e-5b7d-4e9f-a0c6-8d2b4e1f7a35"
+            },
+            "content": {
+              "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+              "value": "Prefers a window table.",
+              "language": "en"
+            },
+            "classification": {
+              "categories": [
+                "general_preferences"
+              ],
+              "dimension": "seating"
+            },
+            "assertion": {
+              "declarationType": "model-inferred",
+              "confidence": "medium",
+              "basis": {
+                "task": "Restaurant booking",
+                "rationale": "Asked for a window seat at three bookings."
+              }
+            },
+            "record": {
+              "provenance": {
+                "assertedBy": {
+                  "id": "https://booking-agent.example/model/v4"
+                },
+                "source": "integration"
+              }
+            },
+            "accessToken": "hcp_at_2b7f0c6e9d1a4e8b"
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/hcp/entries/create/0.1#response",
+          "payload": {
+            "entry": {
+              "ref": "hcp-ref-c73e19",
+              "version": 1,
+              "content": {
+                "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+                "value": "Prefers a window table.",
+                "language": "en"
+              },
+              "assertion": {
+                "declarationType": "model-inferred",
+                "confidence": "medium",
+                "basis": {
+                  "task": "Restaurant booking",
+                  "rationale": "Asked for a window seat at three bookings."
+                }
+              },
+              "classification": {
+                "categories": [
+                  "general_preferences"
+                ],
+                "dimension": "seating"
+              },
+              "standing": {
+                "assurance": "authenticated",
+                "confirmed": false
+              },
+              "useUntil": "2026-11-26T10:00:01Z"
+            }
+          }
+        }
+      ]
+    },
+    "task-consent/request/0.1": {
+      "blob": "c58dcecc32d9d970062c54a48e8675cb11b6669a",
+      "examples": [
+        {
+          "type": "https://trusttasks.org/spec/task-consent/request/0.1",
+          "payload": {
+            "challenge": "9c1f4b7a2e6d80f35a4c9b1e7d2f6083",
+            "taskType": "https://trusttasks.org/spec/webvh/dids/update/1.0",
+            "payloadDigest": "zQmb1XVvHqbCe5nUPFxpJcRz3RtP4pQyKgTsWJgNBzVhE7d",
+            "sideEffects": "mutating",
+            "exposure": {
+              "discloses": "none",
+              "actsAsSubject": false
+            },
+            "subject": "did:webvh:QmSCIDExample:example.com:acme",
+            "requester": "did:key:z6MkRequesterBrowserExample",
+            "requesterDeviceId": "dev-8f21c0",
+            "origin": "https://control.example.com",
+            "note": "Adding the FileStore endpoint for the Q3 files migration (ticket OPS-441).",
+            "statePin": {
+              "resource": "did:webvh:QmSCIDExample:example.com:acme",
+              "version": "3-QmPriorEntryHashExample"
+            },
+            "effects": [
+              {
+                "kind": "documentChange",
+                "summary": "Adds a FileStore service endpoint at #files. There is no prior value at this path.",
+                "path": "/service/0",
+                "after": {
+                  "id": "#files",
+                  "type": "FileStore",
+                  "serviceEndpoint": "https://files.example.com/acme"
+                }
+              },
+              {
+                "kind": "keyRotation",
+                "summary": "Rotates this DID's update key — any document change rotates it. The current update key stops being able to authorize changes.",
+                "before": [
+                  "z6MkfrQCurrentUpdateKeyExample"
+                ],
+                "after": [
+                  "z6MkpB2NextUpdateKeyExample"
+                ]
+              },
+              {
+                "kind": "preRotationRefresh",
+                "summary": "Refreshes 2 pre-rotation commitments for the next rotation.",
+                "detail": {
+                  "commitments": 2
+                }
+              }
+            ],
+            "approverSet": "operators",
+            "minApprovals": 1,
+            "excludeRequester": true,
+            "expiresAt": "2026-07-13T09:56:00Z"
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/task-consent/request/0.1#request",
+          "payload": {
+            "challenge": "5e0a7c3d91b24f68a1c7e2d09b4f3a65",
+            "taskType": "https://trusttasks.org/spec/webvh/dids/update/1.0",
+            "payloadDigest": "zQmT7xYkVq3RnB9cHfLp2WdJs8GaZ4uEoMi6KbNtXyC1vDr",
+            "sideEffects": "mutating",
+            "exposure": {
+              "discloses": "none",
+              "actsAsSubject": false
+            },
+            "requester": "did:key:z6MkRequesterBrowserExample",
+            "effects": [
+              {
+                "kind": "keyRotation",
+                "summary": "Rotates this DID's update key. The current update key stops being able to authorize changes.",
+                "before": [
+                  "z6MkpB2NextUpdateKeyExample"
+                ],
+                "after": [
+                  "z6MkqC7FollowingUpdateKeyExample"
+                ]
+              }
+            ],
+            "approverSet": "operators",
+            "minApprovals": 1,
+            "excludeRequester": true,
+            "expiresAt": "2026-07-13T10:27:00Z"
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/task-consent/request/0.1#response",
+          "payload": {
+            "status": "prompted"
+          }
+        }
+      ]
+    },
+    "task-consent/decision/0.2": {
+      "blob": "dab6b60c6f782b9f29123e9f6ec3ea97475f7fa5",
+      "examples": [
+        {
+          "type": "https://trusttasks.org/spec/task-consent/decision/0.2",
+          "payload": {
+            "challenge": "c7f19a3e5b2d48f0a6e1d9c4b8f20a37",
+            "payloadDigest": "zQmb1XVvHqbCe5nUPFxpJcRz3RtP4pQyKgTsWJgNBzVhE7d",
+            "decision": "approve",
+            "actionId": "act_7Hq2mZp9Lx4vRk8T",
+            "evidence": {
+              "kind": "webauthn",
+              "assertion": {
+                "id": "Vb3qKx0d1mW7cR2tYp9sLg",
+                "rawId": "Vb3qKx0d1mW7cR2tYp9sLg",
+                "type": "public-key",
+                "response": {
+                  "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiWXpkbU1UbGhNMlUxWWpKa05EaG1NR0UyWlRGa09XTTBZamhtTWpCaE16YyIsIm9yaWdpbiI6Imh0dHBzOi8vY29tbXVuaXR5LmV4YW1wbGUifQ",
+                  "authenticatorData": "SZYN5YgOjGh0NBcPZHZgW4_krrmihjLHmVzzuoMdl2MFAAAAAQ",
+                  "signature": "MEUCIQDexampleSignatureOverAuthenticatorDataAndClientDataHash"
+                },
+                "authenticatorAttachment": "platform"
+              }
+            }
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/task-consent/decision/0.2#response",
+          "payload": {
+            "status": "granted",
+            "payloadDigest": "zQmb1XVvHqbCe5nUPFxpJcRz3RtP4pQyKgTsWJgNBzVhE7d",
+            "actionId": "act_7Hq2mZp9Lx4vRk8T",
+            "approvals": 2
+          }
+        },
+        {
+          "type": "https://trusttasks.org/spec/trust-task-error/0.5",
+          "payload": {
+            "code": "task-consent/decision:evidenceRequired",
+            "retryable": false,
+            "details": {
+              "acceptedKinds": [
+                "webauthn",
+                "approverSigned"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}
