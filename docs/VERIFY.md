@@ -6,7 +6,7 @@ You should not have to take our word for what is inside the images this kit runs
 free tools, that an image is the one the pins name, that it was built by this repository's published workflow, and what went into it.
 Or to skip all trust and build it yourself and compare.
 
-> **What applies now.** Prebuilt images are **published and verified** (`ghcr.io/bmiller59`, public; `images.available` is `true` in `pins.json`). Pull them with `npm run images:pull` and check them with `npm run images:verify`.
+> **What applies now.** Prebuilt images are **published and verified** for the 0.83/0.31 pin (`ghcr.io/bmiller59`, public). The current 0.89/0.37 pin is not published yet, so `images.available` is `false` in `pins.json` until the workflow runs. Pull them with `npm run images:pull` and check them with `npm run images:verify`.
 > If you built the images yourself (or a colleague exported them with `npm run images:export`), verification is `npm run images:verify -- --local` (labels: the pinned ref, the features, the
 > Dockerfile hash; labels say what the builder wrote, not what is inside) and `npm run images:compare`; the real check is that you built it from the pinned ref, which `images:build` does with `git archive`.
 > A shared tar is as trustworthy as whoever made it.
@@ -90,7 +90,7 @@ The easy way is `npm run images:verify`. It does the following, and you can do e
 ```sh
 # 1. The digest you have is the digest pins.json records (the digest is the identity; the tag is a hint)
 jq -r '.images.vta.digest' pins.json
-docker image inspect ghcr.io/bmiller59/vta:3ee07a12 --format '{{json .RepoDigests}}'
+docker image inspect ghcr.io/bmiller59/vta:8e483b26 --format '{{json .RepoDigests}}'
 
 # 2. The GitHub attestation: signed by this repository's images workflow
 DIGEST=$(jq -r '.images.vta.digest' pins.json)          # "null" only for a pin that has not been published yet
@@ -104,7 +104,7 @@ cosign verify "ghcr.io/bmiller59/vta@$DIGEST" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # 4. The labels: what the image says it was built from
-docker image inspect ghcr.io/bmiller59/vta:3ee07a12 --format '{{json .Config.Labels}}' | jq
+docker image inspect ghcr.io/bmiller59/vta:8e483b26 --format '{{json .Config.Labels}}' | jq
 jq '.vti.vta | {ref, features}' pins.json      # org.buildathon.vti-ref and org.buildathon.vta-features must equal these
 
 # 5. The SBOM of your platform's image (the per-platform digest is inside the index)
@@ -156,12 +156,12 @@ be), and how many layers match from the bottom. A difference in the ID is theref
 `dockerfile-sha256` is a real finding. Making the build reproducible would mean pinning the base images by digest and the apt packages by
 version (a snapshot mirror); that is not done.
 
-(An existing local `vtc:local` and its `:3ee07a12` tag having the same ID only means one was tagged from the other.)
+(An existing local `vtc:local` and its `:8e483b26` tag having the same ID only means one was tagged from the other.)
 
 ## Audit what goes in
 
 - **The pins.** `pins.json` is the single source of the upstream commits. Check them against upstream yourself:
-  `git ls-remote https://github.com/OpenVTC/verifiable-trust-infrastructure vta-service-v0.83.0` should print the `vti.vta.ref` commit
+  `git ls-remote https://github.com/OpenVTC/verifiable-trust-infrastructure vta-service-v0.89.0` should print the `vti.vta.ref` commit
   (tags can be moved; the commit is what is built). `npm run pins:check` does this for the release tags if you have a checkout, and
   [PINS_LOG.md](../PINS_LOG.md) says why each pin is what it is.
 - **The Dockerfiles.** The VTC and mediator Dockerfiles are in this repository: [`docker/vtc.Dockerfile`](../docker/vtc.Dockerfile) and

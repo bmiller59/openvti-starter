@@ -15,7 +15,7 @@ npm run images:verify [-- vta|vtc|mediator|all]   # is it the pinned, signed ima
 npm run pins:check [-- --strict]     # report drift; changes nothing
 ```
 
-**Pull first; build locally as the fallback.** `pins.json` `images.available` is `true`: the 0.83/0.31 images are published under the new names (vta, vtc, mediator; published and attested 2026-11-20; live-gated in MODE=local the same day). The images are published at `ghcr.io/bmiller59` (public, signed and attested by this repository's workflow, digests recorded in `pins.json`), so `npm run up` pulls the pinned image by digest when no image is present and `npm run images:pull` fetches them ahead of time ([IMAGES.md](IMAGES.md)).
+**Pull first; build locally as the fallback.** `pins.json` `images.available` is `false` right now: the pins moved to 0.89/0.37 (commit `8e483b26`) and mediator 0.57.0 on 2026-11-28, and those images are not published yet, so `IMAGES=auto` builds locally until the `images` workflow runs and the digests are recorded. The earlier 0.83/0.31 images (published and attested 2026-11-20; live-gated in MODE=local the same day) stay on GHCR under their own tags. The images are published at `ghcr.io/bmiller59` (public, signed and attested by this repository's workflow, digests recorded in `pins.json`), so `npm run up` pulls the pinned image by digest when no image is present and `npm run images:pull` fetches them ahead of time ([IMAGES.md](IMAGES.md)).
 The tags come from the pin: `<ref8>` (the first 8 characters of the pinned ref) and `<version>-<ref8>`; a bump changes both ([IMAGES.md](IMAGES.md#image-names-and-tags)). Building locally (the commands below) remains supported, for an unsupported CPU architecture, no network, or a pin that has not been published yet.
 
 `images:build` exports each pinned ref from a VTI checkout (`VTI_PATH`, default
@@ -30,7 +30,7 @@ development; tagged `:local` only). Images carry the label `org.buildathon.vti-r
 
 ## Where the images come from
 
-**Current decision: pull the prebuilt images; build locally as the fallback.** The images are published at `ghcr.io/bmiller59` (public). `pins.json` `images.available` (`true`, with a one-line `why`) is the single switch: while it is `true`, `IMAGES=auto` uses the pinned registry image if present, else a local build, else pulls it by digest; set to `false`, `IMAGES=auto` means local and nothing is pulled.
+**Current decision: pull the prebuilt images; build locally as the fallback** (paused for the 0.89/0.37 pin until it is published: `images.available` is `false`). The images are published at `ghcr.io/bmiller59` (public). `pins.json` `images.available` (`true`, with a one-line `why`) is the single switch: while it is `true`, `IMAGES=auto` uses the pinned registry image if present, else a local build, else pulls it by digest; set to `false`, `IMAGES=auto` means local and nothing is pulled.
 The publish workflow (`.github/workflows/images.yml`; real push runs on 2026-11-20 built and pushed all three images with attest and sign succeeding; [PINS_LOG.md](../PINS_LOG.md)), the verification tooling (`npm run images:verify`) and the digest fields are in use. After advancing a pin, re-run the workflow, record the new digests, and run `images:verify`; until then the new pin has no prebuilt image and everyone builds it locally ([IMAGES.md](IMAGES.md)). This is the one place that says so; the other docs link here, so if the status changes, change this section, the `images.available` switch and the `Prerequisites` bullet in the README.
 
 The local-build cold path, exactly (Linux, 12 cores, Docker; the times below were measured on a 12-core desktop; requirements and laptop estimates are in [IMAGES.md](IMAGES.md#build-requirements)):
@@ -53,18 +53,18 @@ with `npm run images:export` / `images:import` (`docker save` / `docker load`; [
 
 ## What is pinned now
 
-One ref: the 0.83 release commit (`3ee07a12`) is both `vta-service-v0.83.0` and `vtc-service-v0.31.0` (the earlier pins were two refs, matched to the Farm):
+One ref: commit `8e483b26` is both `vta-service-v0.89.0` and `vtc-service-v0.37.0`. The release PR that set those versions is VTI #2842 (merge `d8fb5f15`); the release tooling cut the tags at the next release commit, #2855 (`8e483b26`), which also contains the HCP skeleton (#2852, the `hcp` feature, off here) and the calendar and community-events changes (#2853, #2856). Both commits carry vta-service 0.89.0 and vtc-service 0.37.0.
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.83.0` | `3ee07a12` | Advanced from 0.72.0 on 2026-11-20 by `pins:update`. Verified 2026-11-20: `pins:verify -- --images pull` passed in MODE=local (not MODE=tunnel, not `farm:*`) after the `acl/grant/0.3` client change (see below). Not what the Farm ran when last observed (0.65.0). |
-| `vtc` | `vtc-service-v0.31.0` | `3ee07a12` | The VTC cut from the same release commit as the VTA (was 0.20.0). The VTC Trust Task surface the kit uses is unchanged in this range (additive only). |
+| `vta` | `vta-service-v0.89.0` | `8e483b26` | Advanced from 0.83.0 on 2026-11-28 by `pins:update`: the first VTI release on trust-tasks-rs 0.43.0 (trust-tasks-build 0.3.0, affinidi-messaging-sdk 0.52.0, affinidi-tsp 0.5.0). **Unverified:** the gate has not run (no images yet; see [the bump survey](#bump-to-089037-static-survey)). |
+| `vtc` | `vtc-service-v0.37.0` | `8e483b26` | The VTC cut from the same release commit as the VTA (was 0.31.0). |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:
 
 | What | Pin | Why |
 |---|---|---|
-| `mediator` | affinidi-messaging-mediator `e6e2c636` (tag v0.48.0; pins.json is authoritative), features `tsp,secrets-aws` | The mediator release the VTA 0.72.0 lockfile names (was v0.45.0 `7e378c03` for VTA 0.65.0); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
+| `mediator` | affinidi-messaging-mediator `f00e34d5` (tag v0.57.0; pins.json is authoritative), features `tsp,secrets-aws` | The mediator release the VTA 0.89.0 lockfile names (was v0.48.0 `e6e2c636`, which the VTA 0.72.0 lockfile named, and before that v0.45.0 `7e378c03` for VTA 0.65.0); 0.57.0's server relays TSP 1.0 (checked with a test build of it, not yet this kit's image in MODE=tunnel); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
 | `redis` | `7.4.6-alpine` | In-memory queue store for the mediator. |
 | `cloudflared` | validated 2024.6.1 (host binary, not pinned) | Quick tunnels. |
 | VTA build features | `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh` | The VTI default has no `tsp`; the VTA then refuses `services.tsp = true`. |
@@ -79,6 +79,18 @@ The clients hard-code Trust Task versions (`vta-client`: `acl/grant/0.3`, `trust
 (trust-task discovery, or the OpenAPI document) and pick the highest common version, so one kit works across Farm
 releases (a 0.67 VTA already drops `acl/grant/0.1` and `trust-task-discovery/0.1`) instead of being fixed to one pin.
 Until then, the pins plus the canary's version warning are the guard.
+
+## Bump to 0.89/0.37: static survey
+
+Static survey only (2026-11-28, nothing run): every Trust Task type URI the kit's packages and scripts hard-code was looked up in the VTI tree at the old pin (`3ee07a12`) and the new one (`8e483b26`), and the bundles of the ones the gate exercises (`acl/grant/0.3`, `auth/authenticate/0.3`, `task-consent/decision/0.2`, `vta/webvh/dids/create/1.2`, `vta/memory/put/0.1`, `rooms/keys/act/0.8`, `rooms/records/put/0.3`, `vtc/join-requests/submit/0.3`, `manifest/0.4`) compared.
+
+| # | Finding | This repo | Upstream | Kind |
+|---|---|---|---|---|
+| 1 | `vta/webvh/dids/list/1.0` is retired; every DID the VTA holds is listed by `vta/dids/list/0.1` (any method, paged by `nextCursor`) | `scripts/rooms-persona.ts` (`rooms:persona -- use`) | #2763; `vti-specs-vta/trust-tasks/vta/dids/list/0.1.bundle.json` | **Hard break, fixed here** (now `vta/dids/list/0.1`, read to the last page); needs a live run. |
+| 2 | Every other task version the kit sends is still in the tree, and the bundles listed above are byte-identical | all clients | | None expected. |
+| 3 | VTA/VTC first-boot setup files: additions only (`rest_local_only` for an embedded VTA, did:webvh hosting self-registration, did:webs wording); no key the entrypoints write was removed or renamed | `docker/vta-entrypoint.sh`, `docker/vtc-entrypoint.sh` | `vta-service/src/setup/from_toml.rs`, `vtc-service/src/setup/from_toml.rs` | Additive. |
+| 4 | Every VTA feature in `vti.vta.features` still exists; `hcp` is new (draft, off by default) and is **not** added here; the VTC Dockerfile's `setup,website,tsp` still exist; the toolchain is still 1.100.0 | `pins.json`, `docker/vtc.Dockerfile` | `vta-service/Cargo.toml`, `vtc-service/Cargo.toml`, `rust-toolchain.toml` | Additive. |
+| 5 | Mediator 0.57.0: the `tsp` and `secrets-aws` features, the `affinidi-messaging-mediator-setup` package (`secrets-aws`, `publish-aws`), the `mediator` and `mediator-setup` binaries and `crates/affinidi-messaging-mediator/conf` are all where `docker/mediator.Dockerfile` expects them; MSRV 1.95.0 | `docker/mediator.Dockerfile` | mediator v0.57.0 | Builds statically; not built as this kit's image yet. **MODE=tunnel needs live verification.** |
 
 ## Bump to 0.83/0.31: expected breakage
 

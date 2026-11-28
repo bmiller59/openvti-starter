@@ -45,11 +45,11 @@ const spec = (digest: string | null) => ({ ...specs.mediator, digest });
 test("tagPulled tags both forms and stops at the first failure", () => {
   const a = fake();
   const r = tagPulled(specs.mediator, "src", a.d);
-  assert.deepEqual(r, { ok: true, tagged: ["mediator:e6e2c636", "mediator:0.48.0-e6e2c636"], skipped: [] });
-  const b = fake({ failOn: "mediator:0.48.0-e6e2c636" });
+  assert.deepEqual(r, { ok: true, tagged: ["mediator:f00e34d5", "mediator:0.57.0-f00e34d5"], skipped: [] });
+  const b = fake({ failOn: "mediator:0.57.0-f00e34d5" });
   const f = tagPulled(specs.mediator, "src", b.d);
   assert.equal(f.ok, false);
-  assert.match((f as { message: string }).message, /could not tag src as mediator:0\.48\.0-e6e2c636: boom/);
+  assert.match((f as { message: string }).message, /could not tag src as mediator:0\.57\.0-f00e34d5: boom/);
 });
 
 test("tagVerified tags only when the pinned digest is reported, never :local", () => {
