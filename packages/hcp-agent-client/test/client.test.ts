@@ -445,3 +445,79 @@ function base58(bytes: Uint8Array): string {
   }
   return s;
 }
+
+// ── task-consent/granted 0.1: the VTA's fire-and-forget "approved, re-submit now" doorbell ──
+
+const GRANTED = "https://trusttasks.org/spec/task-consent/granted/0.1";
+const GRANT_REQUEST = "https://trusttasks.org/spec/hcp/grants/request/0.1";
+const DIGEST = "zQmb1XVvHqbCe5nUPFxpJcRz3RtP4pQyKgTsWJgNBzVhE7d";
+
+/** A task-consent/granted notice as the VTA sends it (consent_request.rs push_granted): bare type, unsigned, TSP-sealed. */
+async function grantedNotice(world: World, overrides: Record<string, unknown> = {}, payload: Record<string, unknown> = {}, sealer = world.provider): Promise<Uint8Array> {
+  const { provider: P, contextClient: C } = world;
+  const doc = {
+    id: world.ids.next(),
+    type: GRANTED,
+    threadId: "urn:uuid:the-vta-consent-correlator",
+    recipient: C.vid,
+    issuedAt: iso(world.clock.now()),
+    issuer: P.vid,
+    payload: { status: "granted", payloadDigest: DIGEST, taskType: GRANT_REQUEST, ...payload },
+    ...overrides,
+  };
+  return packTrustTask(doc as never, { senderVid: sealer.vid, receiverVid: C.vid, keys: { senderSigningKey: sealer.sigPriv, receiverEncryptionKey: C.encPub } });
+}
+
+test("task-consent/granted during the hold: no reply, reported once with the held thread, and the resubmit flow is unchanged", async () => {
+  const seen: import("../src/index.js").ConsentGrantedNotice[] = [];
+  const h = harness({ onConsentGranted: (n) => void seen.push(n) });
+  const replies: (Uint8Array | undefined)[] = [];
+  const outcome = await h.client.requestGrant(ASK, {
+    onHeld: async ({ threadId, attempt }) => {
+      if (attempt !== 1) return;
+      h.world.personApproves(threadId);
+      replies.push(await h.client.receive(await grantedNotice(h.world)));
+      replies.push(await h.client.receive(await grantedNotice(h.world))); // a redelivery: same digest
+    },
+  });
+  assert.equal(outcome.kind, "granted");
+  assert.deepEqual(replies, [undefined, undefined], "no #response form: nothing goes back to the VTA");
+  assert.equal(seen.length, 1, "a redelivery of the same digest is not reported again");
+  assert.deepEqual(
+    { ...seen[0], receivedAt: 0 },
+    { taskType: GRANT_REQUEST, payloadDigest: DIGEST, threadId: "urn:uuid:the-vta-consent-correlator", issuedAt: seen[0]!.issuedAt, receivedAt: 0, heldThreads: [outcome.threadId] },
+  );
+  // Same traffic as a grant with no notice: the first request and one resubmission after retryAfter.
+  const baseline = await granted();
+  assert.deepEqual(h.sent.map((d) => d.type), baseline.sent.map((d) => d.type));
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.client.grant(outcome.grantId)!.tokenCount, 1, "the notice itself adds nothing to the wallet");
+});
+
+test("task-consent/granted outside a hold is still quiet: no reply, no state change, heldThreads empty", async () => {
+  const seen: import("../src/index.js").ConsentGrantedNotice[] = [];
+  const { client, world, sent } = harness({ onConsentGranted: (n) => void seen.push(n) });
+  assert.equal(await client.receive(await grantedNotice(world)), undefined);
+  assert.deepEqual(seen.map((n) => n.heldThreads), [[]]);
+  assert.equal(sent.length, 0, "it never prompts a request by itself");
+  assert.deepEqual(client.grants(), []);
+});
+
+test("task-consent/granted: one for someone else, from another issuer, failing its schema, or sealed by another key is not reported and gets no reply", async () => {
+  const seen: unknown[] = [];
+  const { client, world } = harness({ onConsentGranted: (n) => void seen.push(n) });
+  await assert.rejects(client.receive(await grantedNotice(world, { recipient: world.management.vid })), /addressed to someone else/);
+  await assert.rejects(client.receive(await grantedNotice(world, { issuer: world.management.vid })), /issued by someone other/);
+  await assert.rejects(client.receive(await grantedNotice(world, {}, { status: "denied" })), /fails its schema/);
+  await assert.rejects(client.receive(await grantedNotice(world, {}, { payloadDigest: "not-a-digest" })), /fails its schema/);
+  await assert.rejects(client.receive(await grantedNotice(world, {}, {}, world.management)));
+  assert.equal(seen.length, 0);
+  // No issuer member at all is fine: the TSP envelope already authenticates the provider (consumer rule 2).
+  assert.equal(await client.receive(await grantedNotice(world, { issuer: undefined })), undefined);
+  assert.equal(seen.length, 1);
+});
+
+test("task-consent/granted: a host hook that throws does not turn the notice into a drop or a reply", async () => {
+  const { client, world } = harness({ onConsentGranted: () => { throw new Error("host bug"); } });
+  assert.equal(await client.receive(await grantedNotice(world)), undefined);
+});

@@ -6,7 +6,9 @@
 //                 under the same grant (earlier tokens stay valid)
 //   query         hcp/entries/query under the grant's token (HCP 5.2.1, 7)
 //   receive       hcp/grants/revoked pushed by the provider: deduplicate on
-//                 noticeId, purge, acknowledge (HCP 6.2.3, 9.9)
+//                 noticeId, purge, acknowledge (HCP 6.2.3, 9.9); and
+//                 task-consent/granted, the provider's fire-and-forget
+//                 "approved, re-submit now" doorbell: no reply, advisory only
 //
 // Every document the client issues is signed with `proofPurpose:
 // authentication` and sealed as a Direct TSP 1.0 message. Every reply is
@@ -25,13 +27,14 @@ import { base64urlnopad } from "@scure/base";
 import * as discovery from "@openvtc/trust-tasks/trust-task-discovery/0.4/payload";
 import * as error from "@openvtc/trust-tasks/trust-task-error/0.6/payload";
 import * as nextStep from "@openvtc/trust-tasks/trust-task-next-step/0.1/payload";
+import * as consentGranted from "@openvtc/trust-tasks/task-consent/granted/0.1/payload";
 
 import { iso, randomId, systemClock, type Clock, type NewId } from "./clock.js";
 import { pairingFor, type AgentIdentity, type Pairing, type PeerKeys } from "./identity.js";
 import type { ResolveDid } from "./provider.js";
 import type { Carrier } from "./transport.js";
 import { HcpEntriesQuery_v0_1 as query, HcpGrantsRequest_v0_1 as grantRequest, HcpGrantsRevoked_v0_1 as revoked } from "./trust-tasks/index.js";
-import { retryAfterOf, schemaValidator, validateReply } from "./validate.js";
+import { payloadErrors, retryAfterOf, schemaValidator, validateReply } from "./validate.js";
 import { ResolvingProofVerifier } from "./verifier.js";
 import { Wallet, type Copy, type GrantObject, type GrantView } from "./wallet.js";
 
@@ -45,6 +48,9 @@ export const MAX_USE_SECONDS = 3600;
 
 /** How long a processed `noticeId` is remembered (hcp/grants/revoked "Deduplication": at least 25 hours). */
 export const NOTICE_RETENTION_SECONDS = 25 * 3600;
+
+/** How many `task-consent/granted` digests the client remembers, to report each approval once (the oldest go first). */
+export const MAX_SEEN_CONSENT_GRANTS = 1000;
 
 /** How many reply ids the client remembers to refuse a replayed reply (the oldest are dropped first). */
 export const MAX_SEEN_REPLIES = 10_000;
@@ -123,6 +129,30 @@ export interface ProcessedNotice {
 }
 
 /**
+ * A `task-consent/granted` notice the client accepted: the provider says a held request of this agent's was approved,
+ * so a resubmission will now succeed. ADVISORY ONLY (task-consent/granted 0.1 consumer rule 1): it is unsigned, it
+ * authorizes nothing, and the client acts on nothing in it. The grant arrives only through a resubmission's response.
+ *
+ * The provider threads it on its own consent correlator and carries its salted wire digest, neither of which the
+ * client holds for an HCP grant request, so it cannot be matched to one thread: `heldThreads` lists the threads
+ * `requestGrant` is still waiting on when it arrives.
+ */
+export interface ConsentGrantedNotice {
+  /** The approved task's Type URI (for an HCP grant, `…/hcp/grants/request/0.1`). */
+  taskType: string;
+  /** The provider's salted wire digest of the approved task. */
+  payloadDigest: string;
+  /** The notice's `threadId`: the provider's consent correlator, not the grant request's thread. */
+  threadId?: string;
+  /** The notice's `issuedAt`, as sent. */
+  issuedAt?: string;
+  /** When the client accepted it (ms, the client's clock). */
+  receivedAt: number;
+  /** The threads `requestGrant` is still holding on, oldest first. */
+  heldThreads: string[];
+}
+
+/**
  * Hooks for code that watches the traffic (logs, a transcript). Each sees a copy of the document with every
  * `accessToken` replaced by its `accessTokenDigest` (hcp/entries/query "Retained copies"), so a log never holds a
  * token; that copy's proof no longer verifies. Never feed them to a model.
@@ -181,6 +211,12 @@ export interface HcpAgentClientOptions {
   observer?: Observer;
   /** Called once a notice has been processed (not on a duplicate). */
   onRevoked?(notice: ProcessedNotice): void;
+  /**
+   * Called once per approval the provider announces with `task-consent/granted` (a repeat of the same digest is not
+   * reported again). Advisory: `requestGrant` keeps resubmitting on its own schedule either way. A throw here is
+   * caught and ignored, since the notice has no reply to carry it.
+   */
+  onConsentGranted?(notice: ConsentGrantedNotice): void;
 }
 
 export interface RequestGrantOptions {
@@ -209,6 +245,11 @@ export class HcpAgentClient {
   private readonly maxHoldSeconds: number;
   private readonly observer: Observer;
   private readonly onRevoked?: (notice: ProcessedNotice) => void;
+  private readonly onConsentGranted?: (notice: ConsentGrantedNotice) => void;
+  /** Threads `requestGrant` is waiting on (insertion order = oldest first). */
+  private readonly holding = new Set<string>();
+  /** `task-consent/granted` digests already reported, so a redelivery is not reported twice. */
+  private readonly seenConsentGrants = new Set<string>();
   private readonly wallet = new Wallet();
   private readonly threads = new Map<string, Thread>();
   private readonly notices = new Map<string, ProcessedNotice>();
@@ -236,6 +277,7 @@ export class HcpAgentClient {
     this.clockSkewMs = options.clockSkewMs ?? DEFAULT_CLOCK_SKEW_MS;
     this.observer = options.observer ?? {};
     this.onRevoked = options.onRevoked;
+    this.onConsentGranted = options.onConsentGranted;
     this.consumer = new TspConsumer({
       recipientVid: this.vid,
       decryptionKey: this.identity.decryptionKey,
@@ -270,6 +312,15 @@ export class HcpAgentClient {
   async requestGrant(ask: GrantAsk, options: RequestGrantOptions = {}): Promise<GrantOutcome> {
     const threadId = this.newId();
     this.threads.set(threadId, { ask });
+    this.holding.add(threadId);
+    try {
+      return await this.holdThrough(threadId, ask, options);
+    } finally {
+      this.holding.delete(threadId);
+    }
+  }
+
+  private async holdThrough(threadId: string, ask: GrantAsk, options: RequestGrantOptions): Promise<GrantOutcome> {
     if (options.onPairing !== undefined) await options.onPairing(pairingFor(this.vid, threadId));
     const startedAt = this.clock.now();
     const limit = (options.maxHoldSeconds ?? this.maxHoldSeconds) * 1000;
@@ -381,22 +432,64 @@ export class HcpAgentClient {
   // ── Revocation notices (B4) ────────────────────────────────────────────────
 
   /**
-   * Receive one sealed TSP message from the provider: an `hcp/grants/revoked`
-   * notice. Runs the SPEC §7.2 pipeline (sender, freshness, replay, proof,
-   * schema), then deduplicates on `noticeId`: a notice not seen before makes
-   * the client forget the grant; a later attempt is only acknowledged. Returns
-   * the sealed acknowledgement to send back, if there is one.
+   * Receive one sealed TSP message from the provider.
+   *
+   * An `hcp/grants/revoked` notice runs the SPEC §7.2 pipeline (sender,
+   * freshness, replay, proof, schema), then is deduplicated on `noticeId`: a
+   * notice not seen before makes the client forget the grant; a later attempt
+   * is only acknowledged. Returns the sealed acknowledgement to send back.
+   *
+   * A `task-consent/granted` notice has no response form (task-consent/granted
+   * 0.1, "There is no `#response` form"), so nothing is returned for it; see
+   * {@link HcpAgentClientOptions.onConsentGranted}. One that is not addressed
+   * to this agent, names another issuer, or fails its schema throws (the
+   * receive loop logs it as dropped), and nothing is sent back either way.
    */
   async receive(wire: Uint8Array): Promise<Uint8Array | undefined> {
     const unpacked = await unpackTrustTask(wire, {
       recipientVid: this.vid,
       keys: { receiverDecryptionKey: this.identity.decryptionKey, senderSigningKey: this.provider.signingKey },
     });
-    if (unpacked.document.type.split("#")[0] !== revoked.TYPE_URI) throw new Error(`no handler for ${unpacked.document.type}`);
+    const type = unpacked.document.type.split("#")[0];
+    if (type === consentGranted.TYPE_URI && !unpacked.document.type.includes("#response")) {
+      this.onGrantedNotice(unpacked.document as unknown as TrustTaskDocument<unknown>);
+      return undefined;
+    }
+    if (type !== revoked.TYPE_URI) throw new Error(`no handler for ${unpacked.document.type}`);
     this.observer.notice?.(redactTokens(unpacked.document as unknown as TrustTaskDocument<unknown>));
     const received = await this.consumer.consume(unpacked, revoked.SPEC, (doc) => this.onNotice(doc as TrustTaskDocument<revoked.Payload>));
     if (received.reply === undefined) return undefined;
     return this.consumer.packReply(received);
+  }
+
+  /**
+   * task-consent/granted 0.1, consumer rules: the TSP envelope already authenticates the provider as the sender
+   * (rule 2); the document must also be addressed to this agent and, if it names an issuer, name the provider. Advisory
+   * only (rule 1): nothing here changes a thread, the wallet or a hold. A repeat digest is dropped quietly (rule 3).
+   */
+  private onGrantedNotice(doc: TrustTaskDocument<unknown>): void {
+    this.observer.notice?.(redactTokens(doc));
+    if (doc.recipient !== this.vid) throw new Error("a task-consent/granted notice addressed to someone else");
+    if (doc.issuer !== undefined && doc.issuer !== this.provider.vid) throw new Error("a task-consent/granted notice issued by someone other than the provider");
+    const errors = payloadErrors(consentGranted.PAYLOAD_SCHEMA, doc.payload);
+    if (errors.length > 0) throw new Error(`a task-consent/granted notice that fails its schema: ${errors.join("; ")}`);
+    const payload = doc.payload as consentGranted.Payload;
+    if (this.seenConsentGrants.has(payload.payloadDigest)) return;
+    this.seenConsentGrants.add(payload.payloadDigest);
+    if (this.seenConsentGrants.size > MAX_SEEN_CONSENT_GRANTS) this.seenConsentGrants.delete(this.seenConsentGrants.values().next().value!);
+    const notice: ConsentGrantedNotice = {
+      taskType: payload.taskType,
+      payloadDigest: payload.payloadDigest,
+      receivedAt: this.clock.now(),
+      heldThreads: [...this.holding],
+    };
+    if (typeof doc.threadId === "string") notice.threadId = doc.threadId;
+    if (typeof doc.issuedAt === "string") notice.issuedAt = doc.issuedAt;
+    try {
+      this.onConsentGranted?.(notice);
+    } catch {
+      // Advisory: a host's failure here must not turn into a dropped frame or a reply.
+    }
   }
 
   private onNotice(doc: TrustTaskDocument<revoked.Payload>): TrustTaskDocument<unknown> {
