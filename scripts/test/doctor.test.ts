@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   blocking, cloudflaredCheck, viteOriginCheck, devPortCheck, dockerCheck, formatChecks, imageChecks, imagesNeeded, mediatorPortCheck, memoryCheck, nodeCheck,
-  stackPortCheck, summary, vtiCheckout,
+  stackPort, stackPortCheck, STACK_PORTS, summary, vtiCheckout,
 } from "../lib/doctor.js";
 import { imageSpecs, imageStatus, type Docker, type ImageKind } from "../lib/images.js";
 import { pins } from "../pins.js";
@@ -213,4 +213,19 @@ test("CPU check warns only when the cap is one core", () => {
 
 test("the low-memory fix points at the fallbacks", () => {
   assert.match(memoryCheck(1024 * 1024, 4, "x").fix!, /images:import.*RUNTIME=binary.*MODE=farm/);
+});
+
+test("stack ports: VTA_PORT / VTC_PORT move the port the preflight probes, as docker-compose.yml publishes it", () => {
+  const [vta, vtc] = STACK_PORTS;
+  const from = (vars: Record<string, string>) => (name: string) => vars[name];
+  assert.equal(stackPort(vta, from({})), 8100);
+  assert.equal(stackPort(vtc, from({})), 8200);
+  assert.equal(stackPort(vta, from({ VTA_PORT: "8101" })), 8101);
+  assert.equal(stackPort(vtc, from({ VTC_PORT: " 8201 " })), 8201);
+  assert.equal(stackPort(vtc, from({ VTA_PORT: "8101" })), 8200, "each service reads only its own variable");
+  for (const bad of ["", "abc", "0", "65536", "81.5", "-1"]) assert.equal(stackPort(vta, from({ VTA_PORT: bad })), 8100, `VTA_PORT=${JSON.stringify(bad)}`);
+  // The fix a busy default suggests names that variable, and the probe then follows it.
+  const fix = stackPortCheck({ port: 8100, what: "VTA", env: "VTA_PORT", busy: true, ownStack: false }, 8101).fix!;
+  const moved = Number(fix.match(/VTA_PORT=(\d+)/)![1]);
+  assert.equal(stackPort(vta, from({ VTA_PORT: String(moved) })), 8101);
 });
