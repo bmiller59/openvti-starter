@@ -1,4 +1,6 @@
-// A fake VTA for the stand-in's tests and the end-to-end example.
+// A fake VTA for the stand-in's tests and the end-to-end example. It answers
+// as VTI main's merged HCP provider does (A3 #2867, A5 #2871, A4 #2880, the
+// sweep #2875, the A9 transcript #2874) and as A6 (#2882, open) reads the log.
 //
 // The agent's side is the vendored reference provider (examples/hcp-demo-ts,
 // in the agent client's test/reference/), used as it is: grants/request with
@@ -8,21 +10,31 @@
 //
 //   - a held grant request raises a task-consent/request to the Management
 //     Client: VTA-signed (authentication), `parentThreadId` = the held thread,
-//     the six VTI hcp.md §5.1 effect kinds, no grantId;
+//     the six VTI hcp.md §5.1 effect kinds, no grantId; where an access detail
+//     names no purpose, one hcpPurpose with `choose: true` that names the
+//     purpose approving allows (the first configured); the term's `expiresAt`
+//     is the latest the grant can end (the hold's end plus 4 hours);
 //   - a task-consent/decision (assertionMethod, by the admin DID, echoing the
-//     challenge and digest) approves or declines the hold;
+//     challenge and digest) approves or declines the hold: `granted` with
+//     `approvals`, or `denied`; a digest with no live pending request is
+//     `task-consent/decision:noPending`, a wrong challenge `permissionDenied`;
 //   - tokenless governance from the admin DID only (question 56): revoke,
 //     audit/read, disclosures/summary, entries/create (person-declared);
-//   - audit events in hcp/_shared/0.1 AuditEvent shape: grant.issued,
-//     context.read (with `disclosed`), context.created, grant.revoked,
-//     revocation.notified (`data.outcome` only, as VTI A2 records it);
+//   - audit events in hcp/_shared/0.1 AuditEvent shape, as A6 projects them:
+//     grant.issued (`data.modality` and `acr`), context.read (`disclosed`,
+//     `data.categoriesSearched`, `participants.retrievalId`), context.created,
+//     grant.revoked, revocation.notified (`data.outcome` and `noticeId`; the
+//     agent initiates a `delivered` or a refusal's `abandoned`, the provider a
+//     give-up); `participants.clientOperator` for a registered client; a
+//     cursor works only with the filters it was issued for;
 //   - VTI A2's revoke rules: an unknown grantId is permissionDenied; an
 //     already-revoked or expired grant is revoked with no event and no notice;
-//   - a create that is not person-declared is malformedRequest, as VTI A4
-//     refuses it;
-//   - the revocation notice goes to the agent only when something was
-//     disclosed under the grant, and only when the test says (`deliverNotices`),
-//     so "Telling…" can be seen first.
+//   - a create that is not person-declared is malformedRequest, with A4's
+//     messages; the stored entry's provenance is A4's;
+//   - the revocation notice (threadId = its noticeId, the same on every
+//     attempt) goes to the agent only when something was disclosed under the
+//     grant, and only when the test says (`deliverNotices`), so "Telling…" can
+//     be seen first; a non-retryable error in answer abandons it (A5).
 //
 // Entries the Management Client creates are added to the reference provider's
 // query answers here (its store is not reachable): the reply is re-signed by
@@ -52,12 +64,18 @@ import { World, referenceCarrier } from "../../hcp-agent-client/test/harness.js"
 export { ASK, PURPOSE, World } from "../../hcp-agent-client/test/harness.js";
 
 const NEUTRAL_DENIAL = "The request is not authorized.";
-/** The VTA's refusal of a model-inferred create (VTI A4; HCP 15.1). */
-export const MODEL_INFERRED_REFUSED = "provider does not accept model-inferred entries (no Memory Manager Profile, HCP 15.1)";
-/** The VTA's refusal of an issuer-attested create (VTI A4; V0 is person-declared only). */
-export const ISSUER_ATTESTED_REFUSED = "this provider does not accept issuer-attested entries yet";
+/** The VTA's refusal of a model-inferred create (VTI A4, vta-hcp entries.rs; HCP 15.1). */
+export const MODEL_INFERRED_REFUSED = "this provider does not accept model-inferred entries (HCP 15.1)";
+/** The VTA's refusal of any other declaration type (VTI A4; V0 is person-declared only). */
+export const PERSON_DECLARED_ONLY = "this provider accepts person-declared entries only";
+/** The VTA's refusal of a cursor issued for other filters, or expired (VTI A6, cursor.rs). */
+export const CURSOR_REFUSED = "the cursor was not issued for this request, or it has expired";
+/** The purpose a `choose: true` effect names: the VTA's first configured purpose (VTI A3, `[hcp] purposes`). */
+export const DEFAULT_PURPOSE = { code: "https://registry.trustoverip.org/dtg/purpose/task-execution/1", description: "Carry out a task you asked the agent to do" };
+const ENTRY_SCHEMA = "https://hcp.example/spec/entry/2.0";
 const GRANT_LIFETIME = 4 * 3600;
 const CONSENT_LIFETIME = 300;
+const MAX_USE_SECONDS = 3600;
 
 /** Builds the effects for a held request; the default is the §5.1 contract in the contract's order. */
 export type EffectsFor = (ask: grantRequest.Payload, client: { id: string; name: string; operator: { id: string; name: string } }, expiresAt: string) => Effect[];
@@ -67,12 +85,21 @@ export const defaultEffects: EffectsFor = (ask, client, expiresAt) => {
     { kind: "hcpClient", summary: `${client.name}, run by ${client.operator.name}`, detail: { clientId: client.id, name: client.name, operator: client.operator } },
   ];
   const purposes = new Map<string, string>();
+  let unnamed = false;
   for (const a of ask.access as { actions?: string[]; categories?: string[]; purposes?: { code: string; description: string }[] }[]) {
-    for (const c of a.categories ?? []) effects.push({ kind: "hcpCategory", summary: `${(a.actions ?? ["read"]).join(", ")} ${c}`, detail: { category: c, description: c.replace(/_/g, " "), actions: a.actions ?? ["read"] } });
+    for (const c of a.categories ?? []) effects.push({ kind: "hcpCategory", summary: `${(a.actions ?? ["read"]).join(", ")}: ${c.replace(/_/g, " ")}.`, detail: { category: c, description: c.replace(/_/g, " "), actions: a.actions ?? ["read"] } });
+    if ((a.purposes ?? []).length === 0) unnamed = true;
     for (const p of a.purposes ?? []) purposes.set(p.code, p.description);
   }
-  for (const [purpose, description] of purposes) effects.push({ kind: "hcpPurpose", summary: `For: ${description}`, detail: { purpose, description } });
-  if (purposes.size === 0) effects.push({ kind: "hcpPurpose", summary: "You choose what it may use your context for", detail: { choose: true, description: "The request names no purpose" } });
+  for (const [purpose, description] of purposes) effects.push({ kind: "hcpPurpose", summary: `For: ${description}.`, detail: { purpose, description } });
+  // VTI A3: one choice where a detail names none, naming the purpose approving allows; nothing is left to pick.
+  if (unnamed) {
+    effects.push({
+      kind: "hcpPurpose",
+      summary: `The agent named no purpose for some of what it asks. Approving allows: ${DEFAULT_PURPOSE.description}.`,
+      detail: { purpose: DEFAULT_PURPOSE.code, description: DEFAULT_PURPOSE.description, choose: true },
+    });
+  }
   effects.push(
     { kind: "hcpUseUntil", summary: "Each answer usable for up to 1 hour", detail: { maxUseSeconds: 3600 } },
     { kind: "hcpGrantTerm", summary: `Temporary, until ${expiresAt}`, detail: { persistence: "temporary", expiresAt } },
@@ -108,9 +135,12 @@ export class FakeVta {
   readonly mgmtCarrier: Carrier;
 
   private readonly options: FakeVtaOptions;
+  /** Pending consent requests by payloadDigest (the VTA finds one by the decision's digest, then checks the challenge). */
   private readonly pending = new Map<string, PendingConsent>();
   private readonly raised = new Set<string>();
-  private readonly created: { entryId: string; category: string; value: string }[] = [];
+  private readonly created: { entryId: string; category: string; content: Record<string, unknown> }[] = [];
+  /** Each revoked grant's noticeId, minted once: every attempt carries it (VTI A5). */
+  private readonly noticeIds = new Map<string, string>();
   private readonly consumer: TspConsumer;
   private readonly specs: Record<string, SpecPolicy> = {
     [revoke.TYPE_URI]: revoke.SPEC,
@@ -170,7 +200,7 @@ export class FakeVta {
       if (reply.type === grantRequest.RESPONSE_TYPE_URI) {
         const grant = (reply.payload as grantRequest.Response).grant;
         if (!this.events.some((e) => e.eventType === "grant.issued" && e.grantId === grant.grantId)) {
-          this.audit("grant.issued", { role: "context-client", id: agentVid }, grant.grantId, { data: { modality: "task-consent", acr: "did-proof" } });
+          this.audit("grant.issued", { role: "context-client", id: agentVid }, grant.grantId, { data: { modality: "task-consent", acr: null } });
         }
       }
       return replyWire;
@@ -181,15 +211,17 @@ export class FakeVta {
       const grant = this.world.grants.find((g) => g.client === request.issuer && g.status === "active" && g.purposes.includes(p.purpose))!;
       const asked = (p.categories ?? grant.categories) as string[];
       const payload = structuredClone(reply.payload) as { entries: Record<string, unknown>[]; retrievalId: string };
-      const useUntil = this.world.clock.plus(3600);
+      // VTI A4: useUntil = min(retrieval + 1 h, the grant's expiresAt); a person-declared entry with no
+      // confirmation record is disclosed `confirmed: false` (HCP 7.4).
+      const useUntil = new Date(Math.min(Date.parse(this.world.clock.plus(MAX_USE_SECONDS)), Date.parse(grant.expiresAt))).toISOString().replace(/\.\d{3}Z$/, "Z");
       for (const c of this.created.filter((e) => asked.includes(e.category))) {
         payload.entries.unshift({
           ref: `hcp-ref-${c.entryId.slice(-4)}`,
           version: 1,
-          content: { profile: "https://hcp.example/spec/profiles/general-context/2.0", value: c.value, language: "en" },
+          content: c.content,
           assertion: { declarationType: "person-declared" },
           classification: { categories: [c.category] },
-          standing: { assurance: "authenticated", confirmed: true },
+          standing: { assurance: "authenticated", confirmed: false },
           useUntil,
         });
       }
@@ -199,6 +231,7 @@ export class FakeVta {
         purpose: p.purpose,
         disclosed,
         participants: { retrievalId: payload.retrievalId },
+        data: { categoriesSearched: asked },
       });
       if (payload.entries.length === (reply.payload as { entries: unknown[] }).entries.length) return replyWire;
       const { proof: _proof, ...unsigned } = reply;
@@ -214,11 +247,12 @@ export class FakeVta {
     const P = world.provider;
     const M = world.management;
     const registration = world.registeredClients.get(clientVid)!;
-    const grantExpiresAt = world.clock.plus(GRANT_LIFETIME);
     const challenge = createHash("sha256").update(`challenge:${threadId}`).digest("hex");
     const digest = createHash("sha256").update(challenge).update(canonicalize(ask as unknown as Record<string, unknown>)).digest();
     const payloadDigest = `z${base58.encode(Uint8Array.from([0x12, 0x20, ...digest]))}`;
     const expiresAt = world.clock.plus(CONSENT_LIFETIME);
+    // The latest the grant can end: a hold approved at its last moment, plus the lifetime (VTI A3 `latest_expiry`).
+    const grantExpiresAt = new Date(Date.parse(expiresAt) + GRANT_LIFETIME * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
     const effects = (this.options.effectsFor ?? defaultEffects)(ask, { id: clientVid, ...registration }, grantExpiresAt);
     const payload: consentRequest.Payload = {
       challenge,
@@ -228,18 +262,18 @@ export class FakeVta {
       exposure: { discloses: "secret", actsAsSubject: false },
       effects,
       requester: clientVid,
-      approverSet: "owner",
+      approverSet: "org.openvtc.hcp-management-client",
       minApprovals: 1,
       excludeRequester: true,
       expiresAt,
     } as consentRequest.Payload;
     const id = world.ids.next();
     const doc = signTrustTask(
-      { id, type: `${consentRequest.TYPE_URI}#request`, issuer: P.vid, recipient: M.vid, issuedAt: world.clock.tick(), threadId: id, parentThreadId: threadId, payload } as TrustTaskDocument<consentRequest.Payload>,
+      { id, type: consentRequest.TYPE_URI, issuer: P.vid, recipient: M.vid, issuedAt: world.clock.tick(), parentThreadId: threadId, payload } as TrustTaskDocument<consentRequest.Payload>,
       P.signer,
       { proofPurpose: "authentication", created: new Date(world.clock.now()) },
     );
-    this.pending.set(challenge, { threadId, clientVid, challenge, payloadDigest, expiresAt: Date.parse(expiresAt) });
+    this.pending.set(payloadDigest, { threadId, clientVid, challenge, payloadDigest, expiresAt: Date.parse(expiresAt) });
     const entry: { request: TrustTaskDocument<consentRequest.Payload>; status: string | undefined } = { request: doc, status: undefined };
     this.consentLog.push(entry);
     if (this.pushConsent === undefined) return;
@@ -265,13 +299,14 @@ export class FakeVta {
     if (doc.issuer !== adminVid) return refuse("permissionDenied");
     if (type === consentDecision.TYPE_URI) {
       if (proofPurposeOf(doc) !== "assertionMethod") return refuse("permissionDenied");
-      const pending = this.pending.get(p.challenge);
-      if (pending === undefined || pending.payloadDigest !== p.payloadDigest) return refuse("task-consent/decision:challengeMismatch", "The challenge does not match a pending request.");
-      if (world.clock.now() > pending.expiresAt) return refuse("expired", "The consent request has expired.");
-      this.pending.delete(p.challenge);
+      // VTI task_consent.rs: an expired (or swept, #2875) pending reads as absent; then the challenge must match.
+      const pending = this.pending.get(p.payloadDigest);
+      if (pending === undefined || world.clock.now() >= pending.expiresAt) return refuse("task-consent/decision:noPending", "no pending request for this payloadDigest");
+      if (pending.challenge !== p.challenge) return refuse("permissionDenied", "challenge does not match the pending request");
+      this.pending.delete(p.payloadDigest);
       if (p.decision === "approve") world.personApproves(pending.threadId);
       else world.personDeclines(pending.threadId);
-      return reply({ status: p.decision === "approve" ? "granted" : "denied", payloadDigest: p.payloadDigest });
+      return reply(p.decision === "approve" ? { approvals: 1, payloadDigest: p.payloadDigest, status: "granted" } : { payloadDigest: p.payloadDigest, status: "denied" });
     }
     if (proofPurposeOf(doc) !== "authentication") return refuse("permissionDenied");
     if (p.accessToken !== undefined) return refuse("permissionDenied"); // this fake takes the tokenless path only
@@ -298,23 +333,33 @@ export class FakeVta {
             (p.from === undefined || Date.parse(e.timestamp) >= Date.parse(p.from)) &&
             (p.to === undefined || Date.parse(e.timestamp) <= Date.parse(p.to)), // both bounds inclusive (hcp/audit/read)
         );
-        const start = p.cursor === undefined ? 0 : Number(p.cursor.slice(1));
+        // VTI A6: a cursor is bound to the filters it was issued for (never `limit`).
+        const filters = JSON.stringify([p.client ?? null, p.category ?? null, p.eventType ?? null, p.from ?? null, p.to ?? null]);
+        const bound = createHash("sha256").update(filters).digest("hex").slice(0, 16);
+        let start = 0;
+        if (p.cursor !== undefined) {
+          const [position, binding] = String(p.cursor).slice(4).split(".");
+          if (!p.cursor.startsWith("cur:") || binding !== bound || !/^\d+$/.test(position ?? "")) return refuse("malformedRequest", CURSOR_REFUSED);
+          start = Number(position);
+        }
         const limit = p.limit ?? 2; // small pages, so the client's cursor handling is exercised
         const page = matching.slice(start, start + limit);
-        return reply(start + limit < matching.length ? { events: page, nextCursor: `c${start + limit}` } : { events: page });
+        return reply(start + limit < matching.length ? { events: page, nextCursor: `cur:${start + limit}.${bound}` } : { events: page });
       }
       case summaryTask.TYPE_URI:
         return reply({ clients: this.summary(p.client) });
       case create.TYPE_URI: {
         // As the VTA refuses them (VTI A4): HCP "invalid request" is malformedRequest; there is no invalidRequest code.
+        if (p.schema !== ENTRY_SCHEMA) return refuse("malformedRequest", `schema is ${ENTRY_SCHEMA}`);
         if (p.assertion?.declarationType === "model-inferred") return refuse("malformedRequest", MODEL_INFERRED_REFUSED);
-        if (p.assertion?.declarationType !== "person-declared") return refuse("malformedRequest", ISSUER_ATTESTED_REFUSED);
+        if (p.assertion?.declarationType !== "person-declared") return refuse("malformedRequest", PERSON_DECLARED_ONLY);
         const entryId = world.ids.next();
-        for (const category of p.classification.categories as string[]) this.created.push({ entryId, category, value: String(p.content.value) });
+        for (const category of p.classification.categories as string[]) this.created.push({ entryId, category, content: p.content });
         this.audit("context.created", { role: "management-client", id: adminVid }, null, { entryId, categories: p.classification.categories });
-        // To a Management Client, the entry as stored (HCP 4.2), its provenance recorded by the provider (HCP 3.5).
+        // To a Management Client, the entry as stored (HCP 4.2), its provenance recorded by the provider (HCP 3.5), as
+        // VTI A4 writes it (the A9 transcript, section 5).
         const now = world.clock.iso();
-        const registration = { id: adminVid, name: "The person's app", operator: { id: adminVid, name: "The person" } };
+        const registration = { id: adminVid, name: "Management Client", operator: { id: adminVid, name: "Authorizing Principal" } };
         return reply({
           entry: {
             schema: p.schema,
@@ -332,7 +377,7 @@ export class FakeVta {
                 assertedAt: now,
                 source: p.record.provenance.source,
                 submittedByClient: registration,
-                authorizedUnder: "management-client",
+                authorizedUnder: adminVid,
                 recordedByProvider: world.provider.vid,
                 recordedAt: now,
               },
@@ -357,20 +402,28 @@ export class FakeVta {
       if (client !== undefined && vid !== client) continue;
       const reads = this.events.filter((e) => e.eventType === "context.read" && this.clientOf(e) === vid && (e.disclosed?.length ?? 0) > 0);
       if (reads.length === 0) continue; // listed only once it received context
-      const grants = this.world.grants.filter((g) => g.client === vid);
+      // VTI A6: the grants disclosed under, each `revoked`, `expired` past its expiresAt, else `active`.
+      const now = this.world.clock.now();
+      const readGrants = new Set(reads.map((e) => e.grantId));
+      const grants = this.world.grants.filter((g) => g.client === vid && readGrants.has(g.grantId));
+      const status = (g: (typeof grants)[number]) => (g.status === "revoked" ? "revoked" : now >= Date.parse(g.expiresAt) ? "expired" : "active");
       const notices = this.events.filter((e) => e.eventType === "revocation.notified" && this.clientOf(e) === vid);
       const last = notices[notices.length - 1];
       const useUntils = reads.flatMap((e) => e.disclosed!.map((d) => d.useUntil)).sort();
+      const latestUse = useUntils[useUntils.length - 1] ?? null;
+      // usableUntil: the latest useUntil disclosed, or the delivery time if earlier (HCP 6.2.4).
+      const delivered = last?.data?.outcome === "delivered" ? last.timestamp : undefined;
+      const usableUntil = delivered !== undefined && (latestUse === null || Date.parse(delivered) < Date.parse(latestUse)) ? delivered : latestUse;
       out.push({
         client: { id: vid, name: registration.name, operator: registration.operator },
-        grants: grants.map((g) => ({ grantId: g.grantId, status: g.status })),
+        grants: grants.map((g) => ({ grantId: g.grantId, status: status(g) })),
         categories: [...new Set(reads.flatMap((e) => (e.categories as string[]) ?? []))],
         purposes: [...new Set(reads.map((e) => e.purpose as string))],
         entries: new Set(reads.flatMap((e) => e.disclosed!.map((d) => d.entryId))).size,
         retrievals: reads.length,
         firstAt: reads[0]!.timestamp,
         lastAt: reads[reads.length - 1]!.timestamp,
-        usableUntil: last?.data?.outcome === "delivered" ? last.timestamp : (useUntils[useUntils.length - 1] ?? null),
+        usableUntil,
         notification: (last?.data?.outcome as string | undefined) ?? "none",
       });
     }
@@ -382,7 +435,7 @@ export class FakeVta {
       eventId: this.world.ids.next(),
       eventType,
       timestamp: this.world.clock.iso(),
-      participants: { initiator, provider: { id: this.world.provider.vid }, ...(extra.participants ?? {}) },
+      participants: { initiator, provider: { id: this.world.provider.vid }, ...this.operatorOf(grantId), ...(extra.participants ?? {}) },
       entryId: extra.entryId ?? null,
       relatedEntryId: null,
       purpose: extra.purpose ?? null,
@@ -393,6 +446,13 @@ export class FakeVta {
     if (extra.disclosed !== undefined) event.disclosed = extra.disclosed;
     if (extra.data !== undefined) event.data = extra.data;
     this.events.push(event);
+  }
+
+  /** `participants.clientOperator` for an event whose client is registered (VTI A6). */
+  private operatorOf(grantId: string | null): { clientOperator?: { id: string } } {
+    const client = grantId === null ? undefined : this.world.grants.find((g) => g.grantId === grantId)?.client;
+    const registration = client === undefined ? undefined : this.world.registeredClients.get(client);
+    return registration === undefined ? {} : { clientOperator: { id: registration.operator.id } };
   }
 
   // ── Notices ────────────────────────────────────────────────────────────────
@@ -411,19 +471,33 @@ export class FakeVta {
       if (this.events.some((e) => e.eventType === "revocation.notified" && e.grantId === grant.grantId)) continue;
       const reads = this.events.filter((e) => e.eventType === "context.read" && e.grantId === grant.grantId && (e.disclosed?.length ?? 0) > 0);
       if (reads.length === 0) continue; // nothing disclosed, so no notice is due
-      // The VTA's revocation.notified carries only `data.outcome` (VTI A2's event has no lastUseUntil or attempts):
+      // The VTA's revocation.notified carries `data.outcome` and `noticeId` (VTI A6), no lastUseUntil or attempts:
       // the stand-in takes the latest useUntil from the grant's context.read events.
+      let noticeId = this.noticeIds.get(grant.grantId);
+      if (noticeId === undefined) this.noticeIds.set(grant.grantId, (noticeId = world.ids.next()));
+      const data = (outcome: string) => ({ data: { outcome, noticeId } });
       if (options.abandon || this.pushNotice === undefined) {
-        this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "abandoned" } });
+        // Given up after 24 hours: the provider's act.
+        this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, data("abandoned"));
         continue;
       }
-      const notice = world.request(P, C, `${revoked.TYPE_URI}#request`, { grantId: grant.grantId, noticeId: world.ids.next(), revokedAt: grant.revokedAt! });
+      // Every attempt is a new document (fresh id and issuedAt) on the notice's thread, threadId = noticeId (VTI A5).
+      const notice = world.request(P, C, revoked.TYPE_URI, { grantId: grant.grantId, noticeId, revokedAt: grant.revokedAt! }, noticeId);
       const wire = await packTrustTask(notice as unknown as Record<string, unknown>, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } });
       const ackWire = await this.pushNotice(wire);
       const ack = ackWire === undefined ? undefined : ((await unpackTrustTask(ackWire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } })).document as unknown as TrustTaskDocument<any>);
-      if (ack?.type !== revoked.RESPONSE_TYPE_URI) continue; // not acknowledged: retried on the next call
+      if (ack?.threadId !== noticeId) continue; // nothing on the notice's thread: retried on the next call
+      if (ack.type !== revoked.RESPONSE_TYPE_URI) {
+        // A non-retryable error from the client abandons the notice; `unavailable` (retryable) leaves it to be retried.
+        if (ack.payload?.retryable === false) {
+          world.clock.tick();
+          this.audit("revocation.notified", { role: "context-client", id: C.vid }, grant.grantId, data("abandoned"));
+        }
+        continue;
+      }
       world.clock.tick();
-      this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, { data: { outcome: "delivered" } });
+      // The acknowledgement is the client's act: the chain row's actor is its VID.
+      this.audit("revocation.notified", { role: "context-client", id: C.vid }, grant.grantId, data("delivered"));
       sent++;
     }
     return sent;

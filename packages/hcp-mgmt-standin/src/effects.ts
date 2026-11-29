@@ -6,7 +6,9 @@
 //
 //   hcpClient      one per request     clientId, name, operator
 //   hcpCategory    one per category    category, description, actions
-//   hcpPurpose     one per purpose     purpose, description (choose: true when the request names none)
+//   hcpPurpose     one per purpose     purpose, description; choose: true on the one the VTA adds when an
+//                                      access detail names no purpose: it names the purpose approving allows
+//                                      (VTI A3: the first configured purpose); there is nothing to pick
 //   hcpUseUntil    one per request     maxUseSeconds
 //   hcpGrantTerm   one per request     persistence ("temporary" in V0), expiresAt
 //   hcpDirectives  one per request     followsDirectives
@@ -29,7 +31,7 @@ export interface Effect {
 export type ChecklistItem =
   | { kind: "hcpClient"; summary: string; clientId: string; name: string; operator: string }
   | { kind: "hcpCategory"; summary: string; category: string; description?: string; actions: string[] }
-  | { kind: "hcpPurpose"; summary: string; purpose?: string; description?: string; choose: boolean }
+  | { kind: "hcpPurpose"; summary: string; purpose: string; description?: string; /** The agent named no purpose; approving allows this one. */ choose: boolean }
   | { kind: "hcpUseUntil"; summary: string; maxUseSeconds: number }
   | { kind: "hcpGrantTerm"; summary: string; persistence: string; expiresAt: string }
   | { kind: "hcpDirectives"; summary: string; followsDirectives: boolean }
@@ -70,10 +72,8 @@ export function parseEffect(effect: Effect): ChecklistItem {
       return item;
     }
     case "hcpPurpose": {
-      const choose = d.choose === true;
-      if (!choose && !str(d.purpose)) return fallback;
-      const item: ChecklistItem = { kind: "hcpPurpose", summary: effect.summary, choose };
-      if (str(d.purpose)) item.purpose = d.purpose;
+      if (!str(d.purpose)) return fallback;
+      const item: ChecklistItem = { kind: "hcpPurpose", summary: effect.summary, purpose: d.purpose, choose: d.choose === true };
       if (str(d.description)) item.description = d.description;
       return item;
     }
@@ -99,8 +99,6 @@ export interface Checklist {
   client?: Extract<ChecklistItem, { kind: "hcpClient" }>;
   categories: Extract<ChecklistItem, { kind: "hcpCategory" }>[];
   purposes: Extract<ChecklistItem, { kind: "hcpPurpose" }>[];
-  /** True when one purpose has `choose: true`: the person must pick it, never have it drawn as a fact. */
-  mustChoosePurpose: boolean;
 }
 
 export function readChecklist(effects: readonly Effect[]): Checklist {
@@ -111,7 +109,6 @@ export function readChecklist(effects: readonly Effect[]): Checklist {
     items,
     categories: items.filter((i): i is Extract<ChecklistItem, { kind: "hcpCategory" }> => i.kind === "hcpCategory"),
     purposes,
-    mustChoosePurpose: purposes.some((p) => p.choose),
   };
   if (clients.length === 1) checklist.client = clients[0];
   return checklist;
@@ -143,7 +140,7 @@ export function renderChecklist(checklist: Checklist): string {
       case "hcpPurpose":
         lines.push(
           item.choose
-            ? `[ ] Purpose: you choose${item.description ? ` (${item.description})` : ""}`
+            ? `[ ] Purpose: ${item.description ?? item.purpose} (${item.purpose}); the agent named none, approving allows this one`
             : `[ ] Purpose: ${item.description ?? item.purpose} (${item.purpose})`,
         );
         break;

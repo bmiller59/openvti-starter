@@ -18,14 +18,14 @@ export interface ConsentView {
 }
 
 export type ConsentAnswer =
-  | { decision: "approve"; /** Required when the checklist has a purpose with `choose: true`. */ purpose?: string }
+  | { decision: "approve" }
   | { decision: "deny"; reason?: string };
 
 export type ConsentPolicy = (view: ConsentView) => ConsentAnswer | Promise<ConsentAnswer>;
 
-/** Approves everything. Pass `purpose` for a request whose purpose the person must choose. */
-export function approveAll(options: { purpose?: string } = {}): ConsentPolicy {
-  return () => (options.purpose === undefined ? { decision: "approve" } : { decision: "approve", purpose: options.purpose });
+/** Approves everything. */
+export function approveAll(): ConsentPolicy {
+  return () => ({ decision: "approve" });
 }
 
 /** Declines everything. */
@@ -46,24 +46,14 @@ export function terminalIo(): LineIo & { close(): void } {
 }
 
 /**
- * Prints the checklist and asks. A purpose with `choose: true` is asked for
- * explicitly, by number from `purposeChoices` or as an IRI: it is never
- * filled in for the person.
+ * Prints the checklist and asks. There is no purpose to pick: where the agent
+ * named none, the VTA's `choose: true` effect already names the purpose
+ * approving allows (VTI A3), and the checklist shows it.
  */
-export function promptPolicy(io: LineIo, purposeChoices: { purpose: string; description: string }[] = []): ConsentPolicy {
+export function promptPolicy(io: LineIo): ConsentPolicy {
   return async (view) => {
     io.write(`\n${view.checklist.client?.name ?? view.clientVid} asks for access:\n${renderChecklist(view.checklist)}\n`);
     const yes = (await io.question("Approve? [y/N] ")).trim().toLowerCase();
-    if (yes !== "y" && yes !== "yes") return { decision: "deny" };
-    if (!view.checklist.mustChoosePurpose) return { decision: "approve" };
-    purposeChoices.forEach((c, i) => io.write(`  ${i + 1}. ${c.description} (${c.purpose})\n`));
-    const raw = (await io.question("Which purpose may it use your context for? ")).trim();
-    const byNumber = /^\d+$/.test(raw) ? purposeChoices[Number(raw) - 1]?.purpose : undefined;
-    const purpose = byNumber ?? (/^[a-zA-Z][a-zA-Z0-9+.-]*:\S+$/.test(raw) ? raw : undefined);
-    if (purpose === undefined) {
-      io.write("No purpose chosen, so the request is declined.\n");
-      return { decision: "deny", reason: "No purpose was chosen." };
-    }
-    return { decision: "approve", purpose };
+    return yes === "y" || yes === "yes" ? { decision: "approve" } : { decision: "deny" };
   };
 }

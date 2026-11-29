@@ -55,13 +55,13 @@ npm run example -w @starter/hcp-mgmt-standin -- --prompt    # decide at the term
 | `new HcpManagementStandin(options)` | `identity` (the enrolled admin DID: an `AgentIdentity` from the agent client's `identityFromKeys`), `provider` (the VTA's VID and TSP keys), `carrier`, `policy`; optional `clock`, `newId`, `resolveDid` (so a did:webvh VTA's proofs verify), `proofVerifier`, `observer`. |
 | `scanned({ vid, threadId, vtaDid?, number? })` | What the person scanned. A typed `number` that is not the pairing number of that thread and VID throws. |
 | `receive(wire)` | One sealed `task-consent/request` from the VTA. Runs the SPEC §7.2 pipeline, then: an `authentication` proof by the VTA, not expired, `taskType` `hcp/grants/request`, `parentThreadId` a scanned thread, its `hcpClient` (and `requester`) the scanned VID. Returns the sealed `prompted`, or `refused` with a reason. |
-| `pending()`, `decide(threadId)` | The requests waiting for the person; `decide` gives one to the policy and sends `task-consent/decision` 0.2 (`assertionMethod`, echoing `challenge` and `payloadDigest`). Returns `approved`, `declined`, `refused` (the VTA's code), or `needs-purpose` (nothing sent; see below). |
+| `pending()`, `decide(threadId)` | The requests waiting for the person; `decide` gives one to the policy and sends `task-consent/decision` 0.2 (`assertionMethod`, echoing `challenge` and `payloadDigest`). Returns `approved`, `declined` or `refused` (the VTA's code). |
 | `revoke(grantId)` | `hcp/grants/revoke`. `revokedAt` is the response's `issuedAt`. |
 | `audit(filter)`, `summary(filter)` | `hcp/audit/read` (every page, following `nextCursor`) and `hcp/disclosures/summary`. |
 | `telling({ grantId, client, revokedAt, approvedAt?, grantExpiresAt? })`, `watchTelling(input, { intervalSeconds, maxPolls, onState })` | One read of "Telling…", and a bounded poll until a final state. See below. |
 | `createEntry({ text, categories, language?, subjectId? })` | `hcp/entries/create`: `person-declared`, under no grant, `subject.id` the admin DID unless given. |
 | `readChecklist(effects)`, `renderChecklist(checklist)`, `parseEffect(effect)` | The consent effects, read and printed. |
-| `approveAll({ purpose? })`, `declineAll(reason?)`, `promptPolicy(io, purposeChoices)`, `terminalIo()` | Policies. |
+| `approveAll()`, `declineAll(reason?)`, `promptPolicy(io)`, `terminalIo()` | Policies. |
 | `tellingState(input)`, `tellingText(name, state, now)` | The "Telling…" rule as a pure function, and one line of text per state. |
 
 ### Consent: the effects checklist
@@ -69,7 +69,8 @@ npm run example -w @starter/hcp-mgmt-standin -- --prompt    # decide at the term
 The VTA writes one effect per item the person must be told (HCP 6.1.6). The kinds and their `detail` are the V0
 contract in the VTA's design (VTI `docs/05-design-notes/hcp.md` §5.1): `hcpClient` (`clientId`, `name`, `operator`),
 `hcpCategory` (one per category: `category`, `description`, `actions`), `hcpPurpose` (one per purpose: `purpose`,
-`description`; `choose: true` when the request names none), `hcpUseUntil` (`maxUseSeconds`), `hcpGrantTerm`
+`description`; where an access detail names no purpose, one with `choose: true` that names the purpose approving
+allows), `hcpUseUntil` (`maxUseSeconds`), `hcpGrantTerm`
 (`persistence`, `expiresAt`) and `hcpDirectives` (`followsDirectives`).
 
 - They are read in any order and printed in the contract's order, one `[ ]` line each.
@@ -77,8 +78,9 @@ contract in the VTA's design (VTI `docs/05-design-notes/hcp.md` §5.1): `hcpClie
   printed last. The approval binds to the payload digest, so a fallback loses only structure.
 - The consent request carries no grantId, and none is read: the VTA assigns it only when it issues the grant. The
   request is matched on the thread: its `parentThreadId` must be the `threadId` the person scanned.
-- A purpose with `choose: true` is the person's choice, never drawn as a fact: an approval without an explicit purpose
-  IRI sends nothing and returns `needs-purpose`. The prompt asks for it by number or IRI.
+- A purpose with `choose: true` names the purpose approving allows: the VTA grants its first configured purpose where
+  the agent named none (VTI A3). It is printed as that, never as a fact the agent stated; there is nothing to pick,
+  and the decision carries no purpose. One without a `purpose` falls back to its summary.
 
 ### Revocation: "Telling…"
 
@@ -87,8 +89,8 @@ read stops being usable), `nothingToTell`, `ended` or `disconnected`. The last f
 
 1. **The grant's own event.** `hcp/audit/read` for the client from the grant's approval: the `revocation.notified`
    event whose `grantId` is this grant gives `told` (`data.outcome: delivered`) or `notTold` (`abandoned`, with
-   `data.lastUseUntil` where the VTA gives one, else the latest `useUntil` disclosed under the grant; VTI's A2 event
-   carries only `data.outcome`). An event for another grant of the same client, or from before the revoke, is ignored.
+   `data.lastUseUntil` where the VTA gives one, else the latest `useUntil` disclosed under the grant; VTI's event
+   carries only `data.outcome` and `data.noticeId`). An event for another grant of the same client, or from before the revoke, is ignored.
    The revoke instant is the `grant.revoked` event's timestamp once seen.
 2. **Nothing to tell.** No notice is due when nothing was disclosed under the grant (HCP 6.2.2): no `context.read`
    event for it with a non-empty `disclosed`, or the grant absent from the client's `grants` in
@@ -144,30 +146,29 @@ Hermetic: no network, fixed keys, identifiers and clock (the reference World's).
 **The fake VTA** (`test/fake-vta.ts`). The vendored reference provider (the Trust Tasks repository's
 `examples/hcp-demo-ts`, the shared HCP test vectors) answers the agent's grant request, hold and query, unmodified. It
 has no consent request, audit log, summary, tokenless revoke or create, so the fake adds them around it, in the VTA's
-shapes: a held request raises a VTA-signed `task-consent/request` with `parentThreadId` on the held thread and the six
-effect kinds; a decision approves or declines the hold; governance is accepted from the admin DID only; audit events
-follow the `hcp/_shared/0.1` AuditEvent shape; the revocation notice goes out only when something was disclosed, and only
-when the test says, so "Telling…" can be seen first. Entries the person creates are added to the reference provider's
+shapes, as VTI main's merged HCP provider answers (A3, A4, A5, the A9 transcript) and A6 reads its log: a held request
+raises a VTA-signed `task-consent/request` with `parentThreadId` on the held thread and the six effect kinds; a decision
+approves or declines the hold (`task-consent/decision:noPending` once the request has lapsed); governance is accepted
+from the admin DID only; audit events follow the `hcp/_shared/0.1` AuditEvent shape as A6 projects them, and a cursor
+works only with the filters it was issued for; the revocation notice (threadId = its `noticeId`) goes out only when
+something was disclosed, and only when the test says, so "Telling…" can be seen first; a non-retryable error in answer
+abandons it. Entries the person creates are added to the reference provider's
 query answers, re-signed with the VTA's key.
 
 ## What is still to do
 
-- **A live VTA.** The consent request for `hcp/grants/request` (A3), the audit log and summary (A6), the tokenless
-  governance from the admin DID (A8) and the notices (A5) are being built in the VTA. Until they land, this package
-  runs only against the fake.
+- **A live VTA.** The consent request (A3), the notices (A5), query and create (A4) and the spine (A8) are merged in
+  VTI main; the audit log and summary (A6) are in review. No VTA release carries them yet, and the starter's VTA image
+  is built without the `hcp` feature, so this package runs only against the fake.
 - **Carriage.** Against a live VTA the stand-in's `carrier` reaches the VTA over TSP from the admin DID (for example a
   `MediatorCarrier` from the agent client, with the admin DID as its identity), and `receive` is fed the consent
   requests its mediator delivers. Not wired or checked live.
-- **The purpose choice** (below).
 
 ## Assumptions and open questions
 
 - **The effects contract** is VTI `docs/05-design-notes/hcp.md` §5.1 at VTI commit 216fd014b (blob 06537e4f6f85).
 - **No grantId before approval.** The consent request is matched on the thread (`parentThreadId`), never a grantId.
   The grant's id is learnt from the agent's grant (here) or, on a phone, the earliest `grant.issued` after approval.
-- **The chosen purpose is not sent.** `task-consent/decision` 0.2 has no member for the purpose the person chose
-  (`TODO(vti)` in `src/standin.ts`). The stand-in keeps it locally (`chosenPurpose(threadId)`). Open question for the
-  VTA: how does it learn the choice?
 - **The decision's thread.** The decision is a new document on its own thread; the VTA matches it on `challenge` and
   `payloadDigest`, as its own approver code does.
 - **The entry's subject** for a tokenless create is the admin DID, as Keyring writes it; `record.provenance.source` is

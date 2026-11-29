@@ -11,7 +11,7 @@ import * as consentRequest from "@openvtc/trust-tasks/task-consent/request/0.1/p
 import * as error from "@openvtc/trust-tasks/trust-task-error/0.6/payload";
 
 import { ENTRY_SOURCE, HcpManagementStandin, approveAll, declineAll, proofPurposeOf, schemaErrors, type Effect } from "../src/index.js";
-import { ASK, ISSUER_ATTESTED_REFUSED, MODEL_INFERRED_REFUSED, PURPOSE, defaultEffects } from "./fake-vta.js";
+import { ASK, PERSON_DECLARED_ONLY, MODEL_INFERRED_REFUSED, PURPOSE, defaultEffects } from "./fake-vta.js";
 import { setup, type Setup } from "./setup.js";
 
 const QUERY = { query: "How do they like to fly?", purpose: PURPOSE, categories: ["travel_preferences"] };
@@ -106,18 +106,10 @@ test("consent: the hcpClient must be the scanned agent", async () => {
   assert.equal(s.vta.consentLog[0]!.status, "refused");
 });
 
-test("consent: a purpose with choose: true is never approved without an explicit choice", async () => {
+test("consent: a choose: true purpose (VTI A3 names the purpose approving allows) is approved like any other", async () => {
   const noPurpose = (ask: Parameters<typeof defaultEffects>[0], client: Parameters<typeof defaultEffects>[1], expiresAt: string) =>
     defaultEffects({ ...ask, access: ask.access.map((a) => ({ ...a, purposes: [] })) } as unknown as typeof ask, client, expiresAt);
-  const s = setup({ vta: { effectsFor: noPurpose } });
-  let threadId = "";
-  const held = await s.client.requestGrant(ASK, { maxHoldSeconds: 5, onPairing: (p) => ((threadId = p.threadId), s.standin.scanned(p)) });
-  assert.equal(held.kind, "held");
-  assert.deepEqual(await s.standin.decide(threadId), { kind: "needs-purpose", threadId });
-  assert.ok(!s.standinSent.some((d) => d.type.includes("task-consent/decision")), "nothing is sent");
-
-  const chosen = "https://purposes.example/travel-booking";
-  const t = setup({ vta: { effectsFor: noPurpose }, standin: { policy: approveAll({ purpose: chosen }) } });
+  const t = setup({ vta: { effectsFor: noPurpose }, standin: { policy: approveAll() } });
   let decided: unknown;
   const granted = await t.client.requestGrant(ASK, {
     onPairing: (p) => t.standin.scanned(p),
@@ -126,11 +118,11 @@ test("consent: a purpose with choose: true is never approved without an explicit
     },
   });
   assert.equal(granted.kind, "granted");
-  assert.deepEqual(decided, { kind: "approved", threadId: granted.threadId, status: "granted", chosenPurpose: chosen });
-  // TODO(vti): the decision has no member for the choice, so it is not sent.
+  assert.deepEqual(decided, { kind: "approved", threadId: granted.threadId, status: "granted" });
+  const request = t.vta.consentLog[0]!.request.payload.effects as Effect[];
+  assert.deepEqual(request.filter((e) => e.kind === "hcpPurpose").map((e) => e.detail?.choose), [true]);
   const decision = t.standinSent.find((d) => d.type.includes("task-consent/decision"))!;
-  assert.ok(!JSON.stringify(decision.payload).includes(chosen));
-  assert.equal(t.standin.chosenPurpose(granted.threadId), chosen);
+  assert.deepEqual(Object.keys(decision.payload as object).sort(), ["challenge", "decision", "payloadDigest"]);
 });
 
 test("seed, query, revoke, Telling…, notice, told", async () => {
@@ -192,10 +184,12 @@ test("not told: the notice was abandoned", async () => {
   await s.vta.deliverNotices({ abandon: true });
   const st = await s.standin.telling({ grantId: granted.grantId, client: s.client.vid, revokedAt: revoked.revokedAt });
   assert.equal(st.state, "notTold");
-  // The VTA's revocation.notified carries only data.outcome (VTI A2): the time comes from the grant's context.read.
+  // The VTA's revocation.notified carries data.outcome and noticeId, no lastUseUntil (VTI A6): the time comes from the
+  // grant's context.read.
   const read = await s.standin.audit({ client: s.client.vid, eventType: "revocation.notified" });
   assert.ok(read.kind === "events");
-  assert.deepEqual(read.events.map((e) => e.data), [{ outcome: "abandoned" }]);
+  assert.deepEqual(read.events.map((e) => Object.keys(e.data ?? {}).sort()), [["noticeId", "outcome"]]);
+  assert.equal(read.events[0]!.data!.outcome, "abandoned");
   const reads = await s.standin.audit({ client: s.client.vid, eventType: "context.read" });
   assert.ok(reads.kind === "events");
   const latest = reads.events.flatMap((e) => (e.disclosed ?? []).map((d) => d.useUntil)).sort().at(-1);
@@ -293,7 +287,7 @@ test("a create that is not person-declared is refused malformedRequest, as the V
   };
   for (const [declarationType, message] of [
     ["model-inferred", MODEL_INFERRED_REFUSED],
-    ["issuer-attested", ISSUER_ATTESTED_REFUSED],
+    ["issuer-attested", PERSON_DECLARED_ONLY],
   ] as const) {
     const payload = {
       schema: "https://hcp.example/spec/entry/2.0",

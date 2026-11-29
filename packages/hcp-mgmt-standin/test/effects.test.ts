@@ -31,7 +31,6 @@ test("the six kinds are read, whatever their order, and the checklist text is th
   const reversed = readChecklist([...SIX].reverse());
   assert.equal(renderChecklist(reversed), EXPECTED_TEXT);
   assert.equal(reversed.client?.clientId, "did:key:z6MkFakeAgent");
-  assert.equal(reversed.mustChoosePurpose, false);
   // Control: a shuffled list with a missing kind renders differently.
   assert.notEqual(renderChecklist(readChecklist(SIX.slice(1))), EXPECTED_TEXT);
 });
@@ -56,10 +55,26 @@ test("a grantId in an effect's detail is never read", () => {
   assert.ok(!("grantId" in item));
 });
 
-test("a purpose with choose: true must be chosen, and is shown as a choice, not a fact", () => {
-  const checklist = readChecklist([...SIX.filter((e) => e.kind !== "hcpPurpose"), { kind: "hcpPurpose", summary: "You choose", detail: { choose: true } }]);
-  assert.equal(checklist.mustChoosePurpose, true);
-  assert.match(renderChecklist(checklist), /\[ \] Purpose: you choose/);
+// VTI A3 (request.rs \`effects\`): where an access detail names no purpose, the VTA adds one hcpPurpose with
+// choose: true that names the purpose approving allows (the first configured one). Nothing is left to pick.
+const CHOOSE_A3: Effect = { kind: "hcpPurpose", summary: "The agent named no purpose for some of what it asks. Approving allows: Carry out a task you asked the agent to do.", detail: { purpose: "https://registry.trustoverip.org/dtg/purpose/task-execution/1", description: "Carry out a task you asked the agent to do", choose: true } };
+
+test("a choose: true purpose names what approving allows, and is shown as that, never as a pick", () => {
+  const checklist = readChecklist([...SIX.filter((e) => e.kind !== "hcpPurpose"), CHOOSE_A3]);
+  assert.deepEqual(checklist.purposes.map((p) => [p.purpose, p.choose]), [["https://registry.trustoverip.org/dtg/purpose/task-execution/1", true]]);
+  assert.match(renderChecklist(checklist), /\[ \] Purpose: Carry out a task you asked the agent to do \(https:\/\/registry\.trustoverip\.org\/dtg\/purpose\/task-execution\/1\); the agent named none, approving allows this one/);
+  assert.ok(!renderChecklist(checklist).includes("you choose"));
+});
+
+test("named and choose: true purposes together (an access detail without purposes beside one with): both read", () => {
+  const checklist = readChecklist([...SIX, CHOOSE_A3]);
+  assert.deepEqual(checklist.purposes.map((p) => p.choose), [false, true]);
+  assert.ok(!checklist.items.some((i) => i.kind === "summary"));
+});
+
+test("a choose: true purpose that names no purpose (not VTI A3's shape) is shown by its summary", () => {
+  const item = parseEffect({ kind: "hcpPurpose", summary: "You choose", detail: { choose: true } });
+  assert.deepEqual(item, { kind: "summary", summary: "You choose", originalKind: "hcpPurpose" });
 });
 
 const view = (effects: Effect[]): ConsentView => {
@@ -69,11 +84,10 @@ const view = (effects: Effect[]): ConsentView => {
 
 test("the fixed policies", async () => {
   assert.deepEqual(await approveAll()(view(SIX)), { decision: "approve" });
-  assert.deepEqual(await approveAll({ purpose: "https://purposes.example/x" })(view(SIX)), { decision: "approve", purpose: "https://purposes.example/x" });
   assert.deepEqual(await declineAll("no")(view(SIX)), { decision: "deny", reason: "no" });
 });
 
-test("the prompt shows the checklist, and asks for a purpose only when one must be chosen", async () => {
+test("the prompt shows the checklist and asks only to approve or decline, a choose: true purpose included", async () => {
   const io = (answers: string[]) => {
     const out: string[] = [];
     return { out, io: { write: (t: string) => void out.push(t), question: async (q: string) => (out.push(q), answers.shift() ?? "") } };
@@ -83,15 +97,11 @@ test("the prompt shows the checklist, and asks for a purpose only when one must 
   assert.ok(a.out.join("").includes(EXPECTED_TEXT));
   assert.ok(!a.out.join("").includes("Which purpose"));
 
-  const choose = [...SIX.filter((e) => e.kind !== "hcpPurpose"), { kind: "hcpPurpose", summary: "You choose", detail: { choose: true } }];
-  const b = io(["y", "2"]);
-  const choices = [
-    { purpose: "https://purposes.example/a", description: "A" },
-    { purpose: "https://purposes.example/b", description: "B" },
-  ];
-  assert.deepEqual(await promptPolicy(b.io, choices)(view(choose)), { decision: "approve", purpose: "https://purposes.example/b" });
-  const c = io(["y", ""]);
-  assert.equal((await promptPolicy(c.io, choices)(view(choose))).decision, "deny");
+  const choose = [...SIX.filter((e) => e.kind !== "hcpPurpose"), CHOOSE_A3];
+  const b = io(["y"]);
+  assert.deepEqual(await promptPolicy(b.io)(view(choose)), { decision: "approve" });
+  assert.ok(b.out.join("").includes("approving allows this one"));
+  assert.ok(!b.out.join("").includes("Which purpose"));
   const d = io(["n"]);
   assert.deepEqual(await promptPolicy(d.io)(view(SIX)), { decision: "deny" });
 });

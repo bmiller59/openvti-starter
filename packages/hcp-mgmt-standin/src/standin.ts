@@ -87,9 +87,8 @@ export interface PendingConsent {
 }
 
 export type DecideOutcome =
-  | { kind: "approved"; threadId: string; status: string; /** The purpose the person chose (kept here only; see README). */ chosenPurpose?: string }
+  | { kind: "approved"; threadId: string; status: string }
   | { kind: "declined"; threadId: string; status: string }
-  | { kind: "needs-purpose"; threadId: string }
   | { kind: "refused"; threadId: string; code: string; message: string };
 
 export type GovernanceRefusal = { kind: "refused"; code: string; message: string };
@@ -128,7 +127,6 @@ export class HcpManagementStandin {
   private readonly consumer: TspConsumer;
   private readonly scans = new Map<string, Scan>();
   private readonly pendingByThread = new Map<string, PendingConsent>();
-  private readonly chosenPurposes = new Map<string, string>();
 
   constructor(options: StandinOptions) {
     this.identity = options.identity;
@@ -223,8 +221,8 @@ export class HcpManagementStandin {
 
   /**
    * Show the pending request on `threadId` to the policy and send the
-   * decision. A purpose with `choose: true` must be chosen explicitly: an
-   * approval without one sends nothing and returns `needs-purpose`.
+   * decision. A `choose: true` purpose needs nothing more: it names the
+   * purpose approving allows (VTI A3), and the decision carries no purpose.
    */
   async decide(threadId: string): Promise<DecideOutcome> {
     const pending = this.pendingByThread.get(threadId);
@@ -236,27 +234,15 @@ export class HcpManagementStandin {
       clientVid: pending.clientVid,
       expiresAt: pending.expiresAt,
     });
-    if (answer.decision === "approve" && pending.checklist.mustChoosePurpose && !isIri(answer.purpose)) return { kind: "needs-purpose", threadId };
     const p = pending.request.payload;
     const payload: consentDecision.Payload = { challenge: p.challenge, payloadDigest: p.payloadDigest, decision: answer.decision } as consentDecision.Payload;
     if (answer.decision === "deny" && answer.reason !== undefined) (payload as { reason?: string }).reason = answer.reason;
-    // TODO(vti): task-consent/decision 0.2 has no member for the purpose the person chose (an hcpPurpose with
-    // choose: true), so the choice is kept here only and never sent. Question for the VTA: how does it learn it?
     const reply = await this.exchange(this.build(`${consentDecision.TYPE_URI}#request`, payload, DECISION_PROOF_PURPOSE));
     this.pendingByThread.delete(threadId);
     if (reply.type !== consentDecision.RESPONSE_TYPE_URI) return { kind: "refused", threadId, ...refusalOf(reply) };
     const status = (reply.payload as { status: string }).status;
     if (answer.decision === "deny") return { kind: "declined", threadId, status };
-    if (answer.purpose !== undefined && pending.checklist.mustChoosePurpose) {
-      this.chosenPurposes.set(threadId, answer.purpose);
-      return { kind: "approved", threadId, status, chosenPurpose: answer.purpose };
-    }
     return { kind: "approved", threadId, status };
-  }
-
-  /** The purpose the person chose on a thread, when a request asked them to (kept locally; see `decide`). */
-  chosenPurpose(threadId: string): string | undefined {
-    return this.chosenPurposes.get(threadId);
   }
 
   // ── Governance ─────────────────────────────────────────────────────────────
@@ -405,10 +391,6 @@ export class HcpManagementStandin {
     const errors = schemaErrors(schema, reply.payload);
     if (errors.length > 0) throw new Error(`reply ${reply.type} fails its schema: ${errors.join("; ")}`);
   }
-}
-
-function isIri(v: unknown): v is string {
-  return typeof v === "string" && /^[a-zA-Z][a-zA-Z0-9+.-]*:\S+$/.test(v);
 }
 
 function refusalOf(reply: TrustTaskDocument<any>): { code: string; message: string } {
