@@ -30,6 +30,7 @@ import * as consentRequest from "@openvtc/trust-tasks/task-consent/request/0.1/p
 import {
   ResolvingProofVerifier,
   pairingNumber,
+  readHcpConnectLink,
   randomId,
   systemClock,
   type AgentIdentity,
@@ -65,11 +66,13 @@ const REPLY_SCHEMAS: Record<string, object> = {
   [consentDecision.RESPONSE_TYPE_URI]: consentDecision.RESPONSE_PAYLOAD_SCHEMA,
 };
 
-/** What the person scanned from the agent's QR, and the number they typed. */
+/**
+ * What the person scanned from the agent's QR, read from the HCP connect link
+ * (`readHcpConnectLink`: `_from` is the VID, `threadId` is `urn:uuid:<_id>`), and the number they typed.
+ */
 export interface Scan {
   vid: string;
   threadId: string;
-  vtaDid?: string;
   /** The four-digit number the person typed; checked against the thread and VID when given. */
   number?: string;
 }
@@ -157,15 +160,28 @@ export class HcpManagementStandin {
   // ── Consent ────────────────────────────────────────────────────────────────
 
   /**
-   * The person scanned the agent's QR (and typed its number). Only a consent
-   * request whose `parentThreadId` is this `threadId` and whose client is this
-   * VID is shown. A typed number that does not match is refused here.
+   * The person scanned the agent's QR (and typed its number). As Keyring does,
+   * the QR text is read as the HCP connect link
+   * (`https://link.trustoverip.org/t#_from=<did:key>&_id=<uuid>&_type=/vti/flow/hcp-connect/0.1`);
+   * anything else throws. A `Scan` already read from a link is taken as it is.
+   * Only a consent request whose `parentThreadId` is the link's `threadId` and
+   * whose client is its VID is shown. A typed number that does not match is
+   * refused here. Returns what was read.
    */
-  scanned(scan: Scan): void {
+  scanned(qr: string | Scan, number?: string): Scan {
+    let scan: Scan;
+    if (typeof qr === "string") {
+      const link = readHcpConnectLink(qr);
+      if (link === undefined) throw new Error("not an HCP connect link");
+      scan = { vid: link.clientVid, threadId: link.threadId, ...(number !== undefined ? { number } : {}) };
+    } else {
+      scan = { vid: qr.vid, threadId: qr.threadId, ...((number ?? qr.number) !== undefined ? { number: number ?? qr.number } : {}) };
+    }
     if (scan.number !== undefined && scan.number !== pairingNumber(scan.threadId, scan.vid)) {
       throw new Error("the number does not match the code that was scanned");
     }
     this.scans.set(scan.threadId, scan);
+    return scan;
   }
 
   /**

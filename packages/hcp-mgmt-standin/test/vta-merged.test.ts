@@ -13,7 +13,7 @@ import { setup, type Setup } from "./setup.js";
 
 async function pairAndAsk(s: Setup) {
   return s.client.requestGrant(ASK, {
-    onPairing: (p) => s.standin.scanned(p),
+    onPairing: (p) => void s.standin.scanned(p.qr, p.number),
     onHeld: async ({ threadId }) => {
       if (s.standin.pending().some((x) => x.threadId === threadId)) await s.standin.decide(threadId);
     },
@@ -145,7 +145,7 @@ test("A4: an entry the person created is disclosed confirmed: false, with its ow
 test("A3/#2875: a decision after the consent request lapsed is refused task-consent/decision:noPending", async () => {
   const s = setup();
   let threadId = "";
-  const held = await s.client.requestGrant(ASK, { maxHoldSeconds: 5, onPairing: (p) => ((threadId = p.threadId), s.standin.scanned(p)) });
+  const held = await s.client.requestGrant(ASK, { maxHoldSeconds: 5, onPairing: (p) => ((threadId = p.threadId), void s.standin.scanned(p.qr, p.number)) });
   assert.equal(held.kind, "held");
   s.world.clock.advance(301);
   const decided = await s.standin.decide(threadId);

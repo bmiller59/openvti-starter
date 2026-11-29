@@ -35,7 +35,7 @@ export async function endToEnd(log: (line: string) => void = () => undefined, po
   const granted = await client.requestGrant(ASK, {
     onPairing: (p) => {
       say(`agent: scan ${p.qr} and type ${p.number}`);
-      standin.scanned({ vid: p.vid, threadId: p.threadId, vtaDid: p.vtaDid, number: p.number });
+      standin.scanned(p.qr, p.number); // reads the connect link, as Keyring does
       say("person: scanned, number typed");
     },
     onHeld: async ({ threadId, retryAfter }) => {

@@ -25,7 +25,7 @@ built (see [What is still to do](#what-is-still-to-do)). Node 22+.
 import { HcpManagementStandin, approveAll, tellingText } from "@starter/hcp-mgmt-standin";
 
 const standin = new HcpManagementStandin({ identity, provider, carrier, policy: approveAll() }); // identity: the enrolled admin DID
-standin.scanned({ vid, threadId, number });     // what the person scanned from the agent's QR, and the number they typed
+standin.scanned(qrText, number);               // the agent's QR (the HCP connect link), and the number the person typed
 const prompted = await standin.receive(wire);    // the VTA's consent request, sealed; send back the sealed `prompted`
 await standin.decide(threadId);                  // the policy decides; the decision goes to the VTA
 
@@ -53,7 +53,7 @@ npm run example -w @starter/hcp-mgmt-standin -- --prompt    # decide at the term
 | | |
 |---|---|
 | `new HcpManagementStandin(options)` | `identity` (the enrolled admin DID: an `AgentIdentity` from the agent client's `identityFromKeys`), `provider` (the VTA's VID and TSP keys), `carrier`, `policy`; optional `clock`, `newId`, `resolveDid` (so a did:webvh VTA's proofs verify), `proofVerifier`, `observer`. |
-| `scanned({ vid, threadId, vtaDid?, number? })` | What the person scanned. A typed `number` that is not the pairing number of that thread and VID throws. |
+| `scanned(qrText, number?)` or `scanned({ vid, threadId, number? })` | What the person scanned. The QR text is read as Keyring reads it, as the HCP connect link `https://link.trustoverip.org/t#_from=<Ed25519 did:key>&_id=<uuid>&_type=/vti/flow/hcp-connect/0.1` (`readHcpConnectLink`; `threadId` = `urn:uuid:<_id>`); anything else, such as the old JSON QR, throws. A typed `number` that is not the pairing number of that thread and VID throws. Returns the scan. |
 | `receive(wire)` | One sealed `task-consent/request` from the VTA. Runs the SPEC §7.2 pipeline, then: an `authentication` proof by the VTA, not expired, `taskType` `hcp/grants/request`, `parentThreadId` a scanned thread, its `hcpClient` (and `requester`) the scanned VID. Returns the sealed `prompted`, or `refused` with a reason. |
 | `pending()`, `decide(threadId)` | The requests waiting for the person; `decide` gives one to the policy and sends `task-consent/decision` 0.2 (`assertionMethod`, echoing `challenge` and `payloadDigest`). Returns `approved`, `declined` or `refused` (the VTA's code). |
 | `revoke(grantId)` | `hcp/grants/revoke`. `revokedAt` is the response's `issuedAt`. |

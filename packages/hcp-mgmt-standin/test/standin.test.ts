@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { identityFromKeys } from "@starter/hcp-agent-client";
+import { identityFromKeys, pairingNumber } from "@starter/hcp-agent-client";
 import type { TrustTaskDocument } from "@openvtc/trust-tasks/runtime";
 import * as create from "@openvtc/trust-tasks/hcp/entries/create/0.1/payload";
 import * as consentRequest from "@openvtc/trust-tasks/task-consent/request/0.1/payload";
@@ -19,7 +19,7 @@ const QUERY = { query: "How do they like to fly?", purpose: PURPOSE, categories:
 /** The agent asks; the person scans and types the number; the stand-in decides when the hold is first answered. */
 async function pairAndAsk(s: Setup, ask = ASK, number?: (real: string) => string) {
   return s.client.requestGrant(ask, {
-    onPairing: (p) => s.standin.scanned({ vid: p.vid, threadId: p.threadId, vtaDid: p.vtaDid, number: number ? number(p.number) : p.number }),
+    onPairing: (p) => void s.standin.scanned(p.qr, number ? number(p.number) : p.number),
     onHeld: async ({ threadId }) => {
       if (s.standin.pending().some((x) => x.threadId === threadId)) await s.standin.decide(threadId);
     },
@@ -97,11 +97,23 @@ test("consent: the wrong number typed is refused at the scan", async () => {
   await assert.rejects(pairAndAsk(s, ASK, (n) => (n === "0000" ? "0001" : "0000")), /number does not match/);
 });
 
+test("scan: the QR is read as Keyring reads it, the HCP connect link; the old JSON QR and other text are refused", async () => {
+  const s = setup();
+  const vid = s.client.vid;
+  const uuid = "7c2a9e41-5b3d-4f6a-8e1c-0a9b8d7c6e51";
+  const link = `https://link.trustoverip.org/t#_from=${vid}&_id=${uuid}&_type=/vti/flow/hcp-connect/0.1`;
+  const number = pairingNumber(`urn:uuid:${uuid}`, vid);
+  assert.deepEqual(s.standin.scanned(link, number), { vid, threadId: `urn:uuid:${uuid}`, number });
+  assert.throws(() => s.standin.scanned(JSON.stringify({ vid, threadId: `urn:uuid:${uuid}`, vtaDid: "did:webvh:Qm:example.org" })), /not an HCP connect link/);
+  assert.throws(() => s.standin.scanned(`${link}&_vta=did:web:example.org`), /not an HCP connect link/);
+  assert.throws(() => s.standin.scanned(link, number === "0000" ? "0001" : "0000"), /number does not match/);
+});
+
 test("consent: the hcpClient must be the scanned agent", async () => {
   const other = (ask: Parameters<typeof defaultEffects>[0], client: Parameters<typeof defaultEffects>[1], expiresAt: string) =>
     defaultEffects(ask, { ...client, id: "did:key:z6MkFakeOtherAgent" }, expiresAt);
   const s = setup({ vta: { effectsFor: other } });
-  const outcome = await s.client.requestGrant(ASK, { maxHoldSeconds: 20, onPairing: (p) => s.standin.scanned(p) });
+  const outcome = await s.client.requestGrant(ASK, { maxHoldSeconds: 20, onPairing: (p) => void s.standin.scanned(p.qr) });
   assert.equal(outcome.kind, "held");
   assert.equal(s.vta.consentLog[0]!.status, "refused");
 });
@@ -112,7 +124,7 @@ test("consent: a choose: true purpose (VTI A3 names the purpose approving allows
   const t = setup({ vta: { effectsFor: noPurpose }, standin: { policy: approveAll() } });
   let decided: unknown;
   const granted = await t.client.requestGrant(ASK, {
-    onPairing: (p) => t.standin.scanned(p),
+    onPairing: (p) => void t.standin.scanned(p.qr),
     onHeld: async ({ threadId: th }) => {
       if (t.standin.pending().length > 0) decided = await t.standin.decide(th);
     },
