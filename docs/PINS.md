@@ -57,14 +57,14 @@ One ref: commit `8e483b26` is both `vta-service-v0.89.0` and `vtc-service-v0.37.
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.89.0` | `8e483b26` | Advanced from 0.83.0 on 2026-11-28 by `pins:update`: the first VTI release on trust-tasks-rs 0.43.0 (trust-tasks-build 0.3.0, affinidi-messaging-sdk 0.52.0, affinidi-tsp 0.5.0). Verified 2026-11-28: `pins:verify` passed in MODE=local with images built locally from the pinned ref (not MODE=tunnel, not `farm:*`, not rooms; the images are not published yet; see [the bump survey](#bump-to-089037-static-survey)). |
+| `vta` | `vta-service-v0.89.0` | `8e483b26` | Advanced from 0.83.0 on 2026-11-28 by `pins:update`: the first VTI release on trust-tasks-rs 0.43.0 (trust-tasks-build 0.3.0, affinidi-messaging-sdk 0.52.0, affinidi-tsp 0.5.0). Verified 2026-11-28: `pins:verify` passed in MODE=local with images built locally from the pinned ref and, by hand, in MODE=tunnel with the mediator 0.57.0 image (PINS_LOG.md; not `farm:*`, not rooms; the images are not published yet; see [the bump survey](#bump-to-089037-static-survey)). |
 | `vtc` | `vtc-service-v0.37.0` | `8e483b26` | The VTC cut from the same release commit as the VTA (was 0.31.0). |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:
 
 | What | Pin | Why |
 |---|---|---|
-| `mediator` | affinidi-messaging-mediator `f00e34d5` (tag v0.57.0; pins.json is authoritative), features `tsp,secrets-aws` | The mediator release the VTA 0.89.0 lockfile names (was v0.48.0 `e6e2c636`, which the VTA 0.72.0 lockfile named, and before that v0.45.0 `7e378c03` for VTA 0.65.0); 0.57.0's server relays TSP 1.0 (checked with a test build of it, not yet this kit's image in MODE=tunnel); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
+| `mediator` | affinidi-messaging-mediator `f00e34d5` (tag v0.57.0; pins.json is authoritative), features `tsp,secrets-aws` | The mediator release the VTA 0.89.0 lockfile names (was v0.48.0 `e6e2c636`, which the VTA 0.72.0 lockfile named, and before that v0.45.0 `7e378c03` for VTA 0.65.0); 0.57.0 relays TSP 1.0 (verified 2026-11-28 with this kit's image in MODE=tunnel, by hand: probe, `tsp:ping`, `tsp:peer-push`, e2e, `test:roles`; its `mediator-setup` now refuses a plaintext file secret store unless the recipe sets `allow_plaintext_file = true`, which `mediator-entrypoint.sh` does); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
 | `redis` | `7.4.6-alpine` | In-memory queue store for the mediator. |
 | `cloudflared` | validated 2024.6.1 (host binary, not pinned) | Quick tunnels. |
 | VTA build features | `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh` | The VTI default has no `tsp`; the VTA then refuses `services.tsp = true`. |
@@ -90,7 +90,7 @@ Static survey only (2026-11-28, nothing run): every Trust Task type URI the kit'
 | 2 | Every other task version the kit sends is still in the tree, and the bundles listed above are byte-identical | all clients | | None expected. |
 | 3 | VTA/VTC first-boot setup files: additions only (`rest_local_only` for an embedded VTA, did:webvh hosting self-registration, did:webs wording); no key the entrypoints write was removed or renamed | `docker/vta-entrypoint.sh`, `docker/vtc-entrypoint.sh` | `vta-service/src/setup/from_toml.rs`, `vtc-service/src/setup/from_toml.rs` | Additive. |
 | 4 | Every VTA feature in `vti.vta.features` still exists; `hcp` is new (draft, off by default) and is **not** added here; the VTC Dockerfile's `setup,website,tsp` still exist; the toolchain is still 1.100.0 | `pins.json`, `docker/vtc.Dockerfile` | `vta-service/Cargo.toml`, `vtc-service/Cargo.toml`, `rust-toolchain.toml` | Additive. |
-| 5 | Mediator 0.57.0: the `tsp` and `secrets-aws` features, the `affinidi-messaging-mediator-setup` package (`secrets-aws`, `publish-aws`), the `mediator` and `mediator-setup` binaries and `crates/affinidi-messaging-mediator/conf` are all where `docker/mediator.Dockerfile` expects them; MSRV 1.95.0 | `docker/mediator.Dockerfile` | mediator v0.57.0 | Builds statically; not built as this kit's image yet. **MODE=tunnel needs live verification.** |
+| 5 | Mediator 0.57.0: the `tsp` and `secrets-aws` features, the `affinidi-messaging-mediator-setup` package (`secrets-aws`, `publish-aws`), the `mediator` and `mediator-setup` binaries and `crates/affinidi-messaging-mediator/conf` are all where `docker/mediator.Dockerfile` expects them; MSRV 1.95.0 | `docker/mediator.Dockerfile` | mediator v0.57.0 | Built as this kit's image 2026-11-28 (14 min cold, 20g/4 CPUs). **Live in MODE=tunnel: one break, fixed:** `mediator-setup` 0.57.0 refuses `secrets.storage = "file://…"` without encryption for a server deployment; the entrypoint's recipe now sets `allow_plaintext_file = true` (dev only, as before). Then every tunnel check passed. |
 
 ## Bump to 0.83/0.31: expected breakage
 

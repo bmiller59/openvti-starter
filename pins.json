@@ -20,7 +20,7 @@
       "service": "vtc-service"
     },
     "pinnedOn": "2026-11-28",
-    "why": "Advanced to vta-service-v0.89.0 and vtc-service-v0.37.0 (commit 8e483b26) by npm run pins:update. Verified by npm run pins:verify (images built locally from the pinned ref), MODE=local, 2026-11-28 (PINS_LOG.md); not MODE=tunnel, not farm:*. The images are not published yet.",
+    "why": "Advanced to vta-service-v0.89.0 and vtc-service-v0.37.0 (commit 8e483b26) by npm run pins:update. Verified by npm run pins:verify (images built locally from the pinned ref), MODE=local, 2026-11-28, and by hand in MODE=tunnel with the mediator 0.57.0 image built locally, 2026-11-28 (PINS_LOG.md); not farm:*. The images are not published yet.",
     "note": "Both pins are commit 8e483b26, where the release tooling cut both tags (VTI #2855, after the #2842 release PR set 0.89.0/0.37.0; it also contains the HCP skeleton #2852). trust-tasks-rs 0.43.0; the lockfile names affinidi-messaging-mediator 0.57.0, the mediator pin. Gate passed in MODE=local with locally built images (not MODE=tunnel, not farm:*): see PINS_LOG.md and the bump survey in docs/PINS.md."
   },
   "messaging": {
@@ -41,7 +41,7 @@
       "validated": "2024.6.1",
       "note": "Host binary on PATH (not pinned by this repo); quick tunnels only. Validated with this version in the tunnel spike."
     },
-    "why": "MODE=tunnel (docs/MODES.md): the mediator tag the VTA 0.89.0 lockfile names (v0.57.0, built with tsp; the mediator lives in its own repository since 0.42). Advanced from v0.48.0 on 2026-11-28 with the VTA/VTC by npm run pins:update -- --mediator v0.57.0. UNVERIFIED in MODE=tunnel with this kit (see PINS_LOG.md). Build it with `npm run images:build mediator`.",
+    "why": "MODE=tunnel (docs/MODES.md): the mediator tag the VTA 0.89.0 lockfile names (v0.57.0, built with tsp; the mediator lives in its own repository since 0.42). Advanced from v0.48.0 on 2026-11-28 with the VTA/VTC by npm run pins:update -- --mediator v0.57.0. Verified in MODE=tunnel with this kit's image (built locally) on 2026-11-28, by hand: up --tunnel and its probe, hello, tsp:ping, tsp:peer-push, e2e, test:roles (PINS_LOG.md). Build it with `npm run images:build mediator`.",
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {

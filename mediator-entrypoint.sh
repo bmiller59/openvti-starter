@@ -38,6 +38,9 @@ public_url = "https://$MEDIATOR_HOST"
 
 [secrets]
 storage = "file://$CONF/mediator-secrets.json"
+# DEV ONLY: plaintext keys on the volume, as before. Since mediator 0.57.0, mediator-setup refuses a plaintext
+# file store for a server deployment unless the recipe accepts it explicitly; the volume dies at npm run down.
+allow_plaintext_file = true
 
 [security]
 ssl = "none"
