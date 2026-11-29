@@ -10,6 +10,17 @@ export interface Check { level: Level; name: string; detail: string; fix?: strin
 
 /** Ports the kit uses. `stack` ports must be free (or held by this stack) for `up`; `dev` ports only matter for the templates. */
 export const STACK_PORTS = [{ port: 8100, what: "VTA", env: "VTA_PORT" }, { port: 8200, what: "VTC", env: "VTC_PORT" }] as const;
+
+/**
+ * The host port the stack will publish for `s`: its variable (`VTA_PORT` / `VTC_PORT`, which docker-compose.yml reads
+ * from the environment or `.env`) when that is a port number, else the default. The preflight probes this port, so the
+ * fix it suggests (`VTA_PORT=8101 npm run up`) passes it.
+ */
+export function stackPort(s: { port: number; env: string }, lookup: (name: string) => string | undefined): number {
+  const raw = lookup(s.env)?.trim();
+  const n = raw ? Number(raw) : NaN;
+  return Number.isInteger(n) && n > 0 && n < 65536 ? n : s.port;
+}
 export const DEV_PORTS = [
   { port: 5173, what: "web-vta-app and community-dashboard (Vite)", use: (p: number) => `npm run dev -w @starter/web-vta-app -- --port ${p}` },
   { port: 3000, what: "tsp-ping page and npm run e2e", use: (p: number) => `npm run dev -w @starter/tsp-ping -- --port ${p}` },

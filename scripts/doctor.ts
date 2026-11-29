@@ -15,7 +15,7 @@ import { anyRunning, binaryChecks } from "./lib/binary-run.js";
 import { modeLine, parseModeFlags } from "./lib/modes.js";
 import {
   blocking, cloudflaredCheck, imagesToBuild, type Check, dockerCheck, DEV_PORTS, devPortCheck, formatChecks, imageChecks, imagesNeeded, CORS_PORTS, DEV_SCAN_RANGES, MEDIATOR_PORT, mediatorPortCheck, viteOriginCheck,
-  cpuCheck, diskCheck, dockerVmCheck, ramSwapCheck, memoryCheck, nodeCheck, STACK_PORTS, stackPortCheck, summary, vtiCheckout,
+  cpuCheck, diskCheck, dockerVmCheck, ramSwapCheck, memoryCheck, nodeCheck, STACK_PORTS, stackPort, stackPortCheck, summary, vtiCheckout,
 } from "./lib/doctor.js";
 import { limitsFromEnv, type BuildLimits } from "./lib/build-limits.js";
 import { effectiveCores, realResources } from "./lib/host-resources.js";
@@ -117,12 +117,13 @@ export async function runChecks(o: DoctorOptions): Promise<Check[]> {
   const own = binary ? anyRunning() : daemon ? ownStackRunning() : false;
   const busyCache = new Map<number, boolean>();
   const busy = async (p: number) => { if (!busyCache.has(p)) busyCache.set(p, await portBusy(p)); return busyCache.get(p)!; };
-  for (const p of STACK_PORTS) {
-    if (p.port === 8200 && !o.withVtc) continue;
-    const isBusy = await busy(p.port);
+  for (const s of STACK_PORTS) {
+    if (s.port === 8200 && !o.withVtc) continue;
+    const port = stackPort(s, env); // VTA_PORT / VTC_PORT move it (docker-compose.yml), as the fix below advises
+    const isBusy = await busy(port);
     let free: number | undefined;
-    if (isBusy && !own) for (let c = p.port + 1; c < p.port + 30 && free === undefined; c++) if (!(await busy(c))) free = c;
-    out.push(stackPortCheck({ port: p.port, what: p.what, env: p.env, busy: isBusy, ownStack: own }, free));
+    if (isBusy && !own) for (let c = port + 1; c < port + 30 && free === undefined; c++) if (!(await busy(c))) free = c;
+    out.push(stackPortCheck({ port, what: s.what, env: s.env, busy: isBusy, ownStack: own }, free));
   }
   if (o.mode === "tunnel") {
     out.push(cloudflaredCheck(have("cloudflared")));
@@ -133,7 +134,7 @@ export async function runChecks(o: DoctorOptions): Promise<Check[]> {
     for (const p of CORS_PORTS) allowed.set(p, await busy(p));
     const scan: number[] = [];
     for (const [lo, hi] of DEV_SCAN_RANGES) for (let p = lo; p <= hi; p++) scan.push(p);
-    const stackPorts: number[] = STACK_PORTS.map((s) => s.port);
+    const stackPorts: number[] = STACK_PORTS.flatMap((s) => [s.port, stackPort(s, env)]);
     const listening = (await Promise.all(scan.filter((p) => !stackPorts.includes(p)).map(async (p) => ((await busy(p)) ? p : 0)))).filter(Boolean);
     const vtaUrl = process.env.VTA_URL ?? "http://localhost:8100";
     for (const p of listening) {
