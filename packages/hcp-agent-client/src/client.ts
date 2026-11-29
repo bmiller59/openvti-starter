@@ -184,9 +184,10 @@ export interface HcpAgentClientOptions {
 }
 
 export interface RequestGrantOptions {
-  /** The VTA's DID for the pairing QR. Defaults to the provider's VID. */
-  vtaDid?: string;
-  /** Called with the pairing before the first document is sent, to show the QR and the number. */
+  /**
+   * Called with the pairing before the first document is sent, to show the QR (the HCP
+   * connect link) and the number. Asking for a pairing needs an Ed25519 `did:key` agent.
+   */
   onPairing?(pairing: Pairing): void | Promise<void>;
   /** Called on each hold, before the client waits and resubmits. */
   onHeld?(held: { threadId: string; attempt: number; retryAfter: number }): void | Promise<void>;
@@ -269,7 +270,7 @@ export class HcpAgentClient {
   async requestGrant(ask: GrantAsk, options: RequestGrantOptions = {}): Promise<GrantOutcome> {
     const threadId = this.newId();
     this.threads.set(threadId, { ask });
-    await options.onPairing?.(pairingFor(this.vid, threadId, options.vtaDid ?? this.provider.vid));
+    if (options.onPairing !== undefined) await options.onPairing(pairingFor(this.vid, threadId));
     const startedAt = this.clock.now();
     const limit = (options.maxHoldSeconds ?? this.maxHoldSeconds) * 1000;
     let outcome = await this.sendGrantRequest(threadId, ask, threadId);

@@ -1,7 +1,17 @@
 export { iso, randomId, systemClock, type Clock, type NewId } from "./clock.js";
 export {
+  HCP_CONNECT_TYPE,
+  HCP_CONNECT_TYPE_ABSOLUTE,
+  HCP_LINK_MAX_BYTES,
+  hcpConnectLink,
+  isEd25519DidKey,
+  readHcpConnectLink,
+  type HcpConnectLink,
+} from "./connect-link.js";
+export {
   identityFromKeys,
   identityFromPeer,
+  identityFromSeed,
   pairingFor,
   pairingNumber,
   publicKeysOf,

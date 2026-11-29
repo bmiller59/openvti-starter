@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { signTrustTask } from "@openvtc/trust-tasks-proof";
 import { packTrustTask, unpackTrustTask } from "@openvtc/trust-tasks-tsp";
 
-import { ContextTools, DEFAULT_RETRY_AFTER, GRANT_REVOKED, NO_ACCESS, iso, pairingNumber, providerFromDidDocument, retryAfterOf, type Carrier, type Pairing } from "../src/index.js";
+import { ContextTools, DEFAULT_RETRY_AFTER, GRANT_REVOKED, NO_ACCESS, iso, pairingNumber, providerFromDidDocument, readHcpConnectLink, retryAfterOf, type Carrier, type Pairing } from "../src/index.js";
 import { ASK, PURPOSE, QUERY, World, harness, referenceCarrier, stepRevoke, tokenDigest, type Harness } from "./harness.js";
 
 const ERROR = "https://trusttasks.org/spec/trust-task-error/0.6";
@@ -45,9 +45,14 @@ test("grant: every hcp/* document the client signs has an authentication proof",
   for (const doc of sent) assert.equal((doc.proof as { proofPurpose: string }).proofPurpose, "authentication");
 });
 
-test("pairing: the QR carries the VID, threadId and VTA DID, and the number is four digits from them", async () => {
+test("pairing: the QR is the HCP connect link naming the VID and threadId (no VTA DID), and the number is four digits from them", async () => {
   const { pairing, sent, client } = await granted();
-  assert.deepEqual(JSON.parse(pairing.qr), { vid: client.vid, threadId: sent[0]!.threadId, vtaDid: sent[0]!.recipient });
+  const uuid = sent[0]!.threadId!.slice("urn:uuid:".length);
+  assert.equal(pairing.qr, `https://link.trustoverip.org/t#_from=${client.vid}&_id=${uuid}&_type=/vti/flow/hcp-connect/0.1`);
+  assert.equal(pairing.link, pairing.qr);
+  assert.deepEqual(readHcpConnectLink(pairing.qr), { clientVid: client.vid, uuid, threadId: sent[0]!.threadId });
+  assert.equal(pairing.threadId, sent[0]!.threadId);
+  assert.ok(!pairing.qr.includes(sent[0]!.recipient!), "the VTA's DID does not travel in the QR");
   assert.match(pairing.number, /^\d{4}$/);
   assert.equal(pairing.number, pairingNumber(pairing.threadId, pairing.vid));
   assert.notEqual(pairingNumber("urn:uuid:a", "did:example:agent"), pairingNumber("urn:uuid:b", "did:example:agent"));

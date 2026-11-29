@@ -83,10 +83,11 @@ export class FakeMediator implements MediatorLink {
   }
 
   /** The provider pushes a revocation notice for `grantId`. */
-  async pushNotice(grantId: string): Promise<void> {
+  async pushNotice(grantId: string, typeForm: "#request" | "bare" = "#request"): Promise<void> {
     const { provider: P, contextClient: C } = this.world;
     const grant = this.world.grants.find((g) => g.grantId === grantId)!;
-    const notice = this.world.request(P, C, `${HcpGrantsRevoked_v0_1.TYPE_URI}#request`, { grantId, noticeId: this.world.ids.next(), revokedAt: grant.revokedAt! });
+    const type = typeForm === "bare" ? HcpGrantsRevoked_v0_1.TYPE_URI : `${HcpGrantsRevoked_v0_1.TYPE_URI}#request`;
+    const notice = this.world.request(P, C, type, { grantId, noticeId: this.world.ids.next(), revokedAt: grant.revokedAt! });
     await this.deliver(await packTrustTask(notice as never, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } }));
   }
 }

@@ -10,6 +10,7 @@ import { packTrustTask } from "@openvtc/trust-tasks-tsp";
 import { pack, packNested, packRouted, unpack } from "@openvtc/vti-tsp-js";
 
 import { MediatorCarrier, identityFromKeys, type Clock } from "../src/index.js";
+import { isPushedRequest } from "../src/mediator.js";
 import { HcpGrantsRevoked_v0_1 } from "../src/trust-tasks/index.js";
 import { FakeMediator, MEDIATOR, M_ENC, M_SIG, type Mode } from "./fake-mediator.js";
 import { ASK, QUERY, World, harness, referenceCarrier, stepRevoke } from "./harness.js";
@@ -109,6 +110,29 @@ test("receive loop: a pushed revocation notice reaches receive(), the grant is p
   assert.equal(s.client.processedNotices().length, 1);
   assert.deepEqual(s.link.acks.map((a) => a.type), [`${HcpGrantsRevoked_v0_1.TYPE_URI}#response`]);
   assert.equal(await s.client.query(outcome.grantId, QUERY).then((q) => q.kind), "no-grant");
+});
+
+test("receive loop: a notice with the bare type URI (as the VTA sends it, no #request) is pushed, processed and acknowledged", async () => {
+  const s = setup();
+  const outcome = await grant(s);
+  await stepRevoke(s.world, outcome.grantId);
+  await s.link.pushNotice(outcome.grantId, "bare");
+  const result = await s.mc.run({ onInbound: (m) => s.client.receive(m), runForMs: 3_000 });
+  assert.deepEqual(result, { stopped: "deadline", delivered: 1, dropped: 0 });
+  assert.deepEqual(s.drops, []);
+  assert.equal(s.client.grant(outcome.grantId), undefined);
+  assert.equal(s.client.processedNotices().length, 1);
+  assert.deepEqual(s.link.acks.map((a) => a.type), [`${HcpGrantsRevoked_v0_1.TYPE_URI}#response`]);
+});
+
+test("isPushedRequest: #request and bare task types are pushed; #response and the framework's bare reply types are replies", () => {
+  assert.equal(isPushedRequest("https://trusttasks.org/spec/hcp/grants/revoked/0.1#request"), true);
+  assert.equal(isPushedRequest("https://trusttasks.org/spec/hcp/grants/revoked/0.1"), true);
+  assert.equal(isPushedRequest("https://trusttasks.org/spec/task-consent/request/0.1"), true);
+  assert.equal(isPushedRequest("https://trusttasks.org/spec/hcp/grants/revoked/0.1#response"), false);
+  assert.equal(isPushedRequest("https://trusttasks.org/spec/trust-task-error/0.6"), false);
+  assert.equal(isPushedRequest("https://trusttasks.org/spec/trust-task-next-step/0.1"), false);
+  assert.equal(isPushedRequest("https://trusttasks.org/spec/hcp/grants/request/0.1#other"), false);
 });
 
 test("a notice that arrives while a request waits is kept for the loop; the request still gets its reply", async () => {

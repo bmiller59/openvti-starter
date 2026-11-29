@@ -307,9 +307,18 @@ export class MediatorCarrier {
   }
 }
 
-/** A request the provider pushes (a notice), as opposed to a reply to one of the client's requests. */
-function isPushedRequest(type: string): boolean {
-  return type.endsWith("#request");
+/** The framework's reply types: sent bare (no fragment), yet always an answer to a request on its thread. */
+const FRAMEWORK_REPLY = /\/spec\/trust-task-(error|next-step)\/[^/#]+$/;
+
+/**
+ * A request the provider pushes (a notice), as opposed to a reply to one of the client's requests. A type with
+ * `#request` is one; so is a bare type URI, the request form the VTA sends its notices in
+ * (`…/hcp/grants/revoked/0.1`), except the framework's bare reply types. `#response` (or any other fragment) is a reply.
+ */
+export function isPushedRequest(type: string): boolean {
+  const hash = type.indexOf("#");
+  if (hash >= 0) return type.slice(hash) === "#request";
+  return !FRAMEWORK_REPLY.test(type);
 }
 
 function hex(bytes: Uint8Array): string {
