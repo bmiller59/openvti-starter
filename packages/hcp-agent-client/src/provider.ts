@@ -99,7 +99,7 @@ export function providerFromDidDocument(doc: DidDocument): ProviderEndpoint {
   return { keys: { vid: doc.id, signingKey, encryptionKey }, tspEndpoint: tsp?.serviceEndpoint };
 }
 
-/** Resolve the provider named by `vtaDid` (from the pairing) through `resolveDid`. */
+/** Resolve the provider named by `vtaDid` (from the agent's configuration, such as `VTA_DID`) through `resolveDid`. */
 export async function resolveProvider(vtaDid: string, resolveDid: ResolveDid): Promise<ProviderEndpoint> {
   const doc = await resolveDid(vtaDid);
   if (doc.id !== vtaDid) throw new Error(`resolved ${doc.id}, not ${vtaDid}`);

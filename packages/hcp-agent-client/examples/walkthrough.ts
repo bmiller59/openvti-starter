@@ -29,7 +29,7 @@ export async function walkthrough(log: (line: string) => void = () => undefined)
   const { provider: P, contextClient: C } = world;
   const clock: Clock = { now: world.clock.now, issue: world.clock.tick, sleep: async (s) => world.clock.advance(s) };
 
-  // 1. Identity. Live: identityFromPeer(didPeerFromSeed(seed, mediatorDid)) or your own keys.
+  // 1. Identity. Live: identityFromSeed(seed), an Ed25519 did:key (the connect link names only one).
   const identity = identityFromKeys(C.sigPriv, C.encPriv); // DEMO ONLY keys: the reference Context Client's
   // 2. The provider. Live: (await resolveProvider(vtaDid, didWebvhResolver(fetchText))).keys
   const provider = { vid: P.vid, signingKey: P.sigPub, encryptionKey: P.encPub };

@@ -4,7 +4,8 @@ The AI agent's side of HCP, the [Human Context Protocol](https://github.com/loya
 (2.0-draft-3), carried as `hcp/*` Trust Tasks over TSP 1.0 (binding `tsp/0.3`). In HCP terms it is a
 **Context Client**. It:
 
-1. asks the person's provider (their VTA) for a grant with `hcp/grants/request`, shows a pairing QR and number, and
+1. asks the person's provider (their VTA) for a grant with `hcp/grants/request`, shows a pairing QR (the HCP connect
+   link Keyring scans) and number, and
    waits through the hold, resubmitting on the same thread;
 2. queries the person's context with `hcp/entries/query` under the grant's token;
 3. receives `hcp/grants/revoked` notices, deduplicates them on `noticeId`, drops the grant's token and every copy
@@ -18,11 +19,11 @@ reference provider and has not yet run against a live VTA** (see [What is still 
 ## Example
 
 ```ts
-import { ContextTools, HcpAgentClient, didWebvhResolver, identityFromKeys, resolveProvider } from "@starter/hcp-agent-client";
+import { ContextTools, HcpAgentClient, didWebvhResolver, identityFromSeed, resolveProvider } from "@starter/hcp-agent-client";
 
-const identity = identityFromKeys(signingKey, tspKey);            // or identityFromPeer(didPeerFromSeed(seed, mediatorDid))
+const identity = identityFromSeed(seed);                           // an Ed25519 did:key: the only VID a connect link names
 const resolveDid = didWebvhResolver(fetchText);                      // or any resolver for the VTA's DID method
-const { keys: provider } = await resolveProvider(vtaDid, resolveDid); // the VTA's DID comes from the pairing
+const { keys: provider } = await resolveProvider(vtaDid, resolveDid); // the VTA's DID comes from configuration (VTA_DID)
 const client = new HcpAgentClient({ identity, provider, carrier, resolveDid }); // carrier: moves sealed bytes to the VTA and back
 
 const outcome = await client.requestGrant(
@@ -30,24 +31,24 @@ const outcome = await client.requestGrant(
     access: [{
       type: "https://hcp.example/spec/authorization/context-access",
       actions: ["read"],
-      categories: ["travel_preferences"],
+      categories: ["general_preferences"],
       purposes: [{ code: "https://purposes.example/travel-booking", description: "Book trips that match how you like to travel" }],
     }],
   },
-  { vtaDid, onPairing: (p) => console.log(`Scan ${p.qr} and type ${p.number}`) },
+  { onPairing: (p) => console.log(`Scan ${p.link} and type ${p.number}`) }, // p.qr is the same link
 );
 if (outcome.kind !== "granted") throw new Error(`no grant: ${outcome.kind}`);
 
 const tools = new ContextTools(client, {
   tools: [{
-    name: "get_travel_preferences",
+    name: "get_general_preferences",
     description: "The user's travel preferences, as they shared them.",
-    categories: ["travel_preferences"],
+    categories: ["general_preferences"],
     purpose: "https://purposes.example/travel-booking",
   }],
 });
 // Give tools.definitions() to the model. When it calls a tool:
-const result = await tools.call("get_travel_preferences", { question: "How do they like to fly?" });
+const result = await tools.call("get_general_preferences", { question: "How do they like to fly?" });
 // result.text: the entries, the purpose and each one's "use until". Never the token.
 
 // Notices arrive on the agent's own TSP route (its mediator):
@@ -80,12 +81,13 @@ npm run example -w @starter/hcp-agent-client
 |---|---|
 | `new HcpAgentClient(options)` | `identity`, `provider` (VID and TSP public keys), `carrier` (`(wire, { id, threadId }) => reply`); optional `resolveDid` (so a did:webvh VTA's proofs verify), `clock`, `newId`, `proofVerifier` (default: `ResolvingProofVerifier` over `resolveDid`, else did:key only), `maxHoldSeconds` (default 600), `clockSkewMs` (default 60 s, for reply freshness), `observer` (`sent`, `received`, `notice`: logs only, never a model; each gets a copy with every `accessToken` replaced by its `accessTokenDigest`, whose proof therefore no longer verifies; `notice` sees a message **before any check** and is untrusted), `onRevoked`. |
 | `discover()` | The provider's `hcp/*` Type URIs (`trust-task-discovery` 0.4). |
-| `requestGrant(ask, { vtaDid, onPairing, onHeld, maxHoldSeconds })` | Sends the request; on each `trust-task-next-step` waits the hint's `retryAfter` (default 5 s when the hint is absent or invalid), counted from receipt, then resubmits a **new document** on the same thread. A `retryAfter` that reaches past `maxHoldSeconds` is waited only until the limit. Returns `granted` (the grant object, no token), `refused` (`code`, `message`) or `held` (gave up waiting). A grant response that arrives after a revocation notice for that grant is dropped and its token never stored: `refused` with the client's own code `grantRevoked`. |
+| `requestGrant(ask, { onPairing, onHeld, maxHoldSeconds })` | Sends the request; on each `trust-task-next-step` waits the hint's `retryAfter` (default 5 s when the hint is absent or invalid), counted from receipt, then resubmits a **new document** on the same thread. A `retryAfter` that reaches past `maxHoldSeconds` is waited only until the limit. Returns `granted` (the grant object, no token), `refused` (`code`, `message`) or `held` (gave up waiting). A grant response that arrives after a revocation notice for that grant is dropped and its token never stored: `refused` with the client's own code `grantRevoked`. |
 | `resubmit(threadId)` | One resubmission. After approval the provider issues a **new token under the same grant**; the client keeps it beside the earlier ones, which stay valid until the grant ends. This is how to recover a lost response: the client never re-sends an earlier document and does not rely on a replay record. |
 | `query(grantId, { query, purpose, categories?, maxEntries? })` | `entries` in the provider's relevance order, never filtered, reordered or padded by the client, each with its text, categories and `useUntil`. The client caps each `useUntil` at min(response + 1 h, grant `expiresAt`), where the response time is the earlier of the provider's `respondedAt` and the client's clock. On `hcp:invalidToken` it forgets the grant at once. Returns `no-grant` without sending anything once a grant is forgotten, and `no-grant` for a reply that arrives after the grant was revoked while the query was in flight (the entries are dropped, never returned or kept). |
 | `receive(wire)` | One sealed message from the provider: an `hcp/grants/revoked` notice. Runs the receiving pipeline (sender, freshness, replay, proof, schema), refuses a notice without an `authentication` proof (`proofInvalid`) or from anyone but the provider (`permissionDenied`, or the pipeline's `identityMismatch`), then: a new `noticeId` purges the grant and calls `onRevoked`; a known one is only acknowledged. Returns the sealed acknowledgement. Processed notices are kept 25 hours, with the signed notice. |
 | `grants()`, `grant(id)`, `processedNotices()`, `forgetGrant(id)`, `purgeExpired()` | State, without tokens. |
-| `pairingFor(vid, threadId, vtaDid)`, `pairingNumber(threadId, vid)` | The QR text (`{"vid","threadId","vtaDid"}`) and the four-digit number. |
+| `pairingFor(vid, threadId)`, `pairingNumber(threadId, vid)` | The pairing: the QR text, which is the HCP connect link `https://link.trustoverip.org/t#_from=<vid>&_id=<uuid>&_type=/vti/flow/hcp-connect/0.1` (`threadId` = `urn:uuid:<uuid>`), and the four-digit number. Keyring reads only this link (`readHcpConnectLink`), so the agent's VID must be an Ed25519 `did:key`; `pairingFor` throws otherwise. The VTA's DID is not in the link: both sides know their VTA already. |
+| `hcpConnectLink({ clientVid, threadId })`, `readHcpConnectLink(text)`, `isEd25519DidKey(vid)` | Write and read the connect link with Keyring's rules: exactly `_from`, `_id`, `_type` in the fragment, `_type` relative or absolute, a lower-case v4 UUID, an Ed25519 `did:key`, at most 251 UTF-8 bytes. |
 | `resolveProvider(vtaDid, resolveDid)`, `providerFromDidDocument(doc)` | The VTA's keys and `TSPTransport` route from its DID document, wherever the VTA is hosted (its own service or one a community hosts). The resolver is yours to pass. |
 | `new MediatorCarrier({ identity, mediator, provider, link })` | Carries the client's messages through the agent's mediator. `carrier` wraps each Direct TSP message in a Routed message to the mediator with the provider as the remaining hop, and waits at most `replyTimeoutMs` (default 30 s) for the reply on the request's thread. `relate()` sends the TSP relationship invite and waits for the accept. `wrap` / `unwrap`: inbound frames are the provider's Direct message, or that message in a Nested (or hop-less Routed) message from the mediator. `link` is a `MediatorLink` (`send(frame)`, `receive(timeoutMs)`); `connectMediatorLink` makes one. |
 | `connectMediatorLink({ identity, mediatorDid, providerDid, login?, allowInsecure?, webSocketImpl?, fetch?, resolveDid?, maxQueue? })` | Logs in to the mediator and opens its WebSocket with `@openvtc/pnm-core`'s `connectMediatorSession` (the same login `@starter/tsp-client` uses), and resolves the mediator's TSP keys from its DID document: through `resolveDid` when given, else pnm-core's built-in resolver (which does not use `fetch` or `allowInsecure`; those apply to the login). Returns `{ link, mediator, close }`. A `did:key` logs in with the X25519 key its DID document derives (`didKeyLogin`); a `did:peer:2` passes `login` (`keyAgreementKid`, `secretJwk` from `didPeerFromSeed`). A closed socket is not reopened: reads and sends then throw, the receive loop backs off and gives up, and you connect again. |
@@ -94,7 +96,7 @@ npm run example -w @starter/hcp-agent-client
 | `ResolvingProofVerifier({ resolveDid })` | Verifies Data Integrity proofs from any DID `resolveDid` resolves: the key must be listed in the issuer's DID document under the proof's purpose and controlled by the issuer; the signature is checked over the document as received (`eddsa-jcs-2022`, Ed25519). did:key issuers go to the library's verifier, unresolved. Never throws; `verifyDetailed` says why a proof failed. |
 | `didWebvhResolver(fetchText, { now? })`, `resolveDidWebvhLog(did, log, witness?, { now? })`, `didWebvhUrl(did)`, `checkDidWebvhEntries(log)`, `didWebvhEntryHash(entry, previousVersionId)` | A `resolveDid` for did:webvh: fetches `did.jsonl` (and `did-witness.json`, when there is one) with your `fetchText` and **verifies the log** before using its document. The package makes its own checks on every entry first: a non-empty proof, the entry hash recomputed from the previous `versionId` (the SCID for the first entry) and equal to the entry's own, the version number, and `versionTime` strictly increasing and not more than 5 minutes ahead. Then `didwebvh-ts` checks the SCID, that each proof is by an authorised update key (verified with strict Ed25519), pre-rotation and portability, and the witness threshold. A deactivated DID is refused. With no `did-witness.json`, the witness proofs are none: a log that names witnesses then fails, and nothing is fetched behind your `fetchText`. See the note on `didwebvh-ts` under [Assumptions](#assumptions-and-open-questions). |
 | `ed25519KeyOf(doc, vmId, purpose)` | The Ed25519 key a DID document lists under a signing purpose, controlled by the document's DID. `providerFromDidDocument` takes the provider's TSP keys only from methods the document's DID controls, too. |
-| `identityFromKeys`, `identityFromPeer`, `publicKeysOf` | The agent's identity: a `did:key`, or the `did:peer:2` with a mediator route that `@starter/tsp-client`'s `didPeerFromSeed` makes. |
+| `identityFromSeed`, `identityFromKeys`, `identityFromPeer`, `publicKeysOf` | The agent's identity: an Ed25519 `did:key` from one seed (its X25519 TSP key derived from it, as the `did:key` document and the mediator login derive it), a `did:key` from both keys, or the `did:peer:2` with a mediator route that `@starter/tsp-client`'s `didPeerFromSeed` makes. Only a `did:key` can be named in a connect link; the VTA still pushes notices to it through the mediator it last sent TSP from. |
 
 Every document the client issues is signed with `proofPurpose: authentication`. Every reply is checked before use:
 from the provider, addressed to this client, on the thread, fresh (`issuedAt` no earlier than the request's and not

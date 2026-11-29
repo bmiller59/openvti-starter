@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 import { signerFromPrivateKey, type Signer } from "@openvtc/trust-tasks-proof";
 
+import { hcpConnectLink } from "./connect-link.js";
+
 /** The agent client's identity: one VID, used as the Trust Task `issuer` and the TSP sender. */
 export interface AgentIdentity {
   vid: string;
@@ -34,6 +36,17 @@ export function identityFromKeys(signingKey: Uint8Array, decryptionKey: Uint8Arr
 }
 
 /**
+ * An Ed25519 `did:key` identity from one 32-byte Ed25519 seed. Its X25519 TSP key
+ * is derived from the seed (the `did:key`'s own key agreement key, the one a peer
+ * resolving the VID seals to and the mediator login uses). The identity a
+ * connect link can name: Keyring reads only an Ed25519 `did:key` there.
+ */
+export function identityFromSeed(seed: Uint8Array): AgentIdentity {
+  if (seed.length !== 32) throw new Error("the seed is 32 bytes");
+  return identityFromKeys(seed, ed25519.utils.toMontgomerySecret(seed));
+}
+
+/**
  * A `did:peer:2` identity from the fields `@starter/tsp-client`'s `didPeerFromSeed`
  * returns: a VID whose `TSPTransport` service names a mediator, so a provider
  * can push notices (`hcp/grants/revoked`) to it.
@@ -53,15 +66,20 @@ export function publicKeysOf(identity: AgentIdentity): PeerKeys {
 
 /**
  * What the person's wallet scans to bind its approval to this agent and this
- * grant request: the agent's VID, the request's `threadId`, and the VTA's DID.
+ * grant request: the HCP connect link (`./connect-link.ts`), which names the
+ * agent's VID and the request's `threadId`, and the number the person types.
+ * The VTA's DID is not in it: the agent knows its VTA from its configuration.
  */
 export interface Pairing {
+  /** The agent's VID: an Ed25519 `did:key`. */
   vid: string;
+  /** The grant request's `threadId`, `urn:uuid:<uuid>`. */
   threadId: string;
-  vtaDid: string;
   /** The four digits the person types into the wallet. */
   number: string;
-  /** The QR code's text: JSON with `vid`, `threadId` and `vtaDid`, keys in that order. */
+  /** The connect link: `https://link.trustoverip.org/t#_from=<vid>&_id=<uuid>&_type=/vti/flow/hcp-connect/0.1`. */
+  link: string;
+  /** The QR code's text: the connect link. */
   qr: string;
 }
 
@@ -82,7 +100,12 @@ export function pairingNumber(threadId: string, vid: string): string {
   return String(digest.readUInt32BE(0) % 10000).padStart(4, "0");
 }
 
-/** The pairing for a grant request on `threadId`. */
-export function pairingFor(vid: string, threadId: string, vtaDid: string): Pairing {
-  return { vid, threadId, vtaDid, number: pairingNumber(threadId, vid), qr: JSON.stringify({ vid, threadId, vtaDid }) };
+/**
+ * The pairing for a grant request on `threadId` from `vid`. Throws unless `vid` is an
+ * Ed25519 `did:key` and `threadId` is `urn:uuid:<lower-case v4 UUID>`: anything else
+ * makes a link Keyring cannot read.
+ */
+export function pairingFor(vid: string, threadId: string): Pairing {
+  const link = hcpConnectLink({ clientVid: vid, threadId });
+  return { vid, threadId, number: pairingNumber(threadId, vid), link, qr: link };
 }
