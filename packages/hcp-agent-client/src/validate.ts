@@ -25,6 +25,11 @@ function check(schema: object, value: unknown): string[] {
   return validate(value) ? [] : (validate.errors ?? []).map((e) => `payload${e.instancePath} ${e.message}`);
 }
 
+/** The schema errors of `payload` against `schema` (empty when it validates). */
+export function payloadErrors(schema: object, payload: unknown): string[] {
+  return check(schema, payload);
+}
+
 /** The validator the inbound SPEC §7.2 pipeline runs (item 2). */
 export const schemaValidator: PayloadValidator = {
   validate(schema, payload) {

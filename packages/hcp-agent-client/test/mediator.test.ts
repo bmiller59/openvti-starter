@@ -207,3 +207,26 @@ test("the mediator carrier needs the request's thread, and one request per threa
   // A failed send leaves nothing waiting on the thread.
   await assert.rejects(s.mc.carrier(new Uint8Array([1]), ctx), (e: Error) => !/already waiting/.test(e.message));
 });
+
+test("receive loop: a task-consent/granted notice (bare type, unsigned, as the VTA pushes it) is handled, not dropped, and nothing goes back", async () => {
+  const s = setup();
+  const { provider: P, contextClient: C } = s.world;
+  const seen: string[] = [];
+  const h = harness({ carrier: s.mc.carrier, clock: { now: s.world.clock.now, issue: s.world.clock.tick, sleep: async (x) => s.world.clock.advance(x) }, onConsentGranted: (n) => void seen.push(n.taskType) }, s.world);
+  const doc = {
+    id: s.world.ids.next(),
+    type: "https://trusttasks.org/spec/task-consent/granted/0.1",
+    threadId: "urn:uuid:the-vta-consent-correlator",
+    recipient: C.vid,
+    issuer: P.vid,
+    issuedAt: new Date(s.world.clock.now()).toISOString().replace(/\.\d{3}Z$/, "Z"),
+    payload: { status: "granted", payloadDigest: "zQmb1XVvHqbCe5nUPFxpJcRz3RtP4pQyKgTsWJgNBzVhE7d", taskType: "https://trusttasks.org/spec/hcp/grants/request/0.1" },
+  };
+  await s.link.deliver(await packTrustTask(doc as never, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } }));
+  const result = await s.mc.run({ onInbound: (m) => h.client.receive(m), runForMs: 3_000 });
+  assert.deepEqual(result, { stopped: "deadline", delivered: 1, dropped: 0 });
+  assert.deepEqual(s.drops, [], "no 'no handler for task-consent/granted' drop");
+  assert.deepEqual(s.link.acks, [], "no acknowledgement goes back to the VTA");
+  assert.deepEqual(s.link.forwarded, [], "nor anything else (no error document)");
+  assert.deepEqual(seen, ["https://trusttasks.org/spec/hcp/grants/request/0.1"]);
+});
