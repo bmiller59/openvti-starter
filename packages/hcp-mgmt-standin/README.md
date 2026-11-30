@@ -173,10 +173,11 @@ query answers, re-signed with the VTA's key.
   `payloadDigest`, as its own approver code does.
 - **The entry's subject** for a tokenless create is the VTA's, not the admin DID: the person's pairwise id for the
   Management Client's VID (`pairwise_subject_id`), which a client cannot compute. The VTA answers the whole `Entry`
-  to the Management Client (VTI demo contract item 9), the stand-in keeps its `subject.id` (`standin.subjectId`) and
-  sends it on later creates, a placeholder before the first; the answer always wins over a kept one. VTI main
-  `684fc0b6f` still stores the sent id as given (the placeholder, then kept); the VTA fix announced on 2026-11-30
-  ignores it and stores the canonical one. Keyring follows the same rule. `record.provenance.source` is
+  to the Management Client (VTI demo contract item 9). Since VTI #2905 (main `1cb1ab7f0a`) the VTA ignores the
+  `subject.id` a tokenless create sends and stores and answers the person's own pairwise id,
+  `urn:vti:hcp:subject:<hex>`. The stand-in sends a `urn:uuid:` placeholder on the first create, caches the
+  `subject.id` that create's `Entry` answers (`standin.subjectId`) and sends it from then on; the answer always wins
+  over a cached one. Keyring follows the same rule. `record.provenance.source` is
   `management-client`, which `hcp/entries/create` does not fix.
 - **The task shapes** are the prebuilt modules of `@openvtc/trust-tasks` 0.31.11, the pin the agent client uses;
   `spec-examples.test.ts` checks they agree with the specifications' examples.

@@ -266,32 +266,57 @@ test("create (#2905): the answer is the whole Entry under the pairwise id, the o
   assert.equal(after.events.length, 2, "the stand-in's create and the one re-delivered document");
 });
 
-test("create under a token (a Context Client's write) answers a Disclosure with its ref, not the Entry; a read-only grant's token is refused", async () => {
-  const s = setup();
+/** A write grant for the Context Client, and a raw `hcp/entries/create` under its token from any party the World knows. */
+async function writeGrant(s: Setup) {
   const { provider: P, contextClient: C } = s.world;
   const writeAsk = { access: [{ ...ASK.access[0]!, actions: ["read", "write"] }] } as typeof ASK;
   const granted = await pairAndAsk(s, writeAsk);
   assert.ok(granted.kind === "granted");
   const token = (s.client as unknown as { wallet: { tokenFor(g: string): string } }).wallet.tokenFor(granted.grantId);
-  const create = async (categories: string[]) => {
+  const create = async (categories: string[], from = C, accessToken = token) => {
     const doc = signTrustTask(
       {
         id: s.world.ids.next(),
         type: "https://trusttasks.org/spec/hcp/entries/create/0.1",
-        issuer: C.vid,
+        issuer: from.vid,
         recipient: P.vid,
         issuedAt: s.world.clock.tick(),
-        payload: { accessToken: token, schema: "https://hcp.example/spec/entry/2.0", subject: { id: "urn:uuid:grant-subject" }, content: { profile: "https://hcp.example/spec/content/text", value: "Booked an aisle seat." }, classification: { categories }, assertion: { declarationType: "person-declared" }, record: { provenance: { source: "person-input" } } },
+        payload: { accessToken, schema: "https://hcp.example/spec/entry/2.0", subject: { id: "urn:uuid:grant-subject" }, content: { profile: "https://hcp.example/spec/content/text", value: "Booked an aisle seat." }, classification: { categories }, assertion: { declarationType: "person-declared" }, record: { provenance: { source: "person-input" } } },
       },
-      C.signer,
+      from.signer,
       { proofPurpose: "authentication", created: new Date(s.world.clock.now()) },
     );
-    const wire = await packTrustTask(doc as never, { senderVid: C.vid, receiverVid: P.vid, keys: { senderSigningKey: C.sigPriv, receiverEncryptionKey: P.encPub } });
-    return (await unpackTrustTask(await s.vta.mgmtCarrier(wire), { recipientVid: C.vid, keys: { receiverDecryptionKey: C.encPriv, senderSigningKey: P.sigPub } })).document as { type: string; payload: any };
+    const wire = await packTrustTask(doc as never, { senderVid: from.vid, receiverVid: P.vid, keys: { senderSigningKey: from.sigPriv, receiverEncryptionKey: P.encPub } });
+    return (await unpackTrustTask(await s.vta.mgmtCarrier(wire), { recipientVid: from.vid, keys: { receiverDecryptionKey: from.encPriv, senderSigningKey: P.sigPub } })).document as { type: string; payload: any };
   };
+  return { granted, create };
+}
+
+test("create under a token (a Context Client's write) answers a Disclosure with its ref, not the Entry; a read-only grant's token is refused", async () => {
+  const s = setup();
+  const { create } = await writeGrant(s);
   const ok = await create(ASK.access[0]!.categories as string[]);
   assert.equal(ok.type, "https://trusttasks.org/spec/hcp/entries/create/0.1#response");
   assert.deepEqual(Object.keys(ok.payload.entry).sort(), ["assertion", "classification", "content", "ref", "standing", "useUntil", "version"]);
   const outside = await create(["health"]);
   assert.equal(outside.payload.code, "permissionDenied");
+});
+
+test("create under a token, binding before status (VTI #2939, trust-tasks #1427): a dead token is permissionDenied from another VID, hcp:invalidToken only from its client", async () => {
+  const categories = ASK.access[0]!.categories as string[];
+  // Revoked.
+  const r = setup();
+  const { granted, create } = await writeGrant(r);
+  assert.equal((await r.standin.revoke(granted.grantId)).kind, "revoked");
+  assert.equal((await create(categories, r.world.management)).payload.code, "permissionDenied");
+  assert.equal((await create(categories)).payload.code, "hcp:invalidToken");
+  // Expired.
+  const e = setup();
+  const live = await writeGrant(e);
+  e.world.clock.advance(5 * 24 * 3600);
+  assert.equal((await live.create(categories, e.world.management)).payload.code, "permissionDenied");
+  assert.equal((await live.create(categories)).payload.code, "hcp:invalidToken");
+  // Unknown: hcp:invalidToken whoever sends it.
+  assert.equal((await live.create(categories, e.world.management, "hcp_at_never_issued")).payload.code, "hcp:invalidToken");
+  assert.equal((await live.create(categories, e.world.contextClient, "hcp_at_never_issued")).payload.code, "hcp:invalidToken");
 });

@@ -354,7 +354,7 @@ test("create: the first sends a placeholder, not the admin DID; the answered pai
   }
 });
 
-test("create, as VTI main 684fc0b6f: the sent placeholder is stored as given, kept, and sent again", async () => {
+test("create, as VTI 684fc0b6f before #2905: the sent placeholder is stored as given, kept, and sent again", async () => {
   const s = setup({ vta: { createKeepsSentSubject: true } });
   await s.standin.createEntry({ text: "Window seat.", categories: ["travel_preferences"] });
   await s.standin.createEntry({ text: "Aisle seat.", categories: ["travel_preferences"] });
