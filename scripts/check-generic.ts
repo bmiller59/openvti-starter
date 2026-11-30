@@ -11,8 +11,13 @@ import { showChunks } from "./lib/show-chunks.js";
 
 const B58 = "[1-9A-HJ-NP-Za-km-z]";
 // Shared HCP test vectors, vendored unmodified: the golden transcript's did:keys are the upstream DEMO ONLY keys
-// (32 repeated bytes) and the match-number vectors use the did:key specification's public example keys.
-const VECTOR_PATHS = ["packages/hcp-agent-client/test/reference/transcript.golden.txt", "packages/hcp-agent-client/test/vectors/match-number.json"];
+// (32 repeated bytes), the match-number vectors use the did:key specification's public example keys, and VTI's A9
+// demo transcript names its test Keyring by a test did:key.
+const VECTOR_PATHS = [
+  "packages/hcp-agent-client/test/reference/transcript.golden.txt",
+  "packages/hcp-agent-client/test/vectors/match-number.json",
+  "packages/hcp-agent-client/test/vectors/vta-a9/hcp_demo.transcript.golden.txt",
+];
 const GOLDEN = new RegExp(`^(${VECTOR_PATHS.map((p) => p.replace(/[.]/g, "\\.")).join("|")})$`);
 // Published did:webvh logs, vendored unmodified with their provenance (test/vectors/webvh/SOURCE.json): the DIDs and
 // keys in them are the logs' own public ones.
