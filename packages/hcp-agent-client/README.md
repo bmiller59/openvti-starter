@@ -106,6 +106,43 @@ replay could still pass the freshness check, at most 10 000), signed (unless it 
 pipeline builds unsigned), an `authentication` proof that verifies, and a payload valid against its schema. A mediator
 cannot forge a reply, but it could replay or mis-deliver one; these checks refuse that.
 
+## Demo CLI (the V0 demo's agent)
+
+The agent's side of the V0 demo script (VTI `tasks/hcp-demo-plan.md`, steps 2, 5, 7 and 9), against a running VTA
+built with `hcp`, through its mediator, with the person on Keyring. Plain terminal, deterministic, no model: an answer
+quotes the person's own entries, in the order the VTA returned them.
+
+```sh
+npm run hcp:agent                                  # from the starter root, reads .hcp-demo.env
+npm run hcp:agent -- --ask "Where do I like to sit?" --qr ascii
+npm run hcp:agent -- --help
+```
+
+- **Configuration**: `HCP_VTA_DID`, `HCP_MEDIATOR_DID`, `HCP_MEDIATOR_URL` (and optionally `HCP_PURPOSE`,
+  `HCP_CATEGORY`, `HCP_AGENT_SEED_FILE`), each taken from its flag (`--vta-did`, `--mediator-did`, `--mediator-url`, …),
+  else the process environment, else `.hcp-demo.env` at the starter root (`--env-file` for another), which the demo
+  environment writes. `HCP_MEDIATOR_URL` is shown and checked against the mediator's DID document; the DID decides the
+  route. The defaults ask for `general_preferences` (what Keyring's "add a memory" writes) under the DTG draft purpose
+  `task-execution/1`.
+- **Identity**: an Ed25519 `did:key` from the seed in `.vta/hcp-agent.seed` (made on the first run, mode 0600, never
+  committed), so the agent is the same one on every start.
+- **Step 2**: the pairing QR (Keyring's HCP connect link) drawn in the terminal (`--qr blocks|ascii|off`,
+  `--invert-qr` for a dark-on-light terminal), the link as text, and the four-digit number.
+- **Step 5**: a "waiting for the person" line on each hold, resubmitting after the hint's `retryAfter`; then the grant
+  (never the token) and the answers. Questions are read one per line from stdin (`--ask` queues some first); each
+  answer cites its entries by number and lists each entry's purpose (its human label and the words the agent asked
+  with) and `useUntil`.
+- **Step 7**: an entry not cited in an earlier answer is marked new, so the "vegetarian dinner" answer cites the
+  memory the person just added.
+- **Step 9**: the receive loop runs the whole time, so the VTA's `task-consent/granted` and the revocation notice are
+  handled as they arrive. On the notice the CLI prints it, purges, sends the next query once with the old token
+  (`confirmRevoked`, below) to show the VTA refuses it `hcp:invalidToken`, and stops.
+
+`confirmRevoked(grantId, query)` is for demonstrations and conformance checks only: it presents the last token of a
+grant that a processed revocation notice ended, once, and reports how the provider answered (`refused` with its code,
+`accepted` as a provider fault whose entries are dropped unread, or `unavailable` when there is nothing to present).
+Outside a demo, a client never sends a revoked grant's token again.
+
 ## The tool layer (HCP 10.5)
 
 `ContextTools` turns tool specs (a name, a description, the HCP categories it reads, the purpose) into tool definitions
@@ -174,6 +211,11 @@ The client takes the reference Context Client's place and every message is a rea
   the relationship invite and accept, a held grant, a query, a revocation notice and its acknowledgement; and a notice
   pushed while the agent is logged out, delivered when it logs in again. `HCP_LIVE_MEDIATOR_INSECURE=1` allows an
   `http://` mediator (a local test mediator only); `HCP_LIVE_REPORT=<prefix>` writes how each frame arrived.
+- `cli.test.ts`: the demo CLI. The QR drawing carries exactly the QR's modules (read back from the characters, both
+  ways round), with finder patterns, and the longest link fits 80 columns; the configuration's precedence (flag,
+  environment, `.hcp-demo.env`) and its errors; the seed file (0600, the same `did:key` on every start); every printed
+  line; and the session against the reference provider: two holds shown and waited out, answers with purpose and
+  `useUntil`, a new entry marked, the notice, the purge, and the old token refused `hcp:invalidToken` once.
 - `example.test.ts`: runs `examples/walkthrough.ts` end to end.
 - `tools.test.ts`: tool results and definitions never contain a token, including after revocation; observers see
   digests, never tokens; directives are applied in code, and withheld without a hook; a non-text entry is a

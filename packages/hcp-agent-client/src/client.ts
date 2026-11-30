@@ -107,6 +107,17 @@ export type QueryOutcome =
   | { kind: "refused"; grantId: string; code: string; message: string; grantForgotten: boolean }
   | { kind: "no-grant"; grantId: string };
 
+/** How the provider answered {@link HcpAgentClient.confirmRevoked}. */
+export type RevokedProbe =
+  | { kind: "refused"; grantId: string; code: string; message: string }
+  /** The provider answered with entries: a fault on its side. They were dropped unread. */
+  | { kind: "accepted"; grantId: string }
+  /** No notice revoked this grant, or its one probe was already made. Nothing was sent. */
+  | { kind: "unavailable"; grantId: string };
+
+/** How many revoked grants keep a token for {@link HcpAgentClient.confirmRevoked} (the oldest go first). */
+export const MAX_REVOKED_PROBES = 100;
+
 export interface QueryInput {
   query: string;
   purpose: string;
@@ -255,6 +266,8 @@ export class HcpAgentClient {
   private readonly notices = new Map<string, ProcessedNotice>();
   /** Every grant a notice revoked: a late reply under one is dropped. Grant ids only, kept for the client's life. */
   private readonly revokedGrants = new Set<string>();
+  /** The last token of each grant a notice revoked, for one {@link HcpAgentClient.confirmRevoked} probe; bounded. */
+  private readonly revokedTokens = new Map<string, string>();
   /** Reply ids already accepted, with their `issuedAt` (ms): a replayed reply is refused. */
   private readonly seenReplies = new Map<string, number>();
   private readonly clockSkewMs: number;
@@ -507,10 +520,34 @@ export class HcpAgentClient {
       const record: ProcessedNotice = { noticeId, grantId, revokedAt, processedAt: now, notice: doc };
       this.notices.set(noticeId, record);
       this.revokedGrants.add(grantId);
+      const last = this.wallet.tokenFor(grantId);
+      if (last !== undefined) {
+        this.revokedTokens.set(grantId, last);
+        if (this.revokedTokens.size > MAX_REVOKED_PROBES) this.revokedTokens.delete(this.revokedTokens.keys().next().value!);
+      }
       this.wallet.forget(grantId);
       this.onRevoked?.(record);
     }
     return this.sign(respondWith(doc, this.newId(), {}, () => this.clock.issue()));
+  }
+
+  /**
+   * DEMO / CONFORMANCE ONLY. Show that the provider refuses the token of a grant a revocation notice ended: present
+   * that grant's last token once, in one `hcp/entries/query`, and report how the provider answered (the demo script's
+   * step 9: "its next query, with the old token, is refused `hcp:invalidToken`"). Only a grant revoked by a processed
+   * notice qualifies, and each such token can be presented once: the probe consumes it. Nothing a provider might
+   * disclose here is kept or returned: an answer with entries is reported as `accepted` (a provider fault) and
+   * dropped. The token never leaves this module.
+   */
+  async confirmRevoked(grantId: string, input: QueryInput): Promise<RevokedProbe> {
+    const token = this.revokedTokens.get(grantId);
+    if (token === undefined) return { kind: "unavailable", grantId };
+    this.revokedTokens.delete(grantId);
+    const payload: query.Payload = { query: input.query, purpose: input.purpose, accessToken: token };
+    if (input.categories !== undefined) payload.categories = input.categories as query.Payload["categories"];
+    const reply = await this.exchange(this.build(`${query.TYPE_URI}#request`, payload));
+    if (reply.type === query.RESPONSE_TYPE_URI) return { kind: "accepted", grantId };
+    return { kind: "refused", grantId, ...this.refusal(reply) };
   }
 
   // ── State ──────────────────────────────────────────────────────────────────

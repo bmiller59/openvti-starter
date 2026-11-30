@@ -44,6 +44,7 @@ export {
   accessTokenDigest,
   redactTokens,
   MAX_SEEN_CONSENT_GRANTS,
+  MAX_REVOKED_PROBES,
   MAX_SEEN_REPLIES,
   MAX_USE_SECONDS,
   NOTICE_RETENTION_SECONDS,
@@ -59,6 +60,7 @@ export {
   type QueryInput,
   type QueryOutcome,
   type RequestGrantOptions,
+  type RevokedProbe,
 } from "./client.js";
 export { DEFAULT_RETRY_AFTER, retryAfterOf } from "./validate.js";
 export { MAX_GUARDED_FORGOTTEN_TOKENS, type Copy, type GrantObject, type GrantView } from "./wallet.js";

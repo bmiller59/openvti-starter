@@ -521,3 +521,22 @@ test("task-consent/granted: a host hook that throws does not turn the notice int
   const { client, world } = harness({ onConsentGranted: () => { throw new Error("host bug"); } });
   assert.equal(await client.receive(await grantedNotice(world)), undefined);
 });
+
+// ── confirmRevoked: the demo's "next query, with the old token, is refused" (demo only) ──
+
+test("confirmRevoked: only after a notice, once; a live grant or a grant forgotten another way sends nothing", async () => {
+  const { client, outcome, sent } = await granted();
+  const before = sent.length;
+  assert.equal((await client.confirmRevoked(outcome.grantId, QUERY)).kind, "unavailable", "a live grant is not probed");
+  client.forgetGrant(outcome.grantId);
+  assert.equal((await client.confirmRevoked(outcome.grantId, QUERY)).kind, "unavailable", "nor one forgotten without a notice");
+  assert.equal(sent.length, before, "nothing was sent");
+
+  const h = await granted();
+  await stepRevoke(h.world, h.outcome.grantId);
+  await h.sendNotice(h.outcome.grantId);
+  const probe = await h.client.confirmRevoked(h.outcome.grantId, QUERY);
+  assert.deepEqual(probe.kind === "refused" && probe.code, "hcp:invalidToken");
+  assert.equal((await h.client.confirmRevoked(h.outcome.grantId, QUERY)).kind, "unavailable", "one probe per revoked grant");
+  assert.equal(h.client.grants().length, 0);
+});

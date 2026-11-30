@@ -11,7 +11,8 @@
   "scripts": {
     "generate": "trust-tasks-gen-ts --lock trust-tasks.lock --out src/trust-tasks",
     "test": "tsx --test test/*.test.ts",
-    "example": "tsx examples/walkthrough.ts"
+    "example": "tsx examples/walkthrough.ts",
+    "agent": "tsx src/cli/main.ts"
   },
   "dependencies": {
     "@noble/curves": "2.4.0",
@@ -24,7 +25,8 @@
     "@scure/base": "2.4.0",
     "ajv": "8.17.1",
     "ajv-formats": "3.0.1",
-    "didwebvh-ts": "2.8.0"
+    "didwebvh-ts": "2.8.0",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@openvtc/trust-tasks-gen": "0.2.3"
