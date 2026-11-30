@@ -27,7 +27,7 @@ Features and the mode they need (everything in the README and [TRY-THIS](TRY-THI
 | Trust Tasks, the dashboard, roles lab, `npm run e2e`, `npm run test:roles` | yes **[verified]** | yes **[verified: e2e 13/13, roles 36/36 through the public URLs]** | yes (see [FARM.md](FARM.md)) |
 | [Approve on a second device](APPROVALS.md) (software approver) | yes **[verified]** | yes **[verified]** | no: a hosted VTA's policy is set in its portal |
 | Membership credential reaches the member | no (messaging off) | frames reach the applicant's TSP listener: by default it applies as a `did:peer:2` naming the mediator, so the VTC pushes with no ping first (`npm run tsp:peer-push`) **[verified]**; with `VTC_APPLICANT=did:key`, the `did:key` after it spoke TSP first (`npm run tsp:listen`) **[verified]** ([MESSAGING.md](MESSAGING.md#tunnel-mode-delivers-the-credential-to-the-applicant)); no wallet-side storage, and `credentialsDelivered` stays false because it reports the member's own credential sent back, not frame arrival ([MESSAGING.md](MESSAGING.md#what-credentialsdelivered-means)) | **[unverified]** |
-| TSP ping and pong (`npm run tsp:ping`) | no | yes, and the pong comes back **[verified]** with mediator 0.45.0 (VTA 0.65) and 0.48.0 (VTA 0.72); `tunnel:probe` runs it ([MESSAGING.md](MESSAGING.md)) | **[unverified]** |
+| TSP ping and pong (`npm run tsp:ping`) | no | yes, and the pong comes back **[verified]** with mediator 0.45.0 (VTA 0.65), 0.48.0 (VTA 0.72) and 0.57.0 (VTA 0.89); `tunnel:probe` runs it ([MESSAGING.md](MESSAGING.md)) | **[unverified]** |
 | DIDComm round trip, a phone as approver | no | **no DIDComm client in the kit** ([MOBILE-WALLET.md](MOBILE-WALLET.md)) | **[unverified]** |
 
 In the dashboard the membership card's "Credential delivery" row says which of these applies to the mode the page was built for.
@@ -182,7 +182,7 @@ shared beyond the run. The status panel's Mode row (card 1) says the same in sho
 
 ## Images and pins
 
-`pins.json` records the mediator (affinidi-messaging-mediator commit `e6e2c636`, tag v0.48.0, features `tsp,secrets-aws`), the redis tag, and the
+`pins.json` records the mediator (affinidi-messaging-mediator commit `f00e34d5`, tag v0.57.0, features `tsp,secrets-aws`), the redis tag, and the
 VTA build features. Two changes to the images you already know:
 
 - **The VTA image must be built with `tsp`.** The VTI Dockerfile's default feature list has none, and then the VTA refuses

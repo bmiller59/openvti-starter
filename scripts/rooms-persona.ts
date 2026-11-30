@@ -52,7 +52,15 @@ if (cmd === "use") {
   const did = positionals(rest)[0] ?? die("npm run rooms:persona -- use <did>");
   const vta = await asApp();
   try {
-    const held = ((await vta.call("https://trusttasks.org/spec/vta/webvh/dids/list/1.0", { contextId: context })) as { dids?: { did: string }[] }).dids ?? [];
+    // vta/dids/list/0.1 (every method; vta/webvh/dids/list/1.0 is retired since VTA 0.89), read to the last page.
+    const held: { did: string }[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 100; page++) {
+      const r = (await vta.call("https://trusttasks.org/spec/vta/dids/list/0.1", { contextId: context, ...(cursor ? { cursor } : {}) })) as { dids?: { did: string }[]; nextCursor?: string };
+      held.push(...(r.dids ?? []));
+      if (!r.nextCursor) break;
+      cursor = r.nextCursor;
+    }
     if (!held.some((d) => d.did === did)) die(`${did} is not one of the DIDs your VTA holds in context "${context}" (${held.map((d) => d.did).join(", ") || "none"}).`);
   } catch (e) { fail("list the VTA's DIDs", e); }
   updateEnv({ ROOM_PERSONA: did });

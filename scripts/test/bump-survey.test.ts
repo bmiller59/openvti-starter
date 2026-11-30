@@ -3,17 +3,17 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { pins } from "../pins.js";
 
-// The 0.72 -> 0.83 / 0.20 -> 0.31 bump: the mechanical fixes and the recorded (not guessed) wire-protocol risks.
+// The 0.72 -> 0.83 / 0.20 -> 0.31 bump (and the pair check for the current 0.89/0.37 pin): the mechanical fixes and the recorded (not guessed) wire-protocol risks.
 const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
 
-test("the pin is the matched 0.83/0.31 pair from one commit", () => {
+test("the pin is the matched 0.89/0.37 pair from one commit", () => {
   const { vta, vtc } = pins().vti;
-  assert.equal(vta.version, "0.83.0");
-  assert.equal(vtc.version, "0.31.0");
-  assert.equal(vta.tag, "vta-service-v0.83.0");
-  assert.equal(vtc.tag, "vtc-service-v0.31.0");
+  assert.equal(vta.version, "0.89.0");
+  assert.equal(vtc.version, "0.37.0");
+  assert.equal(vta.tag, "vta-service-v0.89.0");
+  assert.equal(vtc.tag, "vtc-service-v0.37.0");
   assert.equal(vta.ref, vtc.ref);
-  assert.equal(vta.ref.slice(0, 8), "3ee07a12");
+  assert.equal(vta.ref.slice(0, 8), "8e483b26");
 });
 
 test("the VTC Dockerfile builds with the Rust the pinned release's rust-toolchain.toml names (1.100.0)", () => {
