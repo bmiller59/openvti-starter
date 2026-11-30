@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import {
   blocking, cloudflaredCheck, viteOriginCheck, devPortCheck, dockerCheck, formatChecks, imageChecks, imagesNeeded, mediatorPortCheck, memoryCheck, nodeCheck,
-  stackPort, stackPortCheck, STACK_PORTS, summary, vtiCheckout,
+  mediatorPort, stackPort, stackPortCheck, STACK_PORTS, summary, vtiCheckout,
 } from "../lib/doctor.js";
 import { imageSpecs, imageStatus, type Docker, type ImageKind } from "../lib/images.js";
 import { pins } from "../pins.js";
@@ -50,6 +51,10 @@ test("a busy template port only warns and suggests an allowed origin", () => {
 test("mediator port and cloudflared", () => {
   assert.equal(mediatorPortCheck(true).level, "fail");
   assert.equal(mediatorPortCheck(false).level, "ok");
+  const moved = mediatorPortCheck(true, 7047, 7048);
+  assert.equal(moved.name, "Port 7047 (mediator)");
+  assert.match(moved.fix!, /MEDIATOR_PORT=7048 npm run up/);
+  assert.match(mediatorPortCheck(true).fix!, /MEDIATOR_PORT=<free port>/);
   assert.equal(cloudflaredCheck(false).level, "fail");
 });
 
@@ -228,4 +233,13 @@ test("stack ports: VTA_PORT / VTC_PORT move the port the preflight probes, as do
   const fix = stackPortCheck({ port: 8100, what: "VTA", env: "VTA_PORT", busy: true, ownStack: false }, 8101).fix!;
   const moved = Number(fix.match(/VTA_PORT=(\d+)/)![1]);
   assert.equal(stackPort(vta, from({ VTA_PORT: String(moved) })), 8101);
+});
+
+test("the mediator port follows MEDIATOR_PORT, as docker-compose.yml and up's tunnel do", () => {
+  const from = (o: Record<string, string>) => (k: string) => o[k];
+  assert.equal(mediatorPort(from({})), 7037);
+  assert.equal(mediatorPort(from({ MEDIATOR_PORT: "7047" })), 7047);
+  assert.equal(mediatorPort(from({ MEDIATOR_PORT: "nope" })), 7037);
+  assert.equal(mediatorPort(from({ VTA_PORT: "8101" })), 7037, "only its own variable");
+  assert.match(readFileSync("docker-compose.yml", "utf8"), /\$\{MEDIATOR_PORT:-7037\}:7037/);
 });
