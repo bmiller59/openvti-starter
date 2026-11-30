@@ -31,8 +31,14 @@
 //     already-revoked or expired grant is revoked with no event and no notice;
 //   - a create that is not person-declared is malformedRequest, with A4's
 //     messages; the stored entry's provenance is A4's;
+//   - a tokenless create answers the whole Entry, stored, asserted and audited
+//     under the person's pairwise id whatever subject.id was sent, the
+//     Management Client's operator being that id too (VTI #2905); a
+//     re-delivered create gets the same answer and no second event; a create
+//     under a token answers a Disclosure with its ref (demo contract item 9);
 //   - the revocation notice (threadId = its noticeId, the same on every
-//     attempt) goes to the agent only when something was disclosed under the
+//     attempt, a fresh document each time, settled only by an acknowledgement
+//     from the VID it was sent to) goes to the agent only when something was disclosed under the
 //     grant, and only when the test says (`deliverNotices`), so "Telling…" can
 //     be seen first; a non-retryable error in answer abandons it (A5).
 //
@@ -150,6 +156,8 @@ export class FakeVta {
   private readonly pending = new Map<string, PendingConsent>();
   private readonly raised = new Set<string>();
   private readonly created: { entryId: string; category: string; content: Record<string, unknown> }[] = [];
+  /** Each tokenless create's answer, by the document's id: a re-delivery gets it again. */
+  private readonly createAnswers = new Map<string, unknown>();
   /** Each revoked grant's noticeId, minted once: every attempt carries it (VTI A5). */
   private readonly noticeIds = new Map<string, string>();
   private readonly consumer: TspConsumer;
@@ -306,6 +314,9 @@ export class FakeVta {
     const type = doc.type.split("#")[0];
     const p = doc.payload;
 
+    // A create under a token (a Context Client's write): a Disclosure with the entry's grant-scoped ref (VTI demo
+    // contract item 9, vta-hcp entries.rs `respond`), never the whole Entry.
+    if (type === create.TYPE_URI && p.accessToken !== undefined) return this.createUnderToken(doc, reply, refuse);
     // Only the enrolled admin DID, by its request proof (question 56; VTI hcp.md §4.4).
     if (doc.issuer !== adminVid) return refuse("permissionDenied");
     if (type === consentDecision.TYPE_URI) {
@@ -364,16 +375,26 @@ export class FakeVta {
         if (p.schema !== ENTRY_SCHEMA) return refuse("malformedRequest", `schema is ${ENTRY_SCHEMA}`);
         if (p.assertion?.declarationType === "model-inferred") return refuse("malformedRequest", MODEL_INFERRED_REFUSED);
         if (p.assertion?.declarationType !== "person-declared") return refuse("malformedRequest", PERSON_DECLARED_ONLY);
+        // A re-delivered create (the same document id) gets the same answer and no second context.created (item 9).
+        const again = this.createAnswers.get(doc.id!);
+        if (again !== undefined) return reply(again);
         const entryId = world.ids.next();
         for (const category of p.classification.categories as string[]) this.created.push({ entryId, category, content: p.content });
-        this.audit("context.created", { role: "management-client", id: adminVid }, null, { entryId, categories: p.classification.categories });
+        // VTI #2905: the sent subject.id is ignored; the entry is stored, asserted and audited under the person's pairwise
+        // id for the Management Client's DID, and the Management Client's operator in the answer is that id too.
+        const subject = this.options.createKeepsSentSubject ? p.subject : { id: pairwiseSubjectId(adminVid) };
+        this.createdSubjects.push({ sent: p.subject?.id, stored: subject.id });
+        this.audit("context.created", { role: "management-client", id: adminVid }, null, {
+          entryId,
+          categories: p.classification.categories,
+          ...(this.options.createKeepsSentSubject ? {} : { participants: { authorizingPrincipal: { id: subject.id } } }),
+        });
         // To a Management Client, the entry as stored (HCP 4.2), its provenance recorded by the provider (HCP 3.5), as
         // VTI A4 writes it (the A9 transcript, section 5).
         const now = world.clock.iso();
-        const registration = { id: adminVid, name: "Management Client", operator: { id: adminVid, name: "Authorizing Principal" } };
-        const subject = this.options.createKeepsSentSubject ? p.subject : { id: pairwiseSubjectId(adminVid) };
-        this.createdSubjects.push({ sent: p.subject?.id, stored: subject.id });
-        return reply({
+        const operator = this.options.createKeepsSentSubject ? adminVid : subject.id;
+        const registration = { id: adminVid, name: "Management Client", operator: { id: operator, name: "Authorizing Principal" } };
+        const answer = {
           entry: {
             schema: p.schema,
             id: entryId,
@@ -396,11 +417,51 @@ export class FakeVta {
               },
             },
           },
-        });
+        };
+        this.createAnswers.set(doc.id!, answer);
+        return reply(answer);
       }
       default:
         return refuse("unsupportedType", `Not served: ${type}`);
     }
+  }
+
+  /**
+   * `hcp/entries/create` under a token: the token must be a live grant's, presented by its client, and the grant must
+   * cover `write` for every category. Answered with a Disclosure (ref, version, content, assertion, classification,
+   * standing, useUntil), as vta-hcp entries.rs `disclosure_json` builds it: no id, subject or record.
+   */
+  private createUnderToken(
+    doc: TrustTaskDocument<any>,
+    reply: (payload: unknown) => TrustTaskDocument<unknown>,
+    refuse: (code: string, message?: string) => TrustTaskDocument<unknown>,
+  ): TrustTaskDocument<unknown> {
+    const { world } = this;
+    const p = doc.payload;
+    if (proofPurposeOf(doc) !== "authentication") return refuse("permissionDenied");
+    const digest = createHash("sha256").update(String(p.accessToken)).digest("hex");
+    const grant = world.grants.find((g) => g.tokenDigests.has(digest));
+    if (grant === undefined || grant.status !== "active" || Date.parse(grant.expiresAt) <= world.clock.now()) return refuse("hcp:invalidToken", "the access token is not valid");
+    if (grant.client !== doc.issuer) return refuse("permissionDenied");
+    const categories = p.classification.categories as string[];
+    const writes = (grant.access as { actions?: string[]; categories?: string[] }[]).filter((a) => (a.actions ?? []).includes("write"));
+    if (!categories.every((c) => writes.some((a) => (a.categories ?? []).includes(c)))) return refuse("permissionDenied");
+    if (p.assertion?.declarationType !== "person-declared") return refuse("malformedRequest", PERSON_DECLARED_ONLY);
+    const entryId = world.ids.next();
+    for (const category of categories) this.created.push({ entryId, category, content: p.content });
+    this.audit("context.created", { role: "context-client", id: doc.issuer! }, grant.grantId, { entryId, categories });
+    const useUntil = new Date(Math.min(Date.parse(world.clock.plus(MAX_USE_SECONDS)), Date.parse(grant.expiresAt))).toISOString().replace(/\.\d{3}Z$/, "Z");
+    return reply({
+      entry: {
+        ref: `hcp-ref-${entryId.slice(-4)}`,
+        version: 1,
+        content: p.content,
+        assertion: p.assertion,
+        classification: p.classification,
+        standing: { assurance: "authenticated", confirmed: false },
+        useUntil,
+      },
+    });
   }
 
   /** The client an event belongs to: the grant's client (question 29's assumption). */
@@ -499,7 +560,9 @@ export class FakeVta {
       const wire = await packTrustTask(notice as unknown as Record<string, unknown>, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } });
       const ackWire = await this.pushNotice(wire);
       const ack = ackWire === undefined ? undefined : ((await unpackTrustTask(ackWire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } })).document as unknown as TrustTaskDocument<any>);
-      if (ack?.threadId !== noticeId) continue; // nothing on the notice's thread: retried on the next call
+      // Only an acknowledgement on the notice's thread, from the VID the notice was sent to, counts: anything else (or
+      // nothing) leaves the notice to be retried on the next call, as a fresh document.
+      if (ack?.threadId !== noticeId || ack.issuer !== notice.recipient || ack.recipient !== P.vid) continue;
       if (ack.type !== revoked.RESPONSE_TYPE_URI) {
         // A non-retryable error from the client abandons the notice; `unavailable` (retryable) leaves it to be retried.
         if (ack.payload?.retryable === false) {

@@ -406,9 +406,15 @@ export class HcpManagementStandin {
 
   // ── Documents ──────────────────────────────────────────────────────────────
 
+  /**
+   * Every request is from this DID (the enrolled Management Client) and carries no `accessToken`: governance and a
+   * create are tokenless, the request proof being the authentication (VTI demo contract item 3, question 56). A token a
+   * caller slipped into a filter is dropped, never sent.
+   */
   private build<P>(type: string, payload: P, purpose: string = PROOF_PURPOSE): TrustTaskDocument<P> {
     const id = this.newId();
-    const doc: TrustTaskDocument<P> = { id, type, issuer: this.vid, recipient: this.provider.vid, issuedAt: this.clock.issue(), threadId: id, payload };
+    const { accessToken: _never, ...tokenless } = payload as Record<string, unknown>;
+    const doc: TrustTaskDocument<P> = { id, type, issuer: this.vid, recipient: this.provider.vid, issuedAt: this.clock.issue(), threadId: id, payload: tokenless as P };
     return this.sign(doc, purpose);
   }
 

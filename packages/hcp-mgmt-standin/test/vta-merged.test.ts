@@ -6,13 +6,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { rejectWith, type TrustTaskDocument } from "@openvtc/trust-tasks/runtime";
+import { signTrustTask } from "@openvtc/trust-tasks-proof";
 import { packTrustTask, unpackTrustTask } from "@openvtc/trust-tasks-tsp";
 
 import { ASK, QUERY } from "../../hcp-agent-client/test/harness.js";
+import { proofPurposeOf } from "../src/index.js";
+import { pairwiseSubjectId } from "./fake-vta.js";
 import { setup, type Setup } from "./setup.js";
 
-async function pairAndAsk(s: Setup) {
-  return s.client.requestGrant(ASK, {
+async function pairAndAsk(s: Setup, ask = ASK) {
+  return s.client.requestGrant(ask, {
     onPairing: (p) => void s.standin.scanned(p.qr, p.number),
     onHeld: async ({ threadId }) => {
       if (s.standin.pending().some((x) => x.threadId === threadId)) await s.standin.decide(threadId);
@@ -161,4 +164,134 @@ test("A3: the decision's answer is the VTA's: granted with approvals, denied wit
   assert.equal(s.vta.consentLog[0]!.request.type, "https://trusttasks.org/spec/task-consent/request/0.1");
   const term = (s.vta.consentLog[0]!.request.payload.effects as { kind: string; detail?: { expiresAt?: string } }[]).find((e) => e.kind === "hcpGrantTerm")!;
   assert.ok(Date.parse(granted.grant.expiresAt!) <= Date.parse(term.detail!.expiresAt!), "the issued grant never outlasts what the person was shown");
+});
+
+// ── The V0 contract (VTI main 1cb1ab7f0a: #2899, #2905, #2906; the demo contract §2) ─────────────────────────────
+
+test("notice: the ack is lost, so the next attempt is a fresh document; the agent acknowledges again but handles it once, delivered once", async () => {
+  const s = setup();
+  const { grantId } = await revokedAfterARead(s);
+  let attempt = 0;
+  const seen = watchNotices(s, async (wire) => {
+    const ack = await s.client.receive(wire);
+    return ++attempt === 1 ? undefined : ack; // the first acknowledgement never reaches the VTA
+  });
+  assert.equal(await s.vta.deliverNotices(), 0, "no acknowledgement, not delivered");
+  assert.equal(s.client.processedNotices().length, 1, "the agent handled the first attempt");
+  assert.equal(s.client.grant(grantId), undefined);
+  assert.equal(await s.vta.deliverNotices(), 1);
+  assert.equal(seen.length, 2);
+  assert.notEqual(seen[0]!.id, seen[1]!.id);
+  assert.equal(seen[1]!.threadId, seen[0]!.payload.noticeId);
+  assert.equal(s.client.processedNotices().length, 1, "handled once");
+  const read = await s.standin.audit({ client: s.client.vid, eventType: "revocation.notified" });
+  assert.ok(read.kind === "events");
+  assert.deepEqual(read.events.map((e) => e.data?.outcome), ["delivered"]);
+});
+
+test("notice: an answer on the thread that is not from the VID the notice was sent to is not an acknowledgement", async () => {
+  const s = setup();
+  await revokedAfterARead(s);
+  const { provider: P, contextClient: C, management: M } = s.world;
+  watchNotices(s, async (_wire, notice) => {
+    const forged = signTrustTask(
+      { id: s.world.ids.next(), type: `${notice.type}#response`, issuer: M.vid, recipient: P.vid, issuedAt: s.world.clock.tick(), threadId: notice.threadId, payload: {} },
+      M.signer,
+      { proofPurpose: "authentication", created: new Date(s.world.clock.now()) },
+    );
+    return packTrustTask(forged as never, { senderVid: C.vid, receiverVid: P.vid, keys: { senderSigningKey: C.sigPriv, receiverEncryptionKey: P.encPub } });
+  });
+  assert.equal(await s.vta.deliverNotices(), 0);
+  const read = await s.standin.audit({ client: s.client.vid, eventType: "revocation.notified" });
+  assert.ok(read.kind === "events");
+  assert.equal(read.events.length, 0);
+});
+
+test("governance: revoke, audit/read, the summary and a tokenless create are from the Management Client DID, carry no accessToken, and prove authentication; the decision proves assertionMethod", async () => {
+  const s = setup();
+  const granted = await pairAndAsk(s);
+  assert.ok(granted.kind === "granted");
+  await s.standin.createEntry({ text: "Window seat.", categories: ["travel_preferences"] });
+  await s.standin.audit({ accessToken: "hcp_at_slipped_in" } as never);
+  await s.standin.summary({ accessToken: "hcp_at_slipped_in" } as never);
+  await s.standin.revoke(granted.grantId);
+  const kinds = s.standinSent.map((d) => d.type.split("#")[0]!.replace("https://trusttasks.org/spec/", ""));
+  for (const k of ["task-consent/decision/0.2", "hcp/entries/create/0.1", "hcp/audit/read/0.1", "hcp/disclosures/summary/0.1", "hcp/grants/revoke/0.1"]) assert.ok(kinds.includes(k), k);
+  for (const d of s.standinSent) {
+    assert.equal(d.issuer, s.world.management.vid, d.type);
+    assert.ok(!("accessToken" in (d.payload as object)), d.type);
+    assert.equal(proofPurposeOf(d), d.type.includes("task-consent/decision") ? "assertionMethod" : "authentication", d.type);
+  }
+});
+
+test("create (#2905): the answer is the whole Entry under the pairwise id, the operator too; the audit names the person by it; a re-delivery gets the same answer and no second event", async () => {
+  const s = setup();
+  const { provider: P, management: M } = s.world;
+  const created = await s.standin.createEntry({ text: "Aisle seat.", categories: ["travel_preferences"] });
+  assert.ok(created.kind === "created");
+  const subject = pairwiseSubjectId(M.vid);
+  const entry = created.entry as { subject: { id: string }; record: { provenance: { assertedBy: { id: string }; submittedByClient: { id: string; operator: { id: string } } } } };
+  assert.equal(entry.subject.id, subject);
+  assert.equal(entry.record.provenance.assertedBy.id, subject);
+  assert.equal(entry.record.provenance.submittedByClient.id, M.vid);
+  assert.equal(entry.record.provenance.submittedByClient.operator.id, subject, "never the admin DID");
+  const events = await s.standin.audit({ eventType: "context.created" });
+  assert.ok(events.kind === "events");
+  assert.deepEqual(events.events[0]!.participants.authorizingPrincipal, { id: subject });
+
+  // The same document twice: the same answer, one context.created.
+  const doc = signTrustTask(
+    {
+      id: s.world.ids.next(),
+      type: "https://trusttasks.org/spec/hcp/entries/create/0.1",
+      issuer: M.vid,
+      recipient: P.vid,
+      issuedAt: s.world.clock.tick(),
+      payload: { schema: "https://hcp.example/spec/entry/2.0", subject: { id: "urn:uuid:anything" }, content: { profile: "https://hcp.example/spec/content/text", value: "Twice." }, classification: { categories: ["travel_preferences"] }, assertion: { declarationType: "person-declared" }, record: { provenance: { source: "person-input" } } },
+    },
+    M.signer,
+    { proofPurpose: "authentication", created: new Date(s.world.clock.now()) },
+  );
+  const send = async () => {
+    const wire = await packTrustTask(doc as never, { senderVid: M.vid, receiverVid: P.vid, keys: { senderSigningKey: M.sigPriv, receiverEncryptionKey: P.encPub } });
+    return (await unpackTrustTask(await s.vta.mgmtCarrier(wire), { recipientVid: M.vid, keys: { receiverDecryptionKey: M.encPriv, senderSigningKey: P.sigPub } })).document as { threadId?: string; payload: { entry: { subject: { id: string }; id: string } } };
+  };
+  const first = await send();
+  const second = await send();
+  assert.equal(first.threadId, doc.id, "no threadId on the request: the reply is on its id");
+  assert.deepEqual(second.payload, first.payload);
+  assert.equal(first.payload.entry.subject.id, subject, "the sent subject.id is ignored");
+  const after = await s.standin.audit({ eventType: "context.created" });
+  assert.ok(after.kind === "events");
+  assert.equal(after.events.length, 2, "the stand-in's create and the one re-delivered document");
+});
+
+test("create under a token (a Context Client's write) answers a Disclosure with its ref, not the Entry; a read-only grant's token is refused", async () => {
+  const s = setup();
+  const { provider: P, contextClient: C } = s.world;
+  const writeAsk = { access: [{ ...ASK.access[0]!, actions: ["read", "write"] }] } as typeof ASK;
+  const granted = await pairAndAsk(s, writeAsk);
+  assert.ok(granted.kind === "granted");
+  const token = (s.client as unknown as { wallet: { tokenFor(g: string): string } }).wallet.tokenFor(granted.grantId);
+  const create = async (categories: string[]) => {
+    const doc = signTrustTask(
+      {
+        id: s.world.ids.next(),
+        type: "https://trusttasks.org/spec/hcp/entries/create/0.1",
+        issuer: C.vid,
+        recipient: P.vid,
+        issuedAt: s.world.clock.tick(),
+        payload: { accessToken: token, schema: "https://hcp.example/spec/entry/2.0", subject: { id: "urn:uuid:grant-subject" }, content: { profile: "https://hcp.example/spec/content/text", value: "Booked an aisle seat." }, classification: { categories }, assertion: { declarationType: "person-declared" }, record: { provenance: { source: "person-input" } } },
+      },
+      C.signer,
+      { proofPurpose: "authentication", created: new Date(s.world.clock.now()) },
+    );
+    const wire = await packTrustTask(doc as never, { senderVid: C.vid, receiverVid: P.vid, keys: { senderSigningKey: C.sigPriv, receiverEncryptionKey: P.encPub } });
+    return (await unpackTrustTask(await s.vta.mgmtCarrier(wire), { recipientVid: C.vid, keys: { receiverDecryptionKey: C.encPriv, senderSigningKey: P.sigPub } })).document as { type: string; payload: any };
+  };
+  const ok = await create(ASK.access[0]!.categories as string[]);
+  assert.equal(ok.type, "https://trusttasks.org/spec/hcp/entries/create/0.1#response");
+  assert.deepEqual(Object.keys(ok.payload.entry).sort(), ["assertion", "classification", "content", "ref", "standing", "useUntil", "version"]);
+  const outside = await create(["health"]);
+  assert.equal(outside.payload.code, "permissionDenied");
 });
