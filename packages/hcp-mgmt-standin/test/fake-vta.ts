@@ -23,10 +23,11 @@
 //   - audit events in hcp/_shared/0.1 AuditEvent shape, as A6 projects them:
 //     grant.issued (`data.modality` and `acr`), context.read (`disclosed`,
 //     `data.categoriesSearched`, `participants.retrievalId`), context.created,
-//     grant.revoked, revocation.notified (`data.outcome` and `noticeId`; the
-//     agent initiates a `delivered` or a refusal's `abandoned`, the provider a
-//     give-up); `participants.clientOperator` for a registered client; a
-//     cursor works only with the filters it was issued for;
+//     grant.revoked, revocation.notified (`data.outcome`, `noticeId`, and
+//     since VTI #2935 `attempts` and `lastUseUntil`; the agent initiates a
+//     `delivered` or a refusal's `abandoned`, the provider a give-up);
+//     `participants.clientOperator` for a registered client; a cursor works
+//     only with the filters it was issued for;
 //   - VTI A2's revoke rules: an unknown grantId is permissionDenied; an
 //     already-revoked or expired grant is revoked with no event and no notice;
 //   - a create that is not person-declared is malformedRequest, with A4's
@@ -131,6 +132,11 @@ export interface FakeVtaOptions {
    * and answers the person's pairwise id instead, as the VTA has since VTI #2905 (main 1cb1ab7f0a).
    */
   createKeepsSentSubject?: boolean;
+  /**
+   * Leave `attempts` and `lastUseUntil` out of revocation.notified's `data`, as the VTA did before VTI #2935 (main
+   * 3a1abb27): the stand-in then takes the latest useUntil from the grant's context.read events.
+   */
+  noticeDataBefore2935?: boolean;
 }
 
 /** The person's pairwise subject.id for `clientVid` (vta-service `pairwise_subject_id`: an HMAC; a hash here). */
@@ -160,6 +166,10 @@ export class FakeVta {
   private readonly createAnswers = new Map<string, unknown>();
   /** Each revoked grant's noticeId, minted once: every attempt carries it (VTI A5). */
   private readonly noticeIds = new Map<string, string>();
+  /** The attempts each revoked grant's notice has taken so far (VTI notify.rs `NoticeState::Pending { attempts }`). */
+  private readonly noticeAttempts = new Map<string, number>();
+  /** The useUntil of each entry a create under a token answered, by grant (the VTA's context.created `use_until`). */
+  private readonly createdUseUntil: { grantId: string; useUntil: string }[] = [];
   private readonly consumer: TspConsumer;
   private readonly specs: Record<string, SpecPolicy> = {
     [revoke.TYPE_URI]: revoke.SPEC,
@@ -455,6 +465,7 @@ export class FakeVta {
     for (const category of categories) this.created.push({ entryId, category, content: p.content });
     this.audit("context.created", { role: "context-client", id: doc.issuer! }, grant.grantId, { entryId, categories });
     const useUntil = new Date(Math.min(Date.parse(world.clock.plus(MAX_USE_SECONDS)), Date.parse(grant.expiresAt))).toISOString().replace(/\.\d{3}Z$/, "Z");
+    this.createdUseUntil.push({ grantId: grant.grantId, useUntil });
     return reply({
       entry: {
         ref: `hcp-ref-${entryId.slice(-4)}`,
@@ -549,11 +560,20 @@ export class FakeVta {
       if (this.events.some((e) => e.eventType === "revocation.notified" && e.grantId === grant.grantId)) continue;
       const reads = this.events.filter((e) => e.eventType === "context.read" && e.grantId === grant.grantId && (e.disclosed?.length ?? 0) > 0);
       if (reads.length === 0) continue; // nothing disclosed, so no notice is due
-      // The VTA's revocation.notified carries `data.outcome` and `noticeId` (VTI A6), no lastUseUntil or attempts:
-      // the stand-in takes the latest useUntil from the grant's context.read events.
       let noticeId = this.noticeIds.get(grant.grantId);
       if (noticeId === undefined) this.noticeIds.set(grant.grantId, (noticeId = world.ids.next()));
-      const data = (outcome: string) => ({ data: { outcome, noticeId } });
+      // Since VTI #2935 (main 3a1abb27) the VTA's revocation.notified carries `data.outcome`, `noticeId`, `attempts`
+      // (the attempts the notice took) and `lastUseUntil` (vta-hcp revoke.rs `last_use_until`: the latest useUntil
+      // among the copies disclosed to the client under the grant, by context.read or a create under its token; absent
+      // when there were none). `noticeDataBefore2935` leaves the last two out, as the VTA did before.
+      const data = (outcome: string) => {
+        const d: Record<string, unknown> = { outcome, noticeId };
+        if (this.options.noticeDataBefore2935) return { data: d };
+        d.attempts = this.noticeAttempts.get(grant.grantId) ?? 0;
+        const lastUseUntil = this.lastUseUntil(grant.grantId);
+        if (lastUseUntil !== undefined) d.lastUseUntil = lastUseUntil;
+        return { data: d };
+      };
       if (options.abandon || this.pushNotice === undefined) {
         // Given up after 24 hours: the provider's act.
         this.audit("revocation.notified", { role: "hcp-provider", id: P.vid }, grant.grantId, data("abandoned"));
@@ -562,6 +582,7 @@ export class FakeVta {
       // Every attempt is a new document (fresh id and issuedAt) on the notice's thread, threadId = noticeId (VTI A5).
       const notice = world.request(P, C, revoked.TYPE_URI, { grantId: grant.grantId, noticeId, revokedAt: grant.revokedAt! }, noticeId);
       const wire = await packTrustTask(notice as unknown as Record<string, unknown>, { senderVid: P.vid, receiverVid: C.vid, keys: { senderSigningKey: P.sigPriv, receiverEncryptionKey: C.encPub } });
+      this.noticeAttempts.set(grant.grantId, (this.noticeAttempts.get(grant.grantId) ?? 0) + 1);
       const ackWire = await this.pushNotice(wire);
       const ack = ackWire === undefined ? undefined : ((await unpackTrustTask(ackWire, { recipientVid: P.vid, keys: { receiverDecryptionKey: P.encPriv, senderSigningKey: C.sigPub } })).document as unknown as TrustTaskDocument<any>);
       // Only an acknowledgement on the notice's thread, from the VID the notice was sent to, counts: anything else (or
@@ -581,6 +602,18 @@ export class FakeVta {
       sent++;
     }
     return sent;
+  }
+
+  /**
+   * vta-hcp revoke.rs `last_use_until`: the latest useUntil among the copies disclosed under `grantId` (its successful
+   * context.read events' `disclosed`, and the entries a create under its token answered), or undefined when none.
+   */
+  private lastUseUntil(grantId: string): string | undefined {
+    const all = [
+      ...this.events.filter((e) => e.eventType === "context.read" && e.grantId === grantId).flatMap((e) => (e.disclosed ?? []).map((d) => d.useUntil)),
+      ...this.createdUseUntil.filter((c) => c.grantId === grantId).map((c) => c.useUntil),
+    ];
+    return all.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
   }
 }
 

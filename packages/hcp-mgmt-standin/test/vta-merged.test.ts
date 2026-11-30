@@ -72,7 +72,11 @@ test("A5: every attempt is a new document on the notice's thread (threadId = not
   assert.ok(read.kind === "events");
   assert.equal(read.events.length, 1);
   const event = read.events[0]!;
-  assert.deepEqual(event.data, { outcome: "delivered", noticeId: seen[0]!.payload.noticeId });
+  // VTI #2935: the attempts the notice took, and the latest useUntil disclosed under the grant.
+  const reads = await s.standin.audit({ client: s.client.vid, eventType: "context.read" });
+  assert.ok(reads.kind === "events");
+  const latestUse = reads.events.flatMap((e) => (e.disclosed ?? []).map((d) => d.useUntil)).sort().at(-1);
+  assert.deepEqual(event.data, { outcome: "delivered", noticeId: seen[0]!.payload.noticeId, attempts: 2, lastUseUntil: latestUse });
   assert.deepEqual(event.participants.initiator, { role: "context-client", id: s.client.vid });
   assert.equal(event.grantId, grantId);
 
@@ -319,4 +323,56 @@ test("create under a token, binding before status (VTI #2939, trust-tasks #1427)
   // Unknown: hcp:invalidToken whoever sends it.
   assert.equal((await live.create(categories, e.world.management, "hcp_at_never_issued")).payload.code, "hcp:invalidToken");
   assert.equal((await live.create(categories, e.world.contextClient, "hcp_at_never_issued")).payload.code, "hcp:invalidToken");
+});
+
+test("notice data (VTI #2935): the stand-in's last-usable time is data.lastUseUntil when the event carries it", async () => {
+  // A copy disclosed by a create under the token, later than the read's, is in the VTA's lastUseUntil (revoke.rs
+  // last_use_until) but not in any context.read: the stand-in must take the event's time, not work it out.
+  const s = setup();
+  const { granted, create } = await writeGrant(s);
+  await s.client.query(granted.grantId, QUERY);
+  s.world.clock.advance(1800);
+  const created = await create(ASK.access[0]!.categories as string[]);
+  const createdUseUntil = created.payload.entry.useUntil as string;
+  const revoked = await s.standin.revoke(granted.grantId);
+  assert.ok(revoked.kind === "revoked");
+  watchNotices(s, async (_wire, notice) => agentError(s, notice, "permissionDenied", false));
+  await s.vta.deliverNotices();
+
+  const notified = await s.standin.audit({ client: s.client.vid, eventType: "revocation.notified" });
+  const reads = await s.standin.audit({ client: s.client.vid, eventType: "context.read" });
+  assert.ok(notified.kind === "events" && reads.kind === "events");
+  const data = notified.events[0]!.data!;
+  assert.equal(data.outcome, "abandoned");
+  assert.equal(data.attempts, 1);
+  assert.equal(data.lastUseUntil, createdUseUntil);
+  const latestRead = reads.events.flatMap((e) => (e.disclosed ?? []).map((d) => d.useUntil)).sort().at(-1)!;
+  assert.ok(Date.parse(latestRead) < Date.parse(createdUseUntil), "the case under test: the event's time is not the reads'");
+
+  const st = await s.standin.telling({ grantId: granted.grantId, client: s.client.vid, revokedAt: revoked.revokedAt });
+  assert.equal(st.state, "notTold");
+  assert.equal(st.state === "notTold" && st.usableUntil, createdUseUntil);
+});
+
+test("notice data (before VTI #2935): with no data.lastUseUntil the stand-in falls back to the grant's context.read", async () => {
+  const s = setup({ vta: { noticeDataBefore2935: true } });
+  const { granted, create } = await writeGrant(s);
+  await s.client.query(granted.grantId, QUERY);
+  s.world.clock.advance(1800);
+  const created = await create(ASK.access[0]!.categories as string[]);
+  const revoked = await s.standin.revoke(granted.grantId);
+  assert.ok(revoked.kind === "revoked");
+  watchNotices(s, async (_wire, notice) => agentError(s, notice, "permissionDenied", false));
+  await s.vta.deliverNotices();
+
+  const notified = await s.standin.audit({ client: s.client.vid, eventType: "revocation.notified" });
+  const reads = await s.standin.audit({ client: s.client.vid, eventType: "context.read" });
+  assert.ok(notified.kind === "events" && reads.kind === "events");
+  assert.deepEqual(Object.keys(notified.events[0]!.data!).sort(), ["noticeId", "outcome"]);
+  const latestRead = reads.events.flatMap((e) => (e.disclosed ?? []).map((d) => d.useUntil)).sort().at(-1)!;
+
+  const st = await s.standin.telling({ grantId: granted.grantId, client: s.client.vid, revokedAt: revoked.revokedAt });
+  assert.equal(st.state, "notTold");
+  assert.equal(st.state === "notTold" && st.usableUntil, latestRead);
+  assert.notEqual(latestRead, created.payload.entry.useUntil, "the fallback sees only context.read");
 });
