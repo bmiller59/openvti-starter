@@ -185,6 +185,14 @@ The client takes the reference Context Client's place and every message is a rea
   the wrong proof purpose (`proofInvalid`), notices sealed or issued by someone other than the provider, notice records
   kept 25 hours and then dropped, the next step's hint, and the provider's keys from a DID document (only keys its DID
   controls).
+- `vta-a9.test.ts`: the client against a fake VTA built from VTI's own demo transcript (A9,
+  `vta-service/tests/it/hcp_demo.transcript.golden.txt`), vendored unmodified in `test/vectors/vta-a9/` with its commit
+  and hash in `SOURCE.json`. The fake (`vta-a9.ts`) answers with the transcript's documents, placeholders filled in, and
+  follows the VTA's rules: a reply's `threadId` is the request's `threadId`, else its `id` (VTI #2906); a resubmission
+  gets a new token under the same grant; the cap of 5, or `maxEntries` up to 20; `useUntil`; the refusals (another
+  VID's token, a purpose the grant does not cover, a decline, a lapsed hold, a revoked grant's token); and the notice
+  on `threadId` = `noticeId`, a fresh document per attempt, delivered only by an acknowledgement from the VID it was
+  sent to. The tests cover each of these, and a re-sent notice acknowledged every time but handled once.
 - `verifier.test.ts`: proofs from a did:webvh VTA against a fixture DID document (`did-fixture.ts`, built from fixed
   seeds): the key under the proof's purpose, the controller, an unresolvable DID, the proof's own checks; the client's
   replies and revocation notices from that VTA, refused without `resolveDid`; and a did:webvh log that verifies, is
