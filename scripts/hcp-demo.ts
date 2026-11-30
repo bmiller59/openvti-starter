@@ -12,7 +12,7 @@
 //   npm run hcp:demo -- rehearse [label]   the whole demo with the software stand-in in Keyring's place (needs kit)
 //   npm run hcp:demo -- reset              down, then up (a fresh stack: new DIDs, empty hcp_*, seeded; re-link Keyring)
 //   npm run hcp:demo -- down               npm run down, and delete .hcp-demo.env
-// Settings (shell or .env): VTA_IMAGE (default from pins.hcp-demo.json, vta:hcp-1cb1ab7f), MEDIATOR_IMAGE (default: the
+// Settings (shell or .env): VTA_IMAGE (default from pins.hcp-demo.json, vta:hcp-3a1abb27), MEDIATOR_IMAGE (default: the
 // overlay's mediator, mediator:0.58.0-2142e562), VTC_IMAGE (WITH_VTC=1 only; default the overlay's VTC when it is here),
 // HCP_MANAGEMENT_CLIENT (kit | <did>), HCP_CLIENT_OPERATOR_ID / HCP_CLIENT_OPERATOR_NAME (none = unset).
 import "./lib/cli.js";

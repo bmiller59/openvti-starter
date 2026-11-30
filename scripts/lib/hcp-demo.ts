@@ -16,9 +16,9 @@ export const DEFAULT_OPERATOR = { id: "urn:openvti-starter:hcp-demo:agent-operat
 
 export interface SeedEntry { text: string; categories: string[] }
 
-/** The demo VTA's image, as images:build tags it under the overlay: `<image>:<version>-<ref8>` (vta:hcp-1cb1ab7f). */
+/** The demo VTA's image, as images:build tags it under the overlay: `<image>:<version>-<ref8>` (vta:hcp-3a1abb27). */
 export const demoVtaImage = (p: Pins): string => `${p.vti.vta.image}:${p.vti.vta.version}-${p.vti.vta.ref.slice(0, 8)}`;
-/** The demo VTC's image under the overlay, `<image>:<version>-<ref8>` (vtc:main-1cb1ab7f); only WITH_VTC=1 runs it. */
+/** The demo VTC's image under the overlay, `<image>:<version>-<ref8>` (vtc:main-3a1abb27); only WITH_VTC=1 runs it. */
 export const demoVtcImage = (p: Pins): string => `${p.vti.vtc.image}:${p.vti.vtc.version}-${p.vti.vtc.ref.slice(0, 8)}`;
 
 /** A mediator's local tag `<image>:<version>-<ref8>` (what images:build and images:pull tag): under the demo overlay mediator:0.58.0-2142e562. */

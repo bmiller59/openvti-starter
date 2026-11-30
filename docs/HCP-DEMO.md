@@ -12,9 +12,9 @@ below, two passes from fresh stacks); **[unverified]** not observed here (the Ke
 
 | Part | What | Where it comes from |
 |---|---|---|
-| VTA | `vta:hcp-1cb1ab7f`: VTI `main` at `1cb1ab7f`, which holds all fifteen HCP V0 tasks (including the person's own subject id on a Management Client's create), built with the `hcp` feature | [`pins.hcp-demo.json`](../pins.hcp-demo.json), a pins overlay. `pins.json` is not changed |
+| VTA | `vta:hcp-3a1abb27`: VTI `main` at `3a1abb27`, which holds all fifteen HCP V0 tasks (including the person's own subject id on a Management Client's create, and a token's binding checked before its status and expiry), built with the `hcp` feature | [`pins.hcp-demo.json`](../pins.hcp-demo.json), a pins overlay. `pins.json` is not changed |
 | Mediator | `mediator:0.58.0-2142e562`: affinidi-messaging-mediator v0.58.0 | the same overlay |
-| VTC | `vtc:main-1cb1ab7f` (the same VTI commit), only with `WITH_VTC=1`; the demo does not need it | the same overlay |
+| VTC | `vtc:main-3a1abb27` (the same VTI commit), only with `WITH_VTC=1`; the demo does not need it | the same overlay |
 | Mode | `MODE=tunnel`, no community (VTC) | quick tunnels give public hosts, so a phone can reach the stack |
 | `[hcp]` | `management_client` (the person's Management Client) and `[hcp.client_operator]` | written into the VTA's config on first boot by `vta-entrypoint.sh` |
 | Context | one person-declared entry, "Prefers a window seat", category `general_preferences` | `npm run hcp:demo -- seed` (run by `up`) |
@@ -24,12 +24,12 @@ replaces the overlay.
 
 ## Before the day
 
-- Build the VTA image once: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vta`. It tags `vta:hcp-1cb1ab7f` and
-  `vta:1cb1ab7f`, plus `vta:local` like every build (heavy, see [IMAGES.md](IMAGES.md)). Or load one that a colleague
+- Build the VTA image once: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vta`. It tags `vta:hcp-3a1abb27` and
+  `vta:3a1abb27`, plus `vta:local` like every build (heavy, see [IMAGES.md](IMAGES.md)). Or load one that a colleague
   exported (`npm run images:import`). `up` refuses an image built without `hcp` or `tsp`.
 - The mediator image: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build mediator` (or import it). It tags
   `mediator:0.58.0-2142e562`, which `up` runs; `up` does not fall back to another mediator (set `MEDIATOR_IMAGE` to choose one).
-- Only for `WITH_VTC=1`: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vtc` tags `vtc:main-1cb1ab7f`. At this VTI
+- Only for `WITH_VTC=1`: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vtc` tags `vtc:main-3a1abb27`. At this VTI
   commit a 16g build cap with 4 CPUs was not enough (the compiler was killed for memory); `BUILD_MEMORY=22g` built it.
 - `cloudflared` on `PATH`.
 - To check the image the way a pin is checked: `PINS_OVERLAY=pins.hcp-demo.json npm run pins:verify`. Under an overlay it
