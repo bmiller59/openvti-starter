@@ -6,7 +6,8 @@
 //   decide        the checklist to a policy or a prompt, then a signed
 //                 task-consent/decision (assertionMethod) back to the VTA
 //   createEntry   hcp/entries/create, person-declared, under no grant; the
-//                 subject.id sent is the one the VTA last answered (subjectId)
+//                 VTA stores and answers the person's pairwise subject.id
+//                 (urn:vti:hcp:subject:<hex>), cached and sent from then on
 //   revoke        hcp/grants/revoke
 //   telling       whether the agent was told: hcp/audit/read for the grant's
 //                 revocation.notified event, hcp/disclosures/summary for
@@ -381,11 +382,11 @@ export class HcpManagementStandin {
    * Add an entry for the person (`hcp/entries/create`): person-declared, under
    * no grant, written by the Management Client for the person who enrolled it.
    *
-   * The `subject.id` is the VTA's, not this DID: the VTA ignores the one a tokenless create carries, stores the
-   * Management Client's pairwise id and answers it in the whole `Entry` (VTI demo contract item 9). So the create
-   * sends the `subject.id` the VTA last answered, or a fresh `urn:uuid:` placeholder before any, and keeps the one
-   * the answer names (the answer wins over a cached one). VTI main 684fc0b6f still stores the sent id as given; the
-   * rule holds there too, since its answer echoes the placeholder.
+   * The `subject.id` is the VTA's, not this DID: since VTI #2905 (main 1cb1ab7f0a) the VTA ignores the one a
+   * tokenless create carries, stores the person's own pairwise id for this Management Client
+   * (`urn:vti:hcp:subject:<hex>`) and answers it in the whole `Entry` (VTI demo contract item 9). So the first
+   * create sends a fresh `urn:uuid:` placeholder, the stand-in caches the `subject.id` that create's `Entry` answers,
+   * and every later create sends the cached one (the answer still wins over a cached one).
    */
   async createEntry(entry: { text: string; categories: string[]; language?: string }): Promise<{ kind: "created"; entry: unknown; created?: CreatedEntry } | GovernanceRefusal> {
     const payload = {

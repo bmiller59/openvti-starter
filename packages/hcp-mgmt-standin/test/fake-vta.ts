@@ -127,8 +127,8 @@ export interface FakeVtaOptions {
   /** Refuse hcp/audit/read (an older VTA): the stand-in then falls back to the summary. */
   auditReadRefused?: boolean;
   /**
-   * Store a tokenless create's subject.id as sent, as VTI main 684fc0b6f does. By default the fake sets the
-   * Management Client's pairwise id instead, as the VTA fix Glenn described on 2026-11-30 does.
+   * Store a tokenless create's subject.id as sent, as VTI 684fc0b6f did before #2905. By default the fake stores
+   * and answers the person's pairwise id instead, as the VTA has since VTI #2905 (main 1cb1ab7f0a).
    */
   createKeepsSentSubject?: boolean;
 }
