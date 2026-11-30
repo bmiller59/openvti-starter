@@ -1,0 +1,50 @@
+# Daily drift alarm for VTI's HCP demo golden transcript (A9). packages/hcp-agent-client vendors
+# vta-service/tests/it/hcp_demo.transcript.golden.txt from VTI at the commit and sha256 in test/vectors/vta-a9/SOURCE.json, and
+# builds its fake VTA from it. This runs `npm run vti:golden-drift` (scripts/vti-golden-drift.ts), which fetches the file at VTI
+# main and fails when its sha256 differs, with main's head, the last commit that touched the file and a diff in the job summary.
+# What to do when it fails: packages/hcp-agent-client/README.md ("When the VTI golden drift alarm fires").
+#
+# Triggers: daily (scheduled workflows run only from the default branch), by hand, and on a pull request that touches the
+# vendored golden, its SOURCE.json, the script or this file. NOT on every pull request: a change upstream would otherwise fail
+# unrelated pull requests. A failure to fetch fails the run too (exit 2, "could not check"), never a silent pass.
+# Secrets: none. The read-only token only raises the GitHub API rate limit for the commit details.
+# Action refs are pinned to full commit SHAs, the same as pins-gate.yml and images.yml.
+name: vti-golden-drift
+
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packages/hcp-agent-client/test/vectors/vta-a9/hcp_demo.transcript.golden.txt
+      - packages/hcp-agent-client/test/vectors/vta-a9/SOURCE.json
+      - scripts/vti-golden-drift.ts
+      - scripts/lib/vti-golden-drift.ts
+      - .github/workflows/vti-golden-drift.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vti-golden-drift-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.2
+          cache: npm
+      - name: Install (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+      - name: Compare the vendored golden with VTI main
+        run: npm run vti:golden-drift
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -60,6 +60,7 @@
     "pins:check": "tsx scripts/pins-check.ts",
     "pins:update": "tsx scripts/pins-update.ts",
     "pins:verify": "tsx scripts/pins-verify.ts",
+    "vti:golden-drift": "tsx scripts/vti-golden-drift.ts",
     "setup": "tsx scripts/images-build.ts needed",
     "images:build": "tsx scripts/images-build.ts",
     "images:pull": "tsx scripts/images-pull.ts",

@@ -233,6 +233,27 @@ To move to a newer reference: copy `src/demo.ts`, `src/validator.ts` and `transc
 commit into `test/reference/`, its `trust-tasks.lock` and `trust-tasks/` into this package, update `SOURCE.json`, and
 run `npm run generate -w @starter/hcp-agent-client` (the generated `src/trust-tasks/` is committed).
 
+### When the VTI golden drift alarm fires
+
+`npm run vti:golden-drift` fetches VTI's A9 golden at `main` and compares its sha256 with `test/vectors/vta-a9/SOURCE.json`.
+The `vti-golden-drift` workflow runs it daily, by hand, and on a pull request that touches the vendored golden, its
+`SOURCE.json`, the script or the workflow. Exit 0 is no change, exit 1 is drift: the run prints main's head, the newest
+commit that touched the file and a diff of vendored versus main, also in the job summary. Exit 2 means the file could not be
+fetched, so nothing is known: re-run it. Exit 3 means the vendored file no longer matches its own `SOURCE.json`.
+
+On drift:
+
+1. Read the commits that changed the file (the run names the newest) and the diff: what changed in what the VTA sends or
+   accepts?
+2. Refresh the vendored copy from **one** upstream commit: copy `hcp_demo.transcript.golden.txt` unmodified into
+   `test/vectors/vta-a9/`, and set `commit` and the file's sha256 in `SOURCE.json` to match. `vta-a9.test.ts` and the alarm
+   then pass at that commit.
+3. Check the fakes: the A9 fake (`test/vta-a9.ts`) and any other fake VTA built on VTI's behaviour (the Keyring stand-in's
+   fake) still follow what the new transcript shows, including order and fields they do not read today. Fix them and their
+   comments in the same change.
+4. If the VTA's behaviour changed (not only the transcript's wording), re-pin the HCP demo's VTA to that commit, rebuild its
+   image, and rehearse the demo live before relying on it.
+
 ## What is still to do
 
 - **More live mediator runs.** `live-mediator.test.ts` has passed against the affinidi mediator 0.57.0 (its upstream
