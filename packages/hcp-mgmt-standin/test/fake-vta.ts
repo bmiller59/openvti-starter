@@ -427,7 +427,7 @@ export class FakeVta {
   }
 
   /**
-   * `hcp/entries/create` under a token: the token must be a live grant's, presented by its client, and the grant must
+   * `hcp/entries/create` under a token: the token must be a grant's, presented by its client, still live, and the grant must
    * cover `write` for every category. Answered with a Disclosure (ref, version, content, assertion, classification,
    * standing, useUntil), as vta-hcp entries.rs `disclosure_json` builds it: no id, subject or record.
    */
@@ -441,8 +441,12 @@ export class FakeVta {
     if (proofPurposeOf(doc) !== "authentication") return refuse("permissionDenied");
     const digest = createHash("sha256").update(String(p.accessToken)).digest("hex");
     const grant = world.grants.find((g) => g.tokenDigests.has(digest));
-    if (grant === undefined || grant.status !== "active" || Date.parse(grant.expiresAt) <= world.clock.now()) return refuse("hcp:invalidToken", "the access token is not valid");
+    // The VTA's order since VTI #2939 (trust-tasks #1427): token, grant, binding, then tombstone and expiry, then
+    // scope. An unknown token is hcp:invalidToken whoever sends it; any token of another VID's grant, live or dead,
+    // is permissionDenied; only the grant's own client hears hcp:invalidToken for a revoked or expired one.
+    if (grant === undefined) return refuse("hcp:invalidToken", "the access token is not valid");
     if (grant.client !== doc.issuer) return refuse("permissionDenied");
+    if (grant.status !== "active" || Date.parse(grant.expiresAt) <= world.clock.now()) return refuse("hcp:invalidToken", "the access token is not valid");
     const categories = p.classification.categories as string[];
     const writes = (grant.access as { actions?: string[]; categories?: string[] }[]).filter((a) => (a.actions ?? []).includes("write"));
     if (!categories.every((c) => writes.some((a) => (a.categories ?? []).includes(c)))) return refuse("permissionDenied");
