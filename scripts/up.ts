@@ -85,8 +85,8 @@ async function tunnelUp(): Promise<void> {
       const t = await startTunnel(name, Number(process.env[`${name.toUpperCase()}_PORT`] ?? port));
       state[key] = t.host;
       state.pids.push(t.pid);
+      writeTunnel(state); // after each one, so npm run down stops the tunnels already started if a later one fails
     }
-    writeTunnel(state);
     const urls = tunnelUrls(state);
     // 2. mediator (needs only its own host; it mints a did:webvh bound to that host), then read its DID for the VTA and VTC configs.
     console.log("starting redis + mediator...");
