@@ -52,14 +52,14 @@ npm run example -w @starter/hcp-mgmt-standin -- --prompt    # decide at the term
 
 | | |
 |---|---|
-| `new HcpManagementStandin(options)` | `identity` (the enrolled admin DID: an `AgentIdentity` from the agent client's `identityFromKeys`), `provider` (the VTA's VID and TSP keys), `carrier`, `policy`; optional `clock`, `newId`, `resolveDid` (so a did:webvh VTA's proofs verify), `proofVerifier`, `observer`. |
+| `new HcpManagementStandin(options)` | `identity` (the enrolled admin DID: an `AgentIdentity` from the agent client's `identityFromKeys`), `provider` (the VTA's VID and TSP keys), `carrier`, `policy`; optional `clock`, `newId`, `resolveDid` (so a did:webvh VTA's proofs verify), `proofVerifier`, `observer`, `subjectId` (the person's `subject.id` a create answered in an earlier run). |
 | `scanned(qrText, number?)` or `scanned({ vid, threadId, number? })` | What the person scanned. The QR text is read as Keyring reads it, as the HCP connect link `https://link.trustoverip.org/t#_from=<Ed25519 did:key>&_id=<uuid>&_type=/vti/flow/hcp-connect/0.1` (`readHcpConnectLink`; `threadId` = `urn:uuid:<_id>`); anything else, such as the old JSON QR, throws. A typed `number` that is not the pairing number of that thread and VID throws. Returns the scan. |
 | `receive(wire)` | One sealed `task-consent/request` from the VTA. Runs the SPEC §7.2 pipeline, then: an `authentication` proof by the VTA, not expired, `taskType` `hcp/grants/request`, `parentThreadId` a scanned thread, its `hcpClient` (and `requester`) the scanned VID. Returns the sealed `prompted`, or `refused` with a reason. |
 | `pending()`, `decide(threadId)` | The requests waiting for the person; `decide` gives one to the policy and sends `task-consent/decision` 0.2 (`assertionMethod`, echoing `challenge` and `payloadDigest`). Returns `approved`, `declined` or `refused` (the VTA's code). |
 | `revoke(grantId)` | `hcp/grants/revoke`. `revokedAt` is the response's `issuedAt`. |
 | `audit(filter)`, `summary(filter)` | `hcp/audit/read` (every page, following `nextCursor`) and `hcp/disclosures/summary`. |
 | `telling({ grantId, client, revokedAt, approvedAt?, grantExpiresAt? })`, `watchTelling(input, { intervalSeconds, maxPolls, onState })` | One read of "Telling…", and a bounded poll until a final state. See below. |
-| `createEntry({ text, categories, language?, subjectId? })` | `hcp/entries/create`: `person-declared`, under no grant, `subject.id` the admin DID unless given. |
+| `createEntry({ text, categories, language? })` | `hcp/entries/create`: `person-declared`, under no grant. Answers `created` with the whole `Entry` and `created` (its `id`, `subjectId`, `version`). The `subject.id` sent is `standin.subjectId`, the one the VTA last answered, or a `urn:uuid:` placeholder before any. |
 | `readChecklist(effects)`, `renderChecklist(checklist)`, `parseEffect(effect)` | The consent effects, read and printed. |
 | `approveAll()`, `declineAll(reason?)`, `promptPolicy(io)`, `terminalIo()` | Policies. |
 | `tellingState(input)`, `tellingText(name, state, now)` | The "Telling…" rule as a pure function, and one line of text per state. |
@@ -171,7 +171,12 @@ query answers, re-signed with the VTA's key.
   The grant's id is learnt from the agent's grant (here) or, on a phone, the earliest `grant.issued` after approval.
 - **The decision's thread.** The decision is a new document on its own thread; the VTA matches it on `challenge` and
   `payloadDigest`, as its own approver code does.
-- **The entry's subject** for a tokenless create is the admin DID, as Keyring writes it; `record.provenance.source` is
-  `management-client`. Neither is fixed by `hcp/entries/create`.
+- **The entry's subject** for a tokenless create is the VTA's, not the admin DID: the person's pairwise id for the
+  Management Client's VID (`pairwise_subject_id`), which a client cannot compute. The VTA answers the whole `Entry`
+  to the Management Client (VTI demo contract item 9), the stand-in keeps its `subject.id` (`standin.subjectId`) and
+  sends it on later creates, a placeholder before the first; the answer always wins over a kept one. VTI main
+  `684fc0b6f` still stores the sent id as given (the placeholder, then kept); the VTA fix announced on 2026-11-30
+  ignores it and stores the canonical one. Keyring follows the same rule. `record.provenance.source` is
+  `management-client`, which `hcp/entries/create` does not fix.
 - **The task shapes** are the prebuilt modules of `@openvtc/trust-tasks` 0.31.11, the pin the agent client uses;
   `spec-examples.test.ts` checks they agree with the specifications' examples.

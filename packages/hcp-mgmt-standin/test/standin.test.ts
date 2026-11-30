@@ -10,8 +10,10 @@ import * as create from "@openvtc/trust-tasks/hcp/entries/create/0.1/payload";
 import * as consentRequest from "@openvtc/trust-tasks/task-consent/request/0.1/payload";
 import * as error from "@openvtc/trust-tasks/trust-task-error/0.6/payload";
 
-import { ENTRY_SOURCE, HcpManagementStandin, approveAll, declineAll, proofPurposeOf, schemaErrors, type Effect } from "../src/index.js";
-import { ASK, PERSON_DECLARED_ONLY, MODEL_INFERRED_REFUSED, PURPOSE, defaultEffects } from "./fake-vta.js";
+import { readFileSync } from "node:fs";
+
+import { ENTRY_SOURCE, HcpManagementStandin, approveAll, declineAll, proofPurposeOf, readCreatedEntry, schemaErrors, type Effect } from "../src/index.js";
+import { ASK, PERSON_DECLARED_ONLY, MODEL_INFERRED_REFUSED, PURPOSE, defaultEffects, pairwiseSubjectId } from "./fake-vta.js";
 import { setup, type Setup } from "./setup.js";
 
 const QUERY = { query: "How do they like to fly?", purpose: PURPOSE, categories: ["travel_preferences"] };
@@ -325,4 +327,59 @@ test("the audit read follows nextCursor across pages", async () => {
   assert.ok(read.kind === "events");
   assert.deepEqual(read.events.map((e) => e.eventType), ["grant.issued", "context.read", "context.read"]);
   assert.ok(s.standinSent.filter((d) => d.type.includes("audit/read")).length >= 2, "more than one page");
+});
+
+// ── The subject.id of a tokenless create is the VTA's (VTI demo contract item 9; Glenn, 2026-11-30) ──────────────────
+
+const UUID = /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const sentSubjects = (s: Setup) =>
+  s.standinSent.filter((d) => d.type === `${create.TYPE_URI}#request`).map((d) => d.payload.subject.id as string);
+
+test("create: the first sends a placeholder, not the admin DID; the answered pairwise id is kept and sent from then on", async () => {
+  const s = setup();
+  assert.equal(s.standin.subjectId, undefined);
+  const first = await s.standin.createEntry({ text: "Window seat.", categories: ["travel_preferences"] });
+  const pairwise = pairwiseSubjectId(s.standin.vid);
+  assert.ok(first.kind === "created");
+  assert.deepEqual(first.created, { id: (first.entry as { id: string }).id, subjectId: pairwise, version: 1 });
+  assert.equal(s.standin.subjectId, pairwise);
+  await s.standin.createEntry({ text: "Aisle seat.", categories: ["travel_preferences"] });
+  const sent = sentSubjects(s);
+  assert.match(sent[0]!, UUID);
+  assert.notEqual(sent[0], s.standin.vid);
+  assert.equal(sent[1], pairwise);
+  assert.deepEqual(s.vta.createdSubjects.map((c) => c.stored), [pairwise, pairwise]);
+  for (const d of s.standinSent.filter((d) => d.type === `${create.TYPE_URI}#request`)) {
+    assert.ok(!JSON.stringify(d.payload).includes(s.standin.vid), "no create payload names the admin DID");
+  }
+});
+
+test("create, as VTI main 684fc0b6f: the sent placeholder is stored as given, kept, and sent again", async () => {
+  const s = setup({ vta: { createKeepsSentSubject: true } });
+  await s.standin.createEntry({ text: "Window seat.", categories: ["travel_preferences"] });
+  await s.standin.createEntry({ text: "Aisle seat.", categories: ["travel_preferences"] });
+  const [a, b] = sentSubjects(s);
+  assert.match(a!, UUID);
+  assert.equal(b, a);
+  assert.equal(s.standin.subjectId, a);
+});
+
+test("create: the answer wins over a subject.id kept from an earlier run", async () => {
+  const s = setup({ standin: { subjectId: "urn:uuid:00000000-0000-4000-8000-0000000000aa" } });
+  await s.standin.createEntry({ text: "Window seat.", categories: ["travel_preferences"] });
+  assert.deepEqual(sentSubjects(s), ["urn:uuid:00000000-0000-4000-8000-0000000000aa"]);
+  assert.equal(s.standin.subjectId, pairwiseSubjectId(s.standin.vid));
+});
+
+test("create responses captured from the VTA (A9 golden, lab run) validate and are read as whole Entries", () => {
+  const captured = JSON.parse(readFileSync(new URL("./fixtures/vta-create-responses.json", import.meta.url), "utf8"));
+  for (const name of ["a9Golden", "labRun1"]) {
+    const payload = captured[name];
+    assert.deepEqual(schemaErrors(create.RESPONSE_PAYLOAD_SCHEMA, payload), [], name);
+    assert.equal("ref" in payload.entry, false, `${name}: a Management Client gets the Entry, not a Disclosure`);
+    assert.deepEqual(readCreatedEntry(payload.entry), { id: payload.entry.id, subjectId: payload.entry.subject.id, version: 1 }, name);
+  }
+  // control: a Disclosure (a ref, no id), what a create under a token answers, is not read as an Entry.
+  assert.equal(readCreatedEntry({ ref: "r1", version: 1, content: {} }), undefined);
+  assert.equal(readCreatedEntry(undefined), undefined);
 });

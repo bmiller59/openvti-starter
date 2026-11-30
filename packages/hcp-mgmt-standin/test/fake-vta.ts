@@ -120,7 +120,16 @@ export interface FakeVtaOptions {
   effectsFor?: EffectsFor;
   /** Refuse hcp/audit/read (an older VTA): the stand-in then falls back to the summary. */
   auditReadRefused?: boolean;
+  /**
+   * Store a tokenless create's subject.id as sent, as VTI main 684fc0b6f does. By default the fake sets the
+   * Management Client's pairwise id instead, as the VTA fix Glenn described on 2026-11-30 does.
+   */
+  createKeepsSentSubject?: boolean;
 }
+
+/** The person's pairwise subject.id for `clientVid` (vta-service `pairwise_subject_id`: an HMAC; a hash here). */
+export const pairwiseSubjectId = (clientVid: string) =>
+  `urn:vti:hcp:subject:${createHash("sha256").update(`fake-vta-subject|${clientVid}`).digest("hex")}`;
 
 export class FakeVta {
   readonly world: World;
@@ -135,6 +144,8 @@ export class FakeVta {
   readonly mgmtCarrier: Carrier;
 
   private readonly options: FakeVtaOptions;
+  /** Each tokenless create's subject.id, as sent and as stored. */
+  readonly createdSubjects: { sent: string | undefined; stored: string }[] = [];
   /** Pending consent requests by payloadDigest (the VTA finds one by the decision's digest, then checks the challenge). */
   private readonly pending = new Map<string, PendingConsent>();
   private readonly raised = new Set<string>();
@@ -360,12 +371,14 @@ export class FakeVta {
         // VTI A4 writes it (the A9 transcript, section 5).
         const now = world.clock.iso();
         const registration = { id: adminVid, name: "Management Client", operator: { id: adminVid, name: "Authorizing Principal" } };
+        const subject = this.options.createKeepsSentSubject ? p.subject : { id: pairwiseSubjectId(adminVid) };
+        this.createdSubjects.push({ sent: p.subject?.id, stored: subject.id });
         return reply({
           entry: {
             schema: p.schema,
             id: entryId,
             type: ["ContextEntry"],
-            subject: p.subject,
+            subject,
             content: p.content,
             classification: p.classification,
             assertion: p.assertion,
@@ -373,7 +386,7 @@ export class FakeVta {
               status: "active",
               version: 1,
               provenance: {
-                assertedBy: { id: adminVid, assurance: "authenticated" },
+                assertedBy: { id: subject.id, assurance: "authenticated" },
                 assertedAt: now,
                 source: p.record.provenance.source,
                 submittedByClient: registration,

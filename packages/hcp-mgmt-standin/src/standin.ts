@@ -5,7 +5,8 @@
 //                 answered `prompted` (or `refused`)
 //   decide        the checklist to a policy or a prompt, then a signed
 //                 task-consent/decision (assertionMethod) back to the VTA
-//   createEntry   hcp/entries/create, person-declared, under no grant
+//   createEntry   hcp/entries/create, person-declared, under no grant; the
+//                 subject.id sent is the one the VTA last answered (subjectId)
 //   revoke        hcp/grants/revoke
 //   telling       whether the agent was told: hcp/audit/read for the grant's
 //                 revocation.notified event, hcp/disclosures/summary for
@@ -115,6 +116,29 @@ export interface StandinOptions {
   resolveDid?: ResolveDid;
   proofVerifier?: ProofVerifier;
   observer?: StandinObserver;
+  /**
+   * The person's `subject.id` a create on this VTA answered before (e.g. kept by the caller from an earlier run's
+   * `subjectId`). Without one, the first create sends a placeholder and learns it from the answer.
+   */
+  subjectId?: string;
+}
+
+/** The whole `Entry` a tokenless create answers (HCP 4.2, 5.2.3; VTI demo contract item 9), as far as it is read. */
+export interface CreatedEntry {
+  id: string;
+  /** The canonical `subject.id` the VTA stored, when the answer names one. */
+  subjectId?: string;
+  version?: number;
+}
+
+/** The `Entry` in a create answer, or undefined when it is not one (absent, or a `Disclosure`: a `ref` and no `id`). */
+export function readCreatedEntry(entry: unknown): CreatedEntry | undefined {
+  const isObject = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const isId = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+  if (!isObject(entry) || !isId(entry.id)) return undefined;
+  const subjectId = isObject(entry.subject) && isId(entry.subject.id) ? entry.subject.id : undefined;
+  const version = isObject(entry.record) && typeof entry.record.version === "number" ? entry.record.version : undefined;
+  return { id: entry.id, ...(subjectId !== undefined ? { subjectId } : {}), ...(version !== undefined ? { version } : {}) };
 }
 
 export class HcpManagementStandin {
@@ -130,6 +154,7 @@ export class HcpManagementStandin {
   private readonly consumer: TspConsumer;
   private readonly scans = new Map<string, Scan>();
   private readonly pendingByThread = new Map<string, PendingConsent>();
+  private subject: string | undefined;
 
   constructor(options: StandinOptions) {
     this.identity = options.identity;
@@ -139,6 +164,7 @@ export class HcpManagementStandin {
     this.policy = options.policy;
     this.clock = options.clock ?? systemClock;
     this.newId = options.newId ?? randomId;
+    this.subject = options.subjectId;
     const now = () => this.clock.now();
     this.verifier =
       options.proofVerifier ??
@@ -344,13 +370,27 @@ export class HcpManagementStandin {
   }
 
   /**
+   * The person's `subject.id` as the VTA last answered it to this Management Client: its pairwise id
+   * (`pairwise_subject_id(<this VID>)`), which a client cannot compute. Undefined until a create answers one.
+   */
+  get subjectId(): string | undefined {
+    return this.subject;
+  }
+
+  /**
    * Add an entry for the person (`hcp/entries/create`): person-declared, under
    * no grant, written by the Management Client for the person who enrolled it.
+   *
+   * The `subject.id` is the VTA's, not this DID: the VTA ignores the one a tokenless create carries, stores the
+   * Management Client's pairwise id and answers it in the whole `Entry` (VTI demo contract item 9). So the create
+   * sends the `subject.id` the VTA last answered, or a fresh `urn:uuid:` placeholder before any, and keeps the one
+   * the answer names (the answer wins over a cached one). VTI main 684fc0b6f still stores the sent id as given; the
+   * rule holds there too, since its answer echoes the placeholder.
    */
-  async createEntry(entry: { text: string; categories: string[]; language?: string; subjectId?: string }): Promise<{ kind: "created"; entry: unknown } | GovernanceRefusal> {
+  async createEntry(entry: { text: string; categories: string[]; language?: string }): Promise<{ kind: "created"; entry: unknown; created?: CreatedEntry } | GovernanceRefusal> {
     const payload = {
       schema: "https://hcp.example/spec/entry/2.0",
-      subject: { id: entry.subjectId ?? this.vid },
+      subject: { id: this.subject ?? randomId() },
       content: { profile: GENERAL_CONTEXT_PROFILE, value: entry.text, language: entry.language ?? "en" },
       classification: { categories: entry.categories },
       assertion: { declarationType: "person-declared" },
@@ -358,7 +398,10 @@ export class HcpManagementStandin {
     } as unknown as create.Payload;
     const reply = await this.exchange(this.build(`${create.TYPE_URI}#request`, payload));
     if (reply.type !== create.RESPONSE_TYPE_URI) return { kind: "refused", ...refusalOf(reply) };
-    return { kind: "created", entry: (reply.payload as { entry: unknown }).entry };
+    const answered = (reply.payload as { entry: unknown }).entry;
+    const created = readCreatedEntry(answered);
+    if (created?.subjectId !== undefined) this.subject = created.subjectId;
+    return created ? { kind: "created", entry: answered, created } : { kind: "created", entry: answered };
   }
 
   // ── Documents ──────────────────────────────────────────────────────────────

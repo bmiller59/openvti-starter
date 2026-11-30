@@ -16,6 +16,8 @@ export {
   HcpManagementStandin,
   PROOF_PURPOSE,
   proofPurposeOf,
+  readCreatedEntry,
+  type CreatedEntry,
   type DecideOutcome,
   type GovernanceRefusal,
   type PendingConsent,
