@@ -136,10 +136,16 @@ export function viteOriginCheck(port: number, allowed: boolean | undefined): Che
   };
 }
 
-export function mediatorPortCheck(busy: boolean): Check {
+/** The mediator's host port: `MEDIATOR_PORT` (docker-compose.yml and `up`'s tunnel read it) when a port number, else 7037. */
+export const mediatorPort = (lookup: (name: string) => string | undefined): number => stackPort({ port: MEDIATOR_PORT, env: "MEDIATOR_PORT" }, lookup);
+
+export function mediatorPortCheck(busy: boolean, port: number = MEDIATOR_PORT, free?: number): Check {
+  const fix = free !== undefined
+    ? `stop it (lsof -i :${port}), or move the mediator: MEDIATOR_PORT=${free} npm run up`
+    : `stop it (lsof -i :${port}), or move the mediator with MEDIATOR_PORT=<free port>; MODE=tunnel needs a port for the mediator`;
   return busy
-    ? { level: "fail", name: `Port ${MEDIATOR_PORT} (mediator)`, detail: "already in use by another program", fix: `stop it (lsof -i :${MEDIATOR_PORT}); MODE=tunnel needs this port for the mediator` }
-    : { level: "ok", name: `Port ${MEDIATOR_PORT} (mediator)`, detail: "free" };
+    ? { level: "fail", name: `Port ${port} (mediator)`, detail: "already in use by another program", fix }
+    : { level: "ok", name: `Port ${port} (mediator)`, detail: "free" };
 }
 
 /** Which images a mode needs. */

@@ -14,7 +14,7 @@ import { runtimeModeError } from "./lib/binary.js";
 import { anyRunning, binaryChecks } from "./lib/binary-run.js";
 import { modeLine, parseModeFlags } from "./lib/modes.js";
 import {
-  blocking, cloudflaredCheck, imagesToBuild, type Check, dockerCheck, DEV_PORTS, devPortCheck, formatChecks, imageChecks, imagesNeeded, CORS_PORTS, DEV_SCAN_RANGES, MEDIATOR_PORT, mediatorPortCheck, viteOriginCheck,
+  blocking, cloudflaredCheck, imagesToBuild, type Check, dockerCheck, DEV_PORTS, devPortCheck, formatChecks, imageChecks, imagesNeeded, CORS_PORTS, DEV_SCAN_RANGES, MEDIATOR_PORT, mediatorPort, mediatorPortCheck, viteOriginCheck,
   cpuCheck, diskCheck, dockerVmCheck, ramSwapCheck, memoryCheck, nodeCheck, STACK_PORTS, stackPort, stackPortCheck, summary, vtiCheckout,
 } from "./lib/doctor.js";
 import { limitsFromEnv, type BuildLimits } from "./lib/build-limits.js";
@@ -127,7 +127,11 @@ export async function runChecks(o: DoctorOptions): Promise<Check[]> {
   }
   if (o.mode === "tunnel") {
     out.push(cloudflaredCheck(have("cloudflared")));
-    out.push(mediatorPortCheck(await busy(MEDIATOR_PORT) && !own));
+    const mport = mediatorPort(env); // MEDIATOR_PORT moves it (docker-compose.yml, up's tunnel), as the fix advises
+    const mbusy = await busy(mport) && !own;
+    let mfree: number | undefined;
+    if (mbusy) for (let c = mport + 1; c < mport + 30 && mfree === undefined; c++) if (!(await busy(c))) mfree = c;
+    out.push(mediatorPortCheck(mbusy, mport, mfree));
   }
   if (o.scope === "full") {
     const allowed = new Map<number, boolean>();
