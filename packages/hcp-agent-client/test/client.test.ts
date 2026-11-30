@@ -116,9 +116,13 @@ test("query: a copy's useUntil is capped at the grant's expiresAt when the grant
   const out = await h.client.requestGrant({ ...ASK, expiresIn: 1800 }, { onHeld: ({ threadId }) => h.world.personApproves(threadId) });
   assert.equal(out.kind, "granted");
   if (out.kind !== "granted") return;
+  // Since trust-tasks #1412 the reference provider caps at its grant's expiresAt itself. Move the provider's own
+  // expiresAt an hour later so it writes now + 1 h, and only the client's cap (min(issued + 1 h, the expiresAt it was
+  // granted)) can bring the copy back to the grant's end.
+  const held = h.world.grants.find((g) => g.grantId === out.grantId)!;
+  held.expiresAt = new Date(Date.parse(held.expiresAt) + 3600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
   const q = await h.client.query(out.grantId, QUERY);
   if (q.kind !== "entries") throw new Error(q.kind);
-  // The reference provider writes now + 1 h; the agreed rule is min(issued + 1 h, grant expiresAt).
   for (const e of q.entries) assert.equal(e.useUntil, out.grant.expiresAt);
 });
 

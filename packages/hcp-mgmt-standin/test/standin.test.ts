@@ -198,16 +198,19 @@ test("not told: the notice was abandoned", async () => {
   await s.vta.deliverNotices({ abandon: true });
   const st = await s.standin.telling({ grantId: granted.grantId, client: s.client.vid, revokedAt: revoked.revokedAt });
   assert.equal(st.state, "notTold");
-  // The VTA's revocation.notified carries data.outcome and noticeId, no lastUseUntil (VTI A6): the time comes from the
-  // grant's context.read.
+  // Since VTI #2935 (main 3a1abb27) the VTA's revocation.notified carries data.outcome, noticeId, attempts and
+  // lastUseUntil (the latest useUntil disclosed under the grant): here the grant's one context.read. Given up before
+  // any attempt, so attempts is 0.
   const read = await s.standin.audit({ client: s.client.vid, eventType: "revocation.notified" });
   assert.ok(read.kind === "events");
-  assert.deepEqual(read.events.map((e) => Object.keys(e.data ?? {}).sort()), [["noticeId", "outcome"]]);
+  assert.deepEqual(read.events.map((e) => Object.keys(e.data ?? {}).sort()), [["attempts", "lastUseUntil", "noticeId", "outcome"]]);
   assert.equal(read.events[0]!.data!.outcome, "abandoned");
+  assert.equal(read.events[0]!.data!.attempts, 0);
   const reads = await s.standin.audit({ client: s.client.vid, eventType: "context.read" });
   assert.ok(reads.kind === "events");
   const latest = reads.events.flatMap((e) => (e.disclosed ?? []).map((d) => d.useUntil)).sort().at(-1);
   assert.ok(latest !== undefined);
+  assert.equal(read.events[0]!.data!.lastUseUntil, latest);
   assert.equal(st.state === "notTold" && st.usableUntil, latest);
 });
 
