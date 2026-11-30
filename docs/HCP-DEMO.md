@@ -29,6 +29,8 @@ replaces the overlay.
   exported (`npm run images:import`). `up` refuses an image built without `hcp` or `tsp`.
 - The mediator image: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build mediator` (or import it). It tags
   `mediator:0.58.0-2142e562`, which `up` runs; `up` does not fall back to another mediator (set `MEDIATOR_IMAGE` to choose one).
+- Only for `WITH_VTC=1`: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vtc` tags `vtc:main-1cb1ab7f`. At this VTI
+  commit a 16g build cap with 4 CPUs was not enough (the compiler was killed for memory); `BUILD_MEMORY=22g` built it.
 - `cloudflared` on `PATH`.
 - To check the image the way a pin is checked: `PINS_OVERLAY=pins.hcp-demo.json npm run pins:verify`. Under an overlay it
   does not print a line for PINS_LOG.md: the overlay is a variant, not a pin.
