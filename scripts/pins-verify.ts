@@ -15,7 +15,7 @@ import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
 import { gateSteps, parseCooldown, parseImagesChoice, pullBlockers, resolveImagesSource, runGate, summarize, teardownStep, verifiedLogLine, type GateStep } from "./lib/pins-verify.js";
 import { supersededHintNow } from "./lib/clean-real.js";
-import { pins } from "./pins.js";
+import { pins, pinsOverlayPath } from "./pins.js";
 
 const argv = process.argv.slice(2);
 const parsed = parseImagesChoice(argv);
@@ -45,6 +45,9 @@ const { results, passed } = runGate(steps, run);
 run(teardownStep());
 console.log("\n" + summarize(results));
 if (!passed) { console.error("\nGate FAILED: do not log this pin change as verified."); process.exit(1); }
-console.log(`\nGate passed. Paste into PINS_LOG.md:\n\n${verifiedLogLine(pins(), new Date().toISOString().slice(0, 10), source)}\n`);
+const overlay = pinsOverlayPath();
+console.log(overlay
+  ? `\nGate passed under PINS_OVERLAY=${overlay}: a variant, not the pins. Do not paste this into PINS_LOG.md; record it with the variant:\n\n${verifiedLogLine(pins(), new Date().toISOString().slice(0, 10), source)}\n`
+  : `\nGate passed. Paste into PINS_LOG.md:\n\n${verifiedLogLine(pins(), new Date().toISOString().slice(0, 10), source)}\n`);
 const superseded = supersededHintNow();
 if (superseded) console.log(`Tip after a pin bump: ${superseded}`);
