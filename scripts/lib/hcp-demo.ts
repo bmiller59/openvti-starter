@@ -5,7 +5,7 @@ import type { Pins } from "../pins.js";
 
 /** Written by `hcp:demo -- up` at the starter root, read by the agent client CLI and the runbook. Gitignored. */
 export const HCP_DEMO_ENV_FILE = ".hcp-demo.env";
-/** The pins overlay naming the demo's VTA (VTI ref + `hcp`); `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vta` builds it. */
+/** The pins overlay naming the demo's images (VTA and VTC at a VTI ref, the VTA + `hcp`; the mediator); `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vta` builds the VTA. */
 export const HCP_DEMO_OVERLAY = "pins.hcp-demo.json";
 /** HCP 4.5's registered slug, the one Keyring's "add a memory" writes; a grant must name it to read those entries. */
 export const DEMO_CATEGORY = "general_preferences";
@@ -16,10 +16,12 @@ export const DEFAULT_OPERATOR = { id: "urn:openvti-starter:hcp-demo:agent-operat
 
 export interface SeedEntry { text: string; categories: string[] }
 
-/** The demo VTA's image, as images:build tags it under the overlay: `<image>:<version>-<ref8>` (vta:hcp-684fc0b6). */
+/** The demo VTA's image, as images:build tags it under the overlay: `<image>:<version>-<ref8>` (vta:hcp-1cb1ab7f). */
 export const demoVtaImage = (p: Pins): string => `${p.vti.vta.image}:${p.vti.vta.version}-${p.vti.vta.ref.slice(0, 8)}`;
+/** The demo VTC's image under the overlay, `<image>:<version>-<ref8>` (vtc:main-1cb1ab7f); only WITH_VTC=1 runs it. */
+export const demoVtcImage = (p: Pins): string => `${p.vti.vtc.image}:${p.vti.vtc.version}-${p.vti.vtc.ref.slice(0, 8)}`;
 
-/** The pinned mediator's local tag `<image>:<version>-<ref8>` (what images:build and images:pull tag), e.g. mediator:0.57.0-f00e34d5. */
+/** A mediator's local tag `<image>:<version>-<ref8>` (what images:build and images:pull tag): under the demo overlay mediator:0.58.0-2142e562. */
 export const pinnedMediatorTag = (p: Pins): string =>
   `${p.messaging.mediator.image}:${p.messaging.mediator.version}-${p.messaging.mediator.ref.slice(0, 8)}`;
 

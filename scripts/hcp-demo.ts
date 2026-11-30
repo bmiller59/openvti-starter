@@ -12,8 +12,9 @@
 //   npm run hcp:demo -- rehearse [label]   the whole demo with the software stand-in in Keyring's place (needs kit)
 //   npm run hcp:demo -- reset              down, then up (a fresh stack: new DIDs, empty hcp_*, seeded; re-link Keyring)
 //   npm run hcp:demo -- down               npm run down, and delete .hcp-demo.env
-// Settings (shell or .env): VTA_IMAGE (default from pins.hcp-demo.json, vta:hcp-684fc0b6), MEDIATOR_IMAGE (default: the
-// pinned mediator), HCP_MANAGEMENT_CLIENT (kit | <did>), HCP_CLIENT_OPERATOR_ID / HCP_CLIENT_OPERATOR_NAME (none = unset).
+// Settings (shell or .env): VTA_IMAGE (default from pins.hcp-demo.json, vta:hcp-1cb1ab7f), MEDIATOR_IMAGE (default: the
+// overlay's mediator, mediator:0.58.0-2142e562), VTC_IMAGE (WITH_VTC=1 only; default the overlay's VTC when it is here),
+// HCP_MANAGEMENT_CLIENT (kit | <did>), HCP_CLIENT_OPERATOR_ID / HCP_CLIENT_OPERATOR_NAME (none = unset).
 import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +26,7 @@ import { dc, readTunnel, waitFor200 } from "./lib/compose.js";
 import { tunnelUrls } from "./lib/tunnel.js";
 import { useImages } from "./lib/images.js";
 import {
-  DEFAULT_SEED, HCP_DEMO_ENV_FILE, HCP_DEMO_OVERLAY, demoImageProblem, demoImageRefNote, demoUpPlan, isPlainDid, manageScript,
+  DEFAULT_SEED, HCP_DEMO_ENV_FILE, HCP_DEMO_OVERLAY, demoImageProblem, demoImageRefNote, demoUpPlan, demoVtcImage, isPlainDid, manageScript,
   parsePnmGrant, parseSeed, pickPhoneAdmin, pinnedMediatorTag, readDemoEnv, renderDemoEnv, unrestrictedAdmins, type AclEntryLite, type SeedEntry,
 } from "./lib/hcp-demo.js";
 import { applyPinsOverlay, pins } from "./pins.js";
@@ -105,7 +106,7 @@ async function seed(entries: readonly SeedEntry[]): Promise<void> {
     for (const s of entries) {
       const r = await within(30_000, "hcp/entries/create", person.createEntry({ text: s.text, categories: s.categories }));
       if (r.kind !== "created") die(`seed: the VTA refused "${s.text}": ${JSON.stringify(r)}`);
-      console.log(`seeded: "${s.text}" (${s.categories.join(", ")}), person-declared`);
+      console.log(`seeded: "${s.text}" (${s.categories.join(", ")}), person-declared, subject.id ${r.created?.subjectId ?? "(not answered)"}`);
     }
   } finally {
     conn.close();
@@ -151,12 +152,18 @@ async function up(): Promise<void> {
   if (problem) die(problem);
   const refNote = demoImageRefNote(vta, labels, overlayPins());
   if (refNote) console.log(refNote);
-  // The mediator is the pinned one (pins.json, not the overlay), resolved here so the env file names what up runs: its
-  // ref tag when it is here (a pulled or shared image has no :local), else the kit's usual choice.
-  if (!get("MEDIATOR_IMAGE") && imageLabels(pinnedMediatorTag(pins())) !== undefined) process.env.MEDIATOR_IMAGE = pinnedMediatorTag(pins());
-  const [med] = useImages(pins(), ["mediator"], { pull: false, quiet: true, get });
+  // The mediator is the overlay's (pins.hcp-demo.json), by its ref tag, resolved here so the env file names what up runs.
+  // No fallback to mediator:local, which is whatever was built last (often the kit's own pin, not the demo's).
+  if (!get("MEDIATOR_IMAGE")) {
+    const tag = pinnedMediatorTag(overlayPins());
+    if (imageLabels(tag) === undefined) die(`the demo's mediator image ${tag} is not here. Build it: PINS_OVERLAY=${HCP_DEMO_OVERLAY} npm run images:build mediator (docs/HCP-DEMO.md), load it with docker load, or set MEDIATOR_IMAGE.`);
+    process.env.MEDIATOR_IMAGE = tag;
+  }
+  const [med] = useImages(overlayPins(), ["mediator"], { pull: false, quiet: true, get });
   if (!med.ok) die(`no mediator image: ${med.message}`);
-  const upEnv = { ...plan.env, MEDIATOR_IMAGE: process.env.MEDIATOR_IMAGE! };
+  // WITH_VTC=1 (not the demo's default): the overlay's VTC when it is here, else the kit's usual choice.
+  if (plan.env.WITH_VTC === "1" && !get("VTC_IMAGE") && imageLabels(demoVtcImage(overlayPins())) !== undefined) process.env.VTC_IMAGE = demoVtcImage(overlayPins());
+  const upEnv = { ...plan.env, MEDIATOR_IMAGE: process.env.MEDIATOR_IMAGE!, ...(process.env.VTC_IMAGE ? { VTC_IMAGE: process.env.VTC_IMAGE } : {}) };
   Object.assign(process.env, upEnv);
   console.log(`HCP demo: VTA ${vta}, mediator ${upEnv.MEDIATOR_IMAGE}, management_client ${plan.env.HCP_MANAGEMENT_CLIENT}, operator ${plan.env.HCP_CLIENT_OPERATOR_NAME || "(unset)"}`);
   if (run("npx", ["tsx", "scripts/up.ts", "--tunnel"], upEnv) !== 0) die("npm run up -- --tunnel failed (above). Tear down with npm run hcp:demo -- down.");

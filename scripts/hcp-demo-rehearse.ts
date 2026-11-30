@@ -29,6 +29,8 @@ const label = process.argv[2] ?? "rehearsal";
 const PURPOSE = "https://registry.trustoverip.org/dtg/purpose/task-execution/1";
 const CATEGORY = DEMO_CATEGORY; // HCP 4.5 registered slug; Keyring's addHcpMemory writes it
 const SEEDED = DEFAULT_SEED[0].text;
+/** The person's id as the VTA answers it to the Management Client: `urn:vti:hcp:subject:` + an HMAC-SHA256 tag (VTI #2905). */
+const SUBJECT_ID = /^urn:vti:hcp:subject:[0-9a-f]{64}$/;
 const ASK = {
   access: [{
     type: "https://hcp.example/spec/authorization/context-access",
@@ -167,6 +169,12 @@ async function main(): Promise<void> {
     s = Date.now();
     const mem = await within(30_000, "create 2", standin.createEntry({ text: "I'm vegetarian", categories: [CATEGORY] }));
     record("6 the person adds a memory (hcp/entries/create)", mem.kind === "created", s, mem.kind === "created" ? { ok: true } : mem);
+    // 6b. A tokenless create answers the person's own pairwise subject id (VTI #2905), never the placeholder it was sent
+    // nor the admin DID, and the stand-in keeps that one for its next create.
+    const answeredSubject = mem.kind === "created" ? mem.created?.subjectId : undefined;
+    record("6b create answers the canonical pairwise subject.id, and the stand-in caches it",
+      typeof answeredSubject === "string" && SUBJECT_ID.test(answeredSubject) && standin.subjectId === answeredSubject, s,
+      { answered: answeredSubject, cached: standin.subjectId });
 
     s = Date.now();
     const q2 = await within(30_000, "query 2", agent.query(grantId, { query: "vegetarian dinner", purpose: PURPOSE, categories: [CATEGORY] }));
@@ -213,6 +221,13 @@ async function main(): Promise<void> {
     s = Date.now();
     const sum1 = await within(30_000, "summary", standin.summary({ client: agentId.vid } as any));
     record("10b disclosure summary (notification delivered)", sum1.kind === "summary" && sum1.clients[0]?.notification === "delivered", s, sum1);
+
+    // 10c. A second create sends the cached subject.id and the VTA answers the same one (stable per Management Client).
+    s = Date.now();
+    const sent = standin.subjectId;
+    const mem2 = await within(30_000, "create 3", standin.createEntry({ text: "Prefers an aisle seat on short flights", categories: [CATEGORY] }));
+    const again = mem2.kind === "created" ? mem2.created?.subjectId : undefined;
+    record("10c second create: the cached subject.id is sent and answered unchanged", sent !== undefined && again === sent && standin.subjectId === sent, s, { sent, answered: again });
   } finally {
     sConn.close();
     aConn.close();

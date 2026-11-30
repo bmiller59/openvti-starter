@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  DEFAULT_OPERATOR, DEFAULT_SEED, DEMO_CATEGORY, HCP_DEMO_ENV_FILE, demoImageProblem, demoImageRefNote, demoUpPlan, demoVtaImage,
+  DEFAULT_OPERATOR, DEFAULT_SEED, DEMO_CATEGORY, HCP_DEMO_ENV_FILE, demoImageProblem, demoImageRefNote, demoUpPlan, demoVtaImage, demoVtcImage,
   manageScript, parseDemoEnv, parsePnmGrant, parseSeed, pickPhoneAdmin, pinnedMediatorTag, readDemoEnv, renderDemoEnv,
 } from "../lib/hcp-demo.js";
 import { applyPinsOverlay, type Pins } from "../pins.js";
@@ -19,18 +19,24 @@ const demoPins = () => applyPinsOverlay(committed(), JSON.parse(read("pins.hcp-d
 const KIT = "did:key:z6MkfakeKitAdmin";
 const PHONE = "did:peer:2.Vz6MkfakePhone.Ez6LSfakePhone";
 
-test("pins.hcp-demo.json overlays the VTA only: VTI main 684fc0b6 + hcp, tagged vta:hcp-684fc0b6", () => {
+test("pins.hcp-demo.json: VTA + VTC at VTI main 1cb1ab7f (VTA + hcp), mediator 0.58.0, nothing else", () => {
   const base = committed();
   const p = demoPins();
-  assert.equal(p.vti.vta.ref, "684fc0b6f6eaa26f69d0ece0b2682b5bdc27f3f7");
+  const VTI = "1cb1ab7f0a7ebc5e7dceea183d38539cbac546fb";
+  assert.equal(p.vti.vta.ref, VTI);
+  assert.equal(p.vti.vtc.ref, VTI, "the VTC is built from the same VTI commit");
   assert.ok(p.vti.vta.features!.split(",").includes("hcp") && p.vti.vta.features!.split(",").includes("tsp"));
-  assert.equal(demoVtaImage(p), "vta:hcp-684fc0b6");
-  assert.equal(pinnedMediatorTag(p), `mediator:${base.messaging.mediator.version}-${base.messaging.mediator.ref.slice(0, 8)}`, "the mediator is the pinned one");
+  assert.equal(demoVtaImage(p), "vta:hcp-1cb1ab7f");
+  assert.equal(demoVtcImage(p), "vtc:main-1cb1ab7f");
+  assert.equal(p.messaging.mediator.ref, "2142e5623c816dcd551351365b69a2af23e7e553", "affinidi-messaging-mediator v0.58.0");
+  assert.equal(pinnedMediatorTag(p), "mediator:0.58.0-2142e562");
   // Every other pin, digest and switch is the committed one.
-  assert.deepEqual(p.vti.vtc, base.vti.vtc);
-  assert.deepEqual(p.messaging, base.messaging);
+  assert.equal(p.vti.vtc.features, base.vti.vtc.features);
+  assert.equal(p.messaging.mediator.features, base.messaging.mediator.features);
+  assert.deepEqual({ ...p.messaging, mediator: base.messaging.mediator }, base.messaging);
   assert.deepEqual(p.images, base.images);
   assert.equal(p.vti.vta.image, base.vti.vta.image);
+  assert.equal(p.vti.repo, base.vti.repo);
   // and the committed pins are untouched by applying it
   assert.deepEqual(committed(), base);
 });
@@ -56,7 +62,7 @@ test("hcp:demo up: tunnel, no VTC, the overlay's image, the kit as Management Cl
   const p = demoPins();
   const plan = demoUpPlan(p, () => undefined);
   assert.deepEqual(plan.env, {
-    MODE: "tunnel", WITH_VTC: "0", VTA_IMAGE: "vta:hcp-684fc0b6", HCP_MANAGEMENT_CLIENT: "kit",
+    MODE: "tunnel", WITH_VTC: "0", VTA_IMAGE: "vta:hcp-1cb1ab7f", HCP_MANAGEMENT_CLIENT: "kit",
     HCP_CLIENT_OPERATOR_ID: DEFAULT_OPERATOR.id, HCP_CLIENT_OPERATOR_NAME: DEFAULT_OPERATOR.name,
   });
   assert.deepEqual(plan.notes, []);
@@ -81,7 +87,7 @@ test("hcp:demo up refuses an image without hcp or tsp, and notes a different VTI
   assert.equal(demoImageProblem("vta:x", { "org.buildathon.vta-features": p.vti.vta.features! }, p), undefined);
   assert.equal(demoImageProblem("vta:x", {}, p), undefined, "an unlabelled image is not checked");
   assert.equal(demoImageRefNote("vta:x", { "org.buildathon.vti-ref": p.vti.vta.ref }, p), undefined);
-  assert.match(demoImageRefNote("vta:x", { "org.buildathon.vti-ref": "8e483b261789d51b0aa565d7a346c361de48ad73" }, p)!, /8e483b26, not the demo's 684fc0b6/);
+  assert.match(demoImageRefNote("vta:x", { "org.buildathon.vti-ref": "8e483b261789d51b0aa565d7a346c361de48ad73" }, p)!, /8e483b26, not the demo's 1cb1ab7f/);
 });
 
 test(".hcp-demo.env: the five contract names, shell-sourceable, read back exactly", () => {
@@ -89,8 +95,8 @@ test(".hcp-demo.env: the five contract names, shell-sourceable, read back exactl
     HCP_VTA_DID: "did:webvh:Qmfake:vta-fake.trycloudflare.com",
     HCP_MEDIATOR_DID: "did:webvh:Qmfake2:med-fake.trycloudflare.com",
     HCP_MEDIATOR_URL: "https://med-fake.trycloudflare.com",
-    HCP_VTA_IMAGE: "vta:hcp-684fc0b6",
-    HCP_MEDIATOR_IMAGE: "mediator:0.57.0-f00e34d5",
+    HCP_VTA_IMAGE: "vta:hcp-1cb1ab7f",
+    HCP_MEDIATOR_IMAGE: "mediator:0.58.0-2142e562",
     HCP_VTA_URL: "https://vta-fake.trycloudflare.com",
     HCP_MANAGEMENT_CLIENT: KIT,
     HCP_CLIENT_OPERATOR_NAME: DEFAULT_OPERATOR.name,

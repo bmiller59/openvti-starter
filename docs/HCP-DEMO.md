@@ -12,8 +12,9 @@ below, two passes from fresh stacks); **[unverified]** not observed here (the Ke
 
 | Part | What | Where it comes from |
 |---|---|---|
-| VTA | `vta:hcp-684fc0b6`: VTI `main` at `684fc0b6`, which holds the merged HCP V0 provider, built with the `hcp` feature | [`pins.hcp-demo.json`](../pins.hcp-demo.json), a pins overlay. `pins.json` is not changed |
-| Mediator | the pinned mediator (`pins.json`, 0.57.0) | as for any tunnel stack |
+| VTA | `vta:hcp-1cb1ab7f`: VTI `main` at `1cb1ab7f`, which holds all fifteen HCP V0 tasks (including the person's own subject id on a Management Client's create), built with the `hcp` feature | [`pins.hcp-demo.json`](../pins.hcp-demo.json), a pins overlay. `pins.json` is not changed |
+| Mediator | `mediator:0.58.0-2142e562`: affinidi-messaging-mediator v0.58.0 | the same overlay |
+| VTC | `vtc:main-1cb1ab7f` (the same VTI commit), only with `WITH_VTC=1`; the demo does not need it | the same overlay |
 | Mode | `MODE=tunnel`, no community (VTC) | quick tunnels give public hosts, so a phone can reach the stack |
 | `[hcp]` | `management_client` (the person's Management Client) and `[hcp.client_operator]` | written into the VTA's config on first boot by `vta-entrypoint.sh` |
 | Context | one person-declared entry, "Prefers a window seat", category `general_preferences` | `npm run hcp:demo -- seed` (run by `up`) |
@@ -23,10 +24,11 @@ replaces the overlay.
 
 ## Before the day
 
-- Build the VTA image once: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vta`. It tags `vta:hcp-684fc0b6` and
-  `vta:684fc0b6`, plus `vta:local` like every build (heavy, see [IMAGES.md](IMAGES.md)). Or load one that a colleague
+- Build the VTA image once: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build vta`. It tags `vta:hcp-1cb1ab7f` and
+  `vta:1cb1ab7f`, plus `vta:local` like every build (heavy, see [IMAGES.md](IMAGES.md)). Or load one that a colleague
   exported (`npm run images:import`). `up` refuses an image built without `hcp` or `tsp`.
-- The mediator image: `npm run images:build mediator` (or import it), as for any tunnel stack ([MODES.md](MODES.md)).
+- The mediator image: `PINS_OVERLAY=pins.hcp-demo.json npm run images:build mediator` (or import it). It tags
+  `mediator:0.58.0-2142e562`, which `up` runs; `up` does not fall back to another mediator (set `MEDIATOR_IMAGE` to choose one).
 - `cloudflared` on `PATH`.
 - To check the image the way a pin is checked: `PINS_OVERLAY=pins.hcp-demo.json npm run pins:verify`. Under an overlay it
   does not print a line for PINS_LOG.md: the overlay is a variant, not a pin.
@@ -142,7 +144,8 @@ npm run hcp:demo -- rehearse [label]
 
 It runs all nine steps with the software stand-in (`packages/hcp-mgmt-standin`) as the person, as the kit's admin DID, and
 the agent client with a fresh `did:key`. Each step is checked against the VTA's real answers, including that the checklist
-names the configured operator. The result is 17 checks, PASS or FAIL **[verified]**. It writes
+names the configured operator, and that a create answers the person's pairwise `subject.id` (`urn:vti:hcp:subject:…`, never the
+placeholder sent) which the stand-in caches and sends on its next create. The result is 19 checks, PASS or FAIL **[verified]**. It writes
 `.vta/hcp-demo-<label>.json` (tokens redacted) and the consent request as received. It needs the kit as the Management
 Client (`npm run hcp:demo -- manage kit`).
 

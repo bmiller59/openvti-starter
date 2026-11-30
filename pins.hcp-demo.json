@@ -1,12 +1,23 @@
 {
-  "why": "The HCP demo variant (docs/HCP-DEMO.md): the VTA from VTI main at 684fc0b6, which holds the merged HCP V0 provider (A1-A9), built with the `hcp` feature. Used only with PINS_OVERLAY=pins.hcp-demo.json (images:build vta, pins:verify); npm run hcp:demo -- up runs the image it names, vta:hcp-684fc0b6. pins.json is unchanged.",
+  "why": "The HCP demo variant (docs/HCP-DEMO.md): the VTA and VTC from VTI main at 1cb1ab7f (all fifteen HCP V0 tasks, the person's own subject id on a Management Client's create #2905, the demo through the agent's mediator socket #2906), the VTA built with the `hcp` feature, and mediator 0.58.0. No VTI release carries V0 yet (the 0.90 release PR is open), so main is pinned by ref. Used only with PINS_OVERLAY=pins.hcp-demo.json (images:build, pins:verify); npm run hcp:demo -- up runs the images it names, vta:hcp-1cb1ab7f and mediator:0.58.0-2142e562. pins.json is unchanged.",
   "note": "When a VTI release carries HCP, the demo moves to that release by a pin bump (features + hcp) and this overlay goes away.",
   "vti": {
     "vta": {
       "tag": "main",
-      "ref": "684fc0b6f6eaa26f69d0ece0b2682b5bdc27f3f7",
+      "ref": "1cb1ab7f0a7ebc5e7dceea183d38539cbac546fb",
       "version": "hcp",
       "features": "setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp"
+    },
+    "vtc": {
+      "tag": "main",
+      "ref": "1cb1ab7f0a7ebc5e7dceea183d38539cbac546fb",
+      "version": "main"
+    }
+  },
+  "messaging": {
+    "mediator": {
+      "ref": "2142e5623c816dcd551351365b69a2af23e7e553",
+      "version": "0.58.0"
     }
   }
 }
