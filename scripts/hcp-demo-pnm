@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stands in for `pnm` when Keyring's lab enrolment page grants a phone on this kit's VTA (docs/HCP-DEMO.md, Link Keyring):
+#   PNM_BIN=<starter>/scripts/hcp-demo-pnm node <Keyring's enrol-page>/server.mjs
+# The page runs `$PNM_BIN --vta <slug> acl create --did <did> --role admin --expires 1h --label keyring-phone`; this
+# grants the same entry as the kit admin (npm run hcp:demo -- grant). Exit 0 = granted.
+set -eu
+cd "$(dirname "$0")/.."
+exec npx --no-install tsx scripts/hcp-demo.ts grant "$@"

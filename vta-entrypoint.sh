@@ -52,6 +52,38 @@ if [ -f "$CONFIG" ] && [ -f "$MARKER" ] && [ "$(cat "$MARKER")" != "$PUBLIC_URL"
   exit 1
 fi
 
+# BEGIN hcp-config (run by scripts/test/hcp-demo.test.ts)
+# HCP demo (npm run hcp:demo, docs/HCP-DEMO.md). `vta setup --from` takes no [hcp] section, so it is rendered here,
+# checked before setup, and appended to the generated config on first boot. Only a VTA built with `hcp` reads it.
+# HCP_MANAGEMENT_CLIENT: the person's Management Client, the one DID a held grant request is put to and the only DID
+#   the HCP governance tasks and tokenless entry creates are accepted from. `kit` = this kit's admin DID (ADMIN_DID).
+#   Empty = unset: the VTA uses its one unrestricted admin, and answers `unavailable` once there are two.
+# HCP_CLIENT_OPERATOR_ID + HCP_CLIENT_OPERATOR_NAME: who operates the agent, shown on the consent checklist.
+#   Empty = unset: the checklist says "Client Operator not configured".
+HCP_SECTION="${HCP_SECTION:-/tmp/hcp-section.toml}"
+: > "$HCP_SECTION"
+HCP_MC="${HCP_MANAGEMENT_CLIENT:-}"
+if [ "$HCP_MC" = "kit" ]; then HCP_MC="$ADMIN_DID"; fi
+HCP_OP_ID="${HCP_CLIENT_OPERATOR_ID:-}"
+HCP_OP_NAME="${HCP_CLIENT_OPERATOR_NAME:-}"
+HCP_NL='
+'
+for hcp_pair in "HCP_MANAGEMENT_CLIENT=$HCP_MC" "HCP_CLIENT_OPERATOR_ID=$HCP_OP_ID" "HCP_CLIENT_OPERATOR_NAME=$HCP_OP_NAME"; do
+  case "${hcp_pair#*=}" in
+    *'"'*|*'\'*|*"$HCP_NL"*) echo "refusing to start: ${hcp_pair%%=*} contains a quote, a backslash or a newline" >&2; exit 1 ;;
+  esac
+done
+if { [ -n "$HCP_OP_ID" ] && [ -z "$HCP_OP_NAME" ]; } || { [ -z "$HCP_OP_ID" ] && [ -n "$HCP_OP_NAME" ]; }; then
+  echo "refusing to start: set both HCP_CLIENT_OPERATOR_ID and HCP_CLIENT_OPERATOR_NAME, or neither" >&2
+  exit 1
+fi
+if [ -n "$HCP_MC$HCP_OP_ID" ]; then
+  printf '\n[hcp]\n' >> "$HCP_SECTION"
+  if [ -n "$HCP_MC" ]; then printf 'management_client = "%s"\n' "$HCP_MC" >> "$HCP_SECTION"; fi
+  if [ -n "$HCP_OP_ID" ]; then printf '\n[hcp.client_operator]\nid = "%s"\nname = "%s"\n' "$HCP_OP_ID" "$HCP_OP_NAME" >> "$HCP_SECTION"; fi
+fi
+# END hcp-config
+
 if [ ! -f "$CONFIG" ]; then
   cat > /tmp/setup.toml <<TOML
 config_path = "$CONFIG"
@@ -114,6 +146,12 @@ excludeRequester = true
 TOML
     grep -q '^enforcement = true$' "$CONFIG" || { echo "approvals demo: could not switch policy.enforcement on; refusing to start with a rule that gates nothing" >&2; exit 1; }
     echo "approvals demo: consent required for vta/contexts/update/1.0, approver set = $(printf '%s' "$APPROVER_DID" | sed -e 's/[[:space:]]//g' -e 's/,/, /g'), enforcement on" >&2
+  fi
+  # HCP demo: the [hcp] section rendered above (hcp-config). The generated config already holds [[hcp.purposes]] (the
+  # defaults), which defines the table only implicitly, so one explicit [hcp] header after it is valid TOML.
+  if [ -s "$HCP_SECTION" ]; then
+    cat "$HCP_SECTION" >> "$CONFIG"
+    echo "hcp demo: $(grep -c '' "$HCP_SECTION") lines of [hcp] appended (management_client, client operator)" >&2
   fi
   echo "$PUBLIC_URL" > "$MARKER"
 fi

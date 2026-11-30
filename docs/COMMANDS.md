@@ -37,6 +37,11 @@ muscle memory keep working; a test fails if a script is missing from this page.
 `roles:matrix`, `roles:personas -- create <name> <role>` ([ROLES.md](ROLES.md)); `approvals:setup`, `approvals:demo`, `approver` ([APPROVALS.md](APPROVALS.md));
 `security:check`, `recipe:backend-signer`, `recipe:webcrypto-key` ([SECURITY.md](SECURITY.md)).
 
+## HCP demo
+
+`hcp:demo -- up | seed | env | grant | admins | manage | rehearse | reset | down`: the Human Context Protocol demo stack, linking Keyring and a
+rehearsal with the software stand-in ([HCP-DEMO.md](HCP-DEMO.md)).
+
 ## Plumbing (called by `up`, rarely by hand)
 
 `vta:keygen` (mint the admin key), `vta:provision -- <context>` (a new context and app identity; `ENV_FILE=.env.x` keeps several), `vtc:up` (VTC hand-off),

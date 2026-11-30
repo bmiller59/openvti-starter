@@ -28,6 +28,11 @@ services:
       CORS_ORIGINS_TOML: "${CORS_ORIGINS_TOML:-}"
       # Approvals demo (npm run approvals:setup writes this to .env): seeds a consent rule on first boot. Empty = off.
       APPROVER_DID: "${APPROVER_DID:-}"
+      # HCP demo (npm run hcp:demo, docs/HCP-DEMO.md): the VTA's [hcp] Management Client and Client Operator, set on
+      # first boot. Empty = off. Only a VTA built with the `hcp` feature reads them.
+      HCP_MANAGEMENT_CLIENT: "${HCP_MANAGEMENT_CLIENT:-}"
+      HCP_CLIENT_OPERATOR_ID: "${HCP_CLIENT_OPERATOR_ID:-}"
+      HCP_CLIENT_OPERATOR_NAME: "${HCP_CLIENT_OPERATOR_NAME:-}"
     ports:
       - "127.0.0.1:${VTA_PORT:-8100}:${VTA_PORT:-8100}"
       # The VTC shares this container's network namespace (see `vtc` below), so its

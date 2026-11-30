@@ -1,0 +1,12 @@
+{
+  "why": "The HCP demo variant (docs/HCP-DEMO.md): the VTA from VTI main at 684fc0b6, which holds the merged HCP V0 provider (A1-A9), built with the `hcp` feature. Used only with PINS_OVERLAY=pins.hcp-demo.json (images:build vta, pins:verify); npm run hcp:demo -- up runs the image it names, vta:hcp-684fc0b6. pins.json is unchanged.",
+  "note": "When a VTI release carries HCP, the demo moves to that release by a pin bump (features + hcp) and this overlay goes away.",
+  "vti": {
+    "vta": {
+      "tag": "main",
+      "ref": "684fc0b6f6eaa26f69d0ece0b2682b5bdc27f3f7",
+      "version": "hcp",
+      "features": "setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp"
+    }
+  }
+}

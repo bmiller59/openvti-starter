@@ -19,3 +19,6 @@ apps/*
 !apps/README.md
 .images/
 *.tar
+
+# HCP demo: written by npm run hcp:demo -- up for this run only (docs/HCP-DEMO.md)
+.hcp-demo.env

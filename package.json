@@ -78,6 +78,7 @@
     "recipe:backend-signer": "tsx scripts/recipes/backend-signer.ts",
     "recipe:webcrypto-key": "tsx scripts/recipes/webcrypto-key.ts",
     "tunnel:probe": "tsx scripts/tunnel-probe.ts",
+    "hcp:demo": "tsx scripts/hcp-demo.ts",
     "approvals:setup": "tsx scripts/approvals-setup.ts",
     "approvals:demo": "tsx scripts/approvals-demo.ts",
     "approver": "tsx scripts/approver.ts",
