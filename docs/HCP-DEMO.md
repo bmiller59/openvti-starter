@@ -115,7 +115,11 @@ MEDIATOR_PUBLIC_HOST=<mediator host, from .vta/tunnel.json> MEDIATOR_CORS_ALLOW_
 
 ## The nine steps
 
-The agent client reads `.hcp-demo.env`. The person's side is Keyring, or the stand-in in a rehearsal.
+The agent's side is the agent client's demo CLI, the root script `hcp:agent` (it comes with the agent client's CLI
+change). Run it from the starter root in a second terminal. It reads `HCP_VTA_DID`, `HCP_MEDIATOR_DID` and
+`HCP_MEDIATOR_URL` from `.hcp-demo.env`, keeps its agent key in `.vta/hcp-agent.seed`, and takes one question per line
+(`--ask "…"` queues one, `--qr ascii` if the terminal's QR does not scan). The person's side is Keyring, or the stand-in
+in a rehearsal.
 
 1. **Reset.** A fresh stack, seeded, with Keyring linked (above, or "Reset between passes" below).
 2. **The agent asks.** The agent client shows a QR, Keyring's HCP connect link, and a four-digit number.
