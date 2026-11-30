@@ -1,0 +1,98 @@
+{
+  "_source": "VTA hcp/entries/create/0.1 responses to a tokenless create, at VTI main 684fc0b6f: (a9Golden) vta-service/tests/it/hcp_demo.transcript.golden.txt section 5, normalised placeholders <keyring>/<vta>/<time>/urn:uuid:id-N rehydrated with fixed values; (labRun1) the 2026-11-29 local lab run pass 1 (image vta:hcp-684fc0b6), the stand-in in Keyring's place, as captured but with each DID replaced by a fake one (this repo names no concrete key). Both store the subject.id as sent.",
+  "a9Golden": {
+    "entry": {
+      "assertion": {
+        "declarationType": "person-declared"
+      },
+      "classification": {
+        "categories": [
+          "preferences"
+        ]
+      },
+      "content": {
+        "profile": "https://hcp.example/spec/content/text",
+        "value": "Prefers a window seat"
+      },
+      "id": "urn:uuid:00000000-0000-4000-8000-000000000013",
+      "record": {
+        "provenance": {
+          "assertedAt": "2026-11-29T17:43:00Z",
+          "assertedBy": {
+            "assurance": "authenticated",
+            "id": "urn:uuid:00000000-0000-4000-8000-000000000011"
+          },
+          "authorizedUnder": "did:key:z6MkFakeKeyring",
+          "recordedAt": "2026-11-29T17:43:00Z",
+          "recordedByProvider": "did:webvh:QmReplayVta000000000000000000000000000000000:vta.example",
+          "source": "person-input",
+          "submittedByClient": {
+            "id": "did:key:z6MkFakeKeyring",
+            "name": "Management Client",
+            "operator": {
+              "id": "did:key:z6MkFakeKeyring",
+              "name": "Authorizing Principal"
+            }
+          }
+        },
+        "status": "active",
+        "version": 1
+      },
+      "schema": "https://hcp.example/spec/entry/2.0",
+      "subject": {
+        "id": "urn:uuid:00000000-0000-4000-8000-000000000011"
+      },
+      "type": [
+        "ContextEntry"
+      ]
+    }
+  },
+  "labRun1": {
+    "entry": {
+      "assertion": {
+        "declarationType": "person-declared"
+      },
+      "classification": {
+        "categories": [
+          "preferences"
+        ]
+      },
+      "content": {
+        "language": "en",
+        "profile": "https://hcp.example/spec/profiles/general-context/2.0",
+        "value": "Prefers a window seat"
+      },
+      "id": "urn:uuid:71c8edd9-c51d-8d36-bdc9-21dd437378dd",
+      "record": {
+        "provenance": {
+          "assertedAt": "2026-11-29T17:43:00Z",
+          "assertedBy": {
+            "assurance": "authenticated",
+            "id": "did:key:z6MkFakeStandin"
+          },
+          "authorizedUnder": "did:key:z6MkFakeStandin",
+          "recordedAt": "2026-11-29T17:43:00Z",
+          "recordedByProvider": "did:webvh:QmFakeVta:vta.example",
+          "source": "management-client",
+          "submittedByClient": {
+            "id": "did:key:z6MkFakeStandin",
+            "name": "Management Client",
+            "operator": {
+              "id": "did:key:z6MkFakeStandin",
+              "name": "Authorizing Principal"
+            }
+          }
+        },
+        "status": "active",
+        "version": 1
+      },
+      "schema": "https://hcp.example/spec/entry/2.0",
+      "subject": {
+        "id": "did:key:z6MkFakeStandin"
+      },
+      "type": [
+        "ContextEntry"
+      ]
+    }
+  }
+}
