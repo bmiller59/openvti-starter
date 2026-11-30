@@ -215,8 +215,8 @@ run `npm run generate -w @starter/hcp-agent-client` (the generated `src/trust-ta
 - **The `useUntil` cap is a deliberate client policy, stricter than HCP.** The client applies min(response + 1 h, grant
   `expiresAt`) to every copy, the response time being the earlier of the provider's `respondedAt` and the client's own
   clock. HCP 7.6 says the grant does not cap `useUntil`; this client caps it anyway, so that nothing disclosed under a
-  grant outlives the grant. The reference provider writes response + 1 h even when the grant ends sooner; the cap
-  covers that.
+  grant outlives the grant. Since trust-tasks #1412 the reference provider applies the same cap itself; the client's
+  cap stays for a provider that does not.
 - **Resubmission and the replay record.** A provider's library may answer a re-delivered copy of an earlier
   `hcp/grants/request` from its replay record. The client never relies on it: every attempt is a new document.
 - **did:webvh logs are checked here as well as by `didwebvh-ts`.** The resolver makes its own entry checks before the

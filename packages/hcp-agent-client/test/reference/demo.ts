@@ -299,11 +299,15 @@ export class World {
         // A token issued to another client is no use from this VID (query "The access token").
         if (grant.client !== doc.issuer) return refuse("permissionDenied", NEUTRAL_DENIAL);
         if (grant.status !== "active") return refuse("hcp:invalidToken", "The access token is not valid.");
+        // The token ends at its tokenExpiresAt (hcp/grants/request "Response"), read on the injected clock.
+        if (this.clock.now() >= Date.parse(grant.tokenExpiresAt)) return refuse("hcp:invalidToken", "The access token is not valid.");
         const asked = p.categories ?? grant.categories;
         if (!grant.purposes.includes(p.purpose) || asked.some((c) => !grant.categories.includes(c))) {
           return refuse("permissionDenied", NEUTRAL_DENIAL);
         }
-        const useUntil = this.clock.plus(3600);
+        // A copy is usable for an hour, but never past the grant it was disclosed under (V0's rule).
+        const hour = this.clock.plus(3600);
+        const useUntil = hour < grant.expiresAt ? hour : grant.expiresAt; // both whole-second UTC instants
         const entries = ENTRIES.filter((e) => asked.includes(e.category))
           .slice(0, Math.min(p.maxEntries ?? 5, 20))
           .map((e) => ({
@@ -312,7 +316,8 @@ export class World {
             content: { profile: "https://hcp.example/spec/profiles/general-context/2.0", value: e.value, language: "en" },
             assertion: { declarationType: "person-declared" },
             classification: { categories: [e.category] },
-            standing: { assurance: "authenticated", confirmed: true },
+            // No entry carries a confirmation record, so none is confirmed (HCP 7.4, 3.8).
+            standing: { assurance: "authenticated", confirmed: false },
             useUntil,
           }));
         return reply({
