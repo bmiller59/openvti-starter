@@ -8,8 +8,10 @@
 //   - hcp/grants/request: held with trust-task-next-step (retryAfter 5) until the person decides; once approved, each
 //     resubmission on the thread gets the same grantId and a newly minted token, earlier tokens staying valid until
 //     the grant ends; a decline or a hold that lapsed answers permissionDenied and no grant;
-//   - hcp/entries/query: a token from another VID or a purpose the grant does not cover is permissionDenied; a revoked
-//     grant's token is hcp:invalidToken; entries are capped at the lesser of maxEntries (default 5) and 20, never
+//   - hcp/entries/query, checked in the VTA's order (VTI #2939, trust-tasks #1427): an unknown token is
+//     hcp:invalidToken whoever sends it; any token of another VID's grant, live, revoked or expired, is
+//     permissionDenied; only the owner hears hcp:invalidToken for a revoked or expired one; then a purpose the grant
+//     does not cover is permissionDenied; entries are capped at the lesser of maxEntries (default 5) and 20, never
 //     padded, each with useUntil = min(now + 1 h, the grant's expiresAt);
 //   - the revocation notice: bare type, threadId = noticeId, a fresh document per attempt; only an acknowledgement
 //     (a #response on that thread, from the VID the notice was sent to) counts as delivered.
@@ -238,8 +240,11 @@ export class A9Vta {
   private query(request: TrustTaskDocument<any>): TrustTaskDocument<any> {
     const p = request.payload;
     const grant = this.grants.find((g) => g.tokens.includes(p.accessToken));
-    if (grant === undefined || grant.revoked || Date.parse(grant.expiresAt) <= this.clock.now()) return this.refuse(request, 13, 0);
-    if (grant.client !== request.issuer) return this.refuse(request, 6); // another VID's token: permissionDenied
+    // The VTA's order since VTI #2939 (trust-tasks #1427): token, grant, binding, then tombstone and expiry, then
+    // scope. The binding comes before the token's status, so another VID learns nothing about a token's state.
+    if (grant === undefined) return this.refuse(request, 13, 0); // unknown token: hcp:invalidToken, whoever sends it
+    if (grant.client !== request.issuer) return this.refuse(request, 6); // another VID's token, live or dead: permissionDenied
+    if (grant.revoked || Date.parse(grant.expiresAt) <= this.clock.now()) return this.refuse(request, 13, 0); // the owner's dead token
     if (!grant.purposes.includes(p.purpose)) return this.refuse(request, 7);
     const response = this.template(5, `${QUERY}#response`);
     const shape = response.payload.entries[0];

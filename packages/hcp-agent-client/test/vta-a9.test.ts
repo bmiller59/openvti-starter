@@ -134,23 +134,48 @@ test("a resubmission within the hour gets a new token under the same grant; both
   assert.ok(!vta.tokenWorks(t1!) && !vta.tokenWorks(t2!));
 });
 
+/** Send a raw hcp/entries/query presenting `accessToken` from `who` (a VID the fake knows), and return the answer's code. */
+let rawQueries = 0;
+async function queryCode(vta: A9Vta, who: A9Vta["agent"], accessToken: string): Promise<string> {
+  const doc = signTrustTask(
+    { id: `urn:uuid:00000000-0000-4000-8000-${String(0xbbbb + ++rawQueries).padStart(12, "0")}`, type: "https://trusttasks.org/spec/hcp/entries/query/0.1", issuer: who.vid, recipient: vta.vta.vid, issuedAt: vta.clock.tick(), payload: { accessToken, purpose: PURPOSE, query: "seat" } },
+    who.signer,
+    { proofPurpose: "authentication", created: new Date(vta.clock.now()) },
+  );
+  const wire = await packTrustTask(doc as never, { senderVid: who.vid, receiverVid: vta.vta.vid, keys: { senderSigningKey: who.sigPriv, receiverEncryptionKey: vta.vta.encPub } });
+  const reply = (await unpackTrustTask(await vta.carrier(wire), { recipientVid: who.vid, keys: { receiverDecryptionKey: who.encPriv, senderSigningKey: vta.vta.sigPub } })).document as { payload: { code: string } };
+  return reply.payload.code;
+}
+
 test("refused: another VID's token is permissionDenied (the fake, as A9 §6), and the agent never sends a token it was not given", async () => {
   const { vta } = await granted();
   const stolen = vta.grants[0]!.tokens[0]!;
   const other = vta.otherAgent;
-  const doc = signTrustTask(
-    { id: "urn:uuid:00000000-0000-4000-8000-00000000bbbb", type: "https://trusttasks.org/spec/hcp/entries/query/0.1", issuer: other.vid, recipient: vta.vta.vid, issuedAt: vta.clock.tick(), payload: { accessToken: stolen, purpose: PURPOSE, query: "seat" } },
-    other.signer,
-    { proofPurpose: "authentication", created: new Date(vta.clock.now()) },
-  );
-  const wire = await packTrustTask(doc as never, { senderVid: other.vid, receiverVid: vta.vta.vid, keys: { senderSigningKey: other.sigPriv, receiverEncryptionKey: vta.vta.encPub } });
-  const reply = (await unpackTrustTask(await vta.carrier(wire), { recipientVid: other.vid, keys: { receiverDecryptionKey: other.encPriv, senderSigningKey: vta.vta.sigPub } })).document as { payload: { code: string } };
-  assert.equal(reply.payload.code, "permissionDenied");
+  assert.equal(await queryCode(vta, other, stolen), "permissionDenied");
   // The agent's own client presents only its own tokens: a fresh client holds none and sends nothing.
   const fresh = new HcpAgentClient({ identity: identityFromKeys(other.sigPriv, other.encPriv), provider: { vid: vta.vta.vid, signingKey: vta.vta.sigPub, encryptionKey: vta.vta.encPub }, carrier: vta.carrier });
   const before = vta.received.length;
   assert.equal((await fresh.query(vta.grants[0]!.grantId, { query: "seat", purpose: PURPOSE })).kind, "no-grant");
   assert.equal(vta.received.length, before);
+});
+
+test("binding before status (VTI #2939, trust-tasks #1427): a dead token is permissionDenied from another VID, hcp:invalidToken only from its owner", async () => {
+  // Revoked.
+  const r = await granted();
+  const revoked = r.vta.grants[0]!.tokens[0]!;
+  r.vta.revoke(r.outcome.grantId);
+  assert.equal(await queryCode(r.vta, r.vta.otherAgent, revoked), "permissionDenied");
+  assert.equal(await queryCode(r.vta, r.vta.agent, revoked), "hcp:invalidToken");
+  // Expired.
+  const e = await granted();
+  const expired = e.vta.grants[0]!.tokens[0]!;
+  e.vta.clock.advance(Date.parse(e.vta.grants[0]!.expiresAt) / 1000 - e.vta.clock.now() / 1000 + 1);
+  assert.ok(!e.vta.tokenWorks(expired));
+  assert.equal(await queryCode(e.vta, e.vta.otherAgent, expired), "permissionDenied");
+  assert.equal(await queryCode(e.vta, e.vta.agent, expired), "hcp:invalidToken");
+  // Unknown: hcp:invalidToken whoever sends it.
+  assert.equal(await queryCode(e.vta, e.vta.otherAgent, "hcp_at_never_issued"), "hcp:invalidToken");
+  assert.equal(await queryCode(e.vta, e.vta.agent, "hcp_at_never_issued"), "hcp:invalidToken");
 });
 
 test("refused: a purpose the grant does not cover is permissionDenied; the grant is kept", async () => {
