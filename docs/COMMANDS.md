@@ -27,6 +27,7 @@ muscle memory keep working; a test fails if a script is missing from this page.
 | `npm run rooms:persona -- setup` (or `create`\|`use <did>`\|`join`\|`status`) | Sealed rooms need a persona DID the VTA holds: `setup` mints one (admin key) and applies to the community as it. Saves `ROOM_PERSONA`, which every `rooms:*` command then acts as ([ROOMS.md](ROOMS.md)) |
 | `npm run tsp:ping` / `tsp:listen` | `MODE=tunnel`: TSP ping and pong / receive the credential frames the VTC pushes |
 | `npm run tsp:peer-push` | `MODE=tunnel`, live check: the default `did:peer:2` applicant receives its credential over TSP with no ping first (listener, join, approve, status; ignores `VTC_APPLICANT=did:key` in `.env`; docs/MESSAGING.md) |
+| `npm run hcp:agent` | `MODE=tunnel`, VTA built with `hcp`: the HCP demo agent (pairing QR and number, waits while the person decides, answers questions from stdin out of the person's context, prints the revocation notice). Reads `HCP_VTA_DID`, `HCP_MEDIATOR_DID`, `HCP_MEDIATOR_URL` from flags, the environment or `.hcp-demo.env` ([packages/hcp-agent-client](../packages/hcp-agent-client/README.md#demo-cli-the-v0-demos-agent)) |
 
 ## Community (VTC), more
 
