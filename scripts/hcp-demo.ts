@@ -175,7 +175,7 @@ function down(): void {
 switch (sub) {
   case "up": await up(); break;
   case "down": down(); break;
-  case "reset": down(); await up(); break;
+  case "reset": down(); console.log("reset: a fresh stack has new DIDs, empty hcp_* and a new subject id for the person; link Keyring again."); await up(); break;
   case "seed": {
     const i = args.indexOf("--file");
     let entries: readonly SeedEntry[] = DEFAULT_SEED;

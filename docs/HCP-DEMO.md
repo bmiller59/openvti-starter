@@ -153,7 +153,8 @@ npm run hcp:demo -- reset
 ```
 
 This is `down` and then `up`: a new stack with empty `hcp_*` keyspaces, the context seeded again, and new DIDs and
-hostnames. Link Keyring again after every reset. The VTA has no way to empty only its HCP data in place. Its `hcp/*`
+hostnames, and a new subject id for the person (the VTA answers it on the first create; the stand-in learns it then).
+Link Keyring again after every reset. The VTA has no way to empty only its HCP data in place. Its `hcp/*`
 tasks create, query, grant, revoke and read audit, and none of them deletes. The offline `vta` CLI has no HCP command, and
 a revoked grant keeps its records by design. So a fresh stack is the reset.
 
