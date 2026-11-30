@@ -78,13 +78,20 @@ Quick tunnels give new hostnames on every run, so every run has a new VTA DID an
 again each time. Seed before step 5: once Keyring is the Management Client, the VTA takes person-declared creates only
 from Keyring. `up` has already seeded.
 
-1. Start Keyring's lab enrolment page against this run's VTA, with this kit granting through its admin key:
+1. Start Keyring's lab enrolment page against this run's VTA, with this kit granting through its admin key. Keyring
+   blocks plain HTTP, so the phone reaches the page (port 8190) through its own HTTPS quick tunnel. In one terminal:
+   ```sh
+   cloudflared tunnel --url http://localhost:8190    # note the https://<x>.trycloudflare.com it prints
+   ```
+   In another, with that URL:
    ```sh
    . ./.hcp-demo.env
-   ENROL_VTA_DID="$HCP_VTA_DID" ENROL_LABEL="HCP demo agent" ENROL_PUBLIC_URL=http://<address the phone can reach>:8190 \
+   ENROL_VTA_DID="$HCP_VTA_DID" ENROL_LABEL="HCP demo agent" ENROL_PUBLIC_URL=https://<x>.trycloudflare.com \
      PNM_BIN="$PWD/scripts/hcp-demo-pnm" node <Keyring's enrol-page>/server.mjs
    ```
-   `scripts/hcp-demo-pnm` takes the page's `pnm acl create` arguments and runs `npm run hcp:demo -- grant`.
+   The phone opens the page at `https://<x>.trycloudflare.com`, and the enrolment offer points Keyring back at it.
+   `scripts/hcp-demo-pnm` takes the page's `pnm acl create` arguments and runs `npm run hcp:demo -- grant`. Stop the
+   tunnel (Ctrl-C) after the run; `npm run down` does not stop it.
 2. On the page, press **Add a phone**. In Keyring, scan the enrolment offer.
 3. Check that the code on both screens is the same, then press **Codes match — grant access**. The phone's DID gets an
    unrestricted admin entry for one hour (`npm run hcp:demo -- grant <did>` does the same by hand).
