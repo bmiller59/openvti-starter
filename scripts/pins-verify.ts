@@ -11,6 +11,8 @@
 //   --print-images                   print only the resolved source (pull or build) and exit; the workflow reads it
 // Each step has a hard timeout and the run stops at the first failure. Only when every step passes does it print a
 // PINS_LOG.md line to paste (it never edits files). The stack is torn down afterwards either way (`npm run down`).
+// An e2e that skips (no Chromium/Chrome on PATH) is not a pass: the gate fails there. ALLOW_E2E_SKIP=1 accepts it, goes on,
+// and says plainly that e2e was skipped (in the summary, the verdict and the PINS_LOG line).
 import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
 import { gateSteps, parseCooldown, parseImagesChoice, pullBlockers, resolveImagesSource, runGate, summarize, teardownStep, verifiedLogLine, type GateStep } from "./lib/pins-verify.js";
@@ -41,10 +43,20 @@ if (spawnSync("docker", ["info"], { stdio: "ignore", timeout: 30_000 }).status !
   console.error("Docker is not reachable (`docker info` failed); the gate cannot run. Nothing was started.");
   process.exit(2);
 }
-const { results, passed } = runGate(steps, run);
+const allowSkip = process.env.ALLOW_E2E_SKIP === "1";
+const { results, passed, skipped } = runGate(steps, run, Date.now, { allowSkip });
 run(teardownStep());
 console.log("\n" + summarize(results));
-if (!passed) { console.error("\nGate FAILED: do not log this pin change as verified."); process.exit(1); }
-console.log(`\nGate passed. Paste into PINS_LOG.md:\n\n${verifiedLogLine(pins(), new Date().toISOString().slice(0, 10), source)}\n`);
+if (!passed) {
+  const last = results[results.length - 1];
+  if (last?.skipped) console.error(`\n${last.name} was SKIPPED (no Chromium/Chrome on PATH, or the stack did not answer), which is not a pass. Install a browser (or set CHROME=/path/to/browser), or set ALLOW_E2E_SKIP=1 to accept a gate without ${last.name}.`);
+  console.error("\nGate FAILED: do not log this pin change as verified.");
+  process.exit(1);
+}
+const line = verifiedLogLine(pins(), new Date().toISOString().slice(0, 10), source, skipped);
+if (skipped.length) {
+  console.log(`\n${skipped.join(", ")} skipped (ALLOW_E2E_SKIP=1): not exercised by this run.`);
+  console.log(`Gate passed WITHOUT ${skipped.join(", ")}. Paste into PINS_LOG.md only if that is acceptable:\n\n${line}\n`);
+} else console.log(`\nGate passed. Paste into PINS_LOG.md:\n\n${line}\n`);
 const superseded = supersededHintNow();
 if (superseded) console.log(`Tip after a pin bump: ${superseded}`);
