@@ -42,6 +42,10 @@ A wrong code is refused before anything is signed **[verified]**. After an appro
 stops with "denied or lapsed" and does not ask again **[verified]**. For a test with no human, `npm run approvals:demo -- --self-approve` plays both parts
 (there is no human comparison then).
 
+**From a phone:** [`templates/hello-mobile`](../templates/hello-mobile) plays the approver. Its laptop page shows the pending request as a QR plus the match code, and the phone
+scans it, verifies it, asks for the code and a biometric, and sends the decision over REST through the laptop's dev server (`adb reverse`). It uses the same
+`.vta/approver.json` key, so it is the same protocol on a second device, not a second key the VTA was told about separately. Not tried on a phone **[unverified]**.
+
 The rule that is seeded: `vta/contexts/update/1.0` needs 1 approval from the set `demo-approvers`, requester excluded. Pending requests
 last 15 minutes and an approval 10 **[docs]**.
 

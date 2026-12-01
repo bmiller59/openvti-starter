@@ -6,12 +6,13 @@ import { join } from "node:path";
 export const STARTERS: Record<string, { run: (pkg: string) => string; what: string }> = {
   "hello-node": { run: (pkg) => `npm start -w ${pkg}`, what: "a Node script: sign in, whoami, memory put/list" },
   "hello-web": { run: (pkg) => `npm run dev -w ${pkg}`, what: "a one-button web page that calls whoami (Vite)" },
+  "hello-mobile": { run: (pkg) => `npm run dev -w ${pkg}`, what: "phone approver (Capacitor/Android or phone browser): scan a consent QR, verify, biometric, sign" },
   "inbox-verifier": { run: (pkg) => `npm run demo -w ${pkg}`, what: "a server that accepts signed documents (works offline)" },
   "web-vta-app": { run: (pkg) => `npm run dev -w ${pkg}`, what: "browser app with the status panel and an optional wallet" },
 };
 
 /** Starters whose page runs in a browser (Vite) and so talks to the VTA through the dev proxy. */
-export const BROWSER_STARTERS = ["hello-web", "web-vta-app"];
+export const BROWSER_STARTERS = ["hello-web", "hello-mobile", "web-vta-app"];
 
 /** What `npm run new` prints when it is done: the run command, and for a browser app the origin rule and its one-line override. */
 export function nextSteps(from: string, name: string, pkg: string): string {
@@ -25,6 +26,13 @@ export function nextSteps(from: string, name: string, pkg: string): string {
       `Another origin: CORS_ORIGINS_TOML='"http://localhost:4200"' npm run reset && npm run up   (this replaces the list; docs/MODES.md)`,
       `A NetworkError in the page means the stack is down or the origin is refused: npm run doctor.`,
       `Keep the "../../scripts/lib/dev-proxy.ts" import in vite.config.ts: apps/${name} sits next to templates/, so it resolves.`,
+    );
+  }
+  if (from === "hello-mobile") {
+    lines.push(
+      ``,
+      `Pocket approver: npm run approvals:setup before the stack's first boot (npm run reset first if one exists), then npm run approvals:demo in a second terminal.`,
+      `Laptop: http://localhost:5173/laptop.html. Phone (USB): adb reverse tcp:5173 tcp:5173, then http://localhost:5173. Android app: apps/${name}/README.md.`,
     );
   }
   lines.push(``, `then edit apps/${name}/src. Reset everything with npm run reset (apps/ is left alone).`);
@@ -56,13 +64,13 @@ export function renamePackage(pkgJson: string, name: string): string {
   return JSON.stringify(pkg, null, 2) + "\n";
 }
 
-/** Copy a template (skipping installed and built folders) and rename it. Returns the new package name. */
+/** Copy a template (skipping installed and built folders, and generated native projects) and rename it. Returns the new package name. */
 export function scaffold(root: string, from: string, name: string): string {
   const src = join(root, "templates", from);
   const dest = join(root, APPS_DIR, name);
   if (!existsSync(src)) throw new Error(`no template "${from}" (templates/${from} is missing).`);
   if (existsSync(dest)) throw new Error(`${APPS_DIR}/${name} already exists. Pick another name or delete that folder.`);
-  cpSync(src, dest, { recursive: true, filter: (p) => !/(^|\/)(node_modules|dist)(\/|$)/.test(p) });
+  cpSync(src, dest, { recursive: true, filter: (p) => !/(^|\/)(node_modules|dist|android|ios)(\/|$)/.test(p) });
   const pj = join(dest, "package.json");
   writeFileSync(pj, renamePackage(readFileSync(pj, "utf8"), name));
   return `${SCOPE}/${name}`;

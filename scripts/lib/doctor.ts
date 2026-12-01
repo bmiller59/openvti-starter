@@ -197,6 +197,11 @@ export function cloudflaredCheck(have: boolean): Check {
     : { level: "fail", name: "cloudflared", detail: "not on PATH (MODE=tunnel needs it)", fix: "install it: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/" };
 }
 
+/** Optional: only templates/hello-mobile on a USB phone or emulator uses adb (`adb reverse tcp:5173 tcp:5173`). Never a warning. */
+export function adbCheck(have: boolean): Check {
+  return { level: "ok", name: "adb (optional)", detail: have ? "found (for hello-mobile: adb reverse tcp:5173 tcp:5173)" : "not on PATH; only hello-mobile on an Android phone or emulator needs it (Android SDK platform-tools)" };
+}
+
 export const blocking = (cs: Check[]): Check[] => cs.filter((c) => c.level === "fail");
 
 const MARK: Record<Level, string> = { ok: "ok  ", warn: "warn", fail: "FAIL" };

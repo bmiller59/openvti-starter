@@ -1,0 +1,30 @@
+{
+  "name": "@starter/hello-mobile",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "dev:lan": "vite --port 5173 --host",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "tsx --test test/*.test.ts",
+    "android:add": "vite build && cap add android",
+    "android:sync": "vite build && cap sync android",
+    "android:run": "cap run android"
+  },
+  "dependencies": {
+    "@aparajita/capacitor-biometric-auth": "10.0.0",
+    "@starter/vta-client": "*",
+    "@capacitor-mlkit/barcode-scanning": "8.2.1",
+    "@capacitor/android": "8.5.3",
+    "@capacitor/core": "8.5.3",
+    "jsqr": "1.4.0",
+    "qrcode-generator": "2.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.3",
+    "vite": "5.4.21"
+  }
+}

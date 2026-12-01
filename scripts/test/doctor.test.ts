@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  blocking, cloudflaredCheck, viteOriginCheck, devPortCheck, dockerCheck, formatChecks, imageChecks, imagesNeeded, mediatorPortCheck, memoryCheck, nodeCheck,
+  adbCheck, blocking, cloudflaredCheck, viteOriginCheck, devPortCheck, dockerCheck, formatChecks, imageChecks, imagesNeeded, mediatorPortCheck, memoryCheck, nodeCheck,
   stackPortCheck, summary, vtiCheckout,
 } from "../lib/doctor.js";
 import { imageSpecs, imageStatus, type Docker, type ImageKind } from "../lib/images.js";
@@ -51,6 +51,12 @@ test("mediator port and cloudflared", () => {
   assert.equal(mediatorPortCheck(true).level, "fail");
   assert.equal(mediatorPortCheck(false).level, "ok");
   assert.equal(cloudflaredCheck(false).level, "fail");
+});
+
+test("adb is optional: never a warning or a failure, and says who needs it", () => {
+  assert.equal(adbCheck(true).level, "ok");
+  assert.equal(adbCheck(false).level, "ok");
+  assert.match(adbCheck(false).detail, /only hello-mobile/);
 });
 
 const specs = imageSpecs(pins());
