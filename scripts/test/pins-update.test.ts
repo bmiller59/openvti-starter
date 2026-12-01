@@ -60,7 +60,7 @@ test("blockers: dirty tree, split commits, missing tag, downgrade, bad schema, u
   assert.match(plan({ pins: real(), lsRemote: () => upstream("0.99.0", "0.40.0"), vtaTag: "vta-service-v9.9.9", ...clean }).blockers.join(), /vta-service-v9\.9\.9 not found/);
   assert.match(plan({ pins: real(), lsRemote: () => "", ...clean }).blockers.join(), /no vta-service-v/);
   const down = plan({ pins: real(), lsRemote: () => ls([["vta-service-v0.50.0", A], ["vtc-service-v0.10.0", A]]), ...clean });
-  assert.match(down.blockers.join(), /vta 0\.83\.0 -> 0\.50\.0 is a downgrade/);
+  assert.match(down.blockers.join(), new RegExp(`vta ${real().vti.vta.version.replaceAll(".", "\\.")} -> 0\\.50\\.0 is a downgrade`));
   assert.deepEqual(plan({ pins: real(), lsRemote: () => ls([["vta-service-v0.50.0", A], ["vtc-service-v0.10.0", A]]), allowDowngrade: true, ...clean }).blockers, []);
   const bad = real(); bad.vti.vta.ref = "x";
   assert.match(plan({ pins: bad, lsRemote: () => upstream("0.99.0", "0.40.0"), ...clean }).blockers.join(), /schema/);
@@ -76,19 +76,19 @@ test("a tag that moved upstream (same version, different commit) is a blocker", 
 
 test("mediator: by tag (resolved upstream), by commit with a version, and refusals", () => {
   const p = real();
-  const lsr = (repo: string) => repo === p.messaging.mediator.repo ? ls([["v0.49.0", B]]) : upstream("0.99.0", "0.40.0");
-  const byTag = plan({ pins: p, lsRemote: lsr, mediator: { ref: "v0.49.0" }, ...clean });
-  assert.deepEqual(byTag.mediator, { ref: B, version: "0.49.0" });
+  const lsr = (repo: string) => repo === p.messaging.mediator.repo ? ls([["v0.98.0", B]]) : upstream("0.99.0", "0.40.0");
+  const byTag = plan({ pins: p, lsRemote: lsr, mediator: { ref: "v0.98.0" }, ...clean });
+  assert.deepEqual(byTag.mediator, { ref: B, version: "0.98.0" });
   assert.match(plan({ pins: p, lsRemote: lsr, mediator: { ref: "v0.99.0" }, ...clean }).blockers.join(), /mediator tag v0\.99\.0 not found/);
   assert.match(plan({ pins: p, lsRemote: lsr, mediator: { ref: B }, ...clean }).blockers.join(), /--mediator-version/);
-  assert.equal(plan({ pins: p, lsRemote: lsr, mediator: { ref: B, version: "0.49.0" }, ...clean }).mediator?.version, "0.49.0");
+  assert.equal(plan({ pins: p, lsRemote: lsr, mediator: { ref: B, version: "0.98.0" }, ...clean }).mediator?.version, "0.98.0");
   assert.match(plan({ pins: p, lsRemote: lsr, mediator: { ref: "main" }, ...clean }).blockers.join(), /neither/);
   assert.match(plan({ pins: p, lsRemote: lsr, mediator: { ref: B, version: "0.40.0" }, ...clean }).blockers.join(), /downgrade/);
 });
 
 test("applyPlan rewrites only the pinned keys, keeps the file's formatting, and stays valid", () => {
   const p = real();
-  const pl = plan({ pins: p, lsRemote: (r) => r === p.messaging.mediator.repo ? ls([["v0.49.0", B]]) : upstream("0.99.0", "0.40.0"), mediator: { ref: "v0.49.0" }, ...clean });
+  const pl = plan({ pins: p, lsRemote: (r) => r === p.messaging.mediator.repo ? ls([["v0.98.0", B]]) : upstream("0.99.0", "0.40.0"), mediator: { ref: "v0.98.0" }, ...clean });
   const out = applyPlan(text, pl, "2030-01-02");
   const n = JSON.parse(out) as Pins;
   assert.equal(n.vti.vta.tag, "vta-service-v0.99.0");
@@ -97,7 +97,7 @@ test("applyPlan rewrites only the pinned keys, keeps the file's formatting, and 
   assert.equal(n.vti.pinnedOn, "2030-01-02");
   assert.match(n.vti.why, /UNVERIFIED/);
   assert.equal(n.messaging.mediator.ref, B);
-  assert.equal(n.messaging.mediator.version, "0.49.0");
+  assert.equal(n.messaging.mediator.version, "0.98.0");
   assert.equal(n.updated, "2030-01-02");
   // untouched: features, redis, npm, images, the inline platforms array
   assert.deepEqual({ ...n.vti.vta, tag: "", ref: "", version: "" }, { ...p.vti.vta, tag: "", ref: "", version: "" });
@@ -142,7 +142,7 @@ test("pins:verify gate: ordered bounded steps, stops at the first failure, summa
   assert.deepEqual(ran2, ["images:build", "up", "e2e"]);
   assert.match(summarize(bad.results), /TIMEOUT\s+e2e/);
   const line = verifiedLogLine(real(), "2030-01-02");
-  assert.match(line, /^- \*\*2030-01-02\*\* · Pins verified: VTA `vta-service-v0\.83\.0`/);
+  assert.ok(line.startsWith(`- **2030-01-02** · Pins verified: VTA \`${real().vti.vta.tag}\``), line);
   assert.ok(!line.includes("UNVERIFIED"));
 });
 

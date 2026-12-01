@@ -120,7 +120,7 @@ test("VTC public-profile transports must be advertised AND serviceable", () => {
 test("pins carry the mediator, the VTA feature list with tsp, and the build files agree", () => {
   const p = pins();
   assert.match(p.messaging.mediator.ref, /^[0-9a-f]{40}$/);
-  assert.equal(p.messaging.mediator.version, "0.48.0");
+  assert.equal(p.messaging.mediator.version, "0.57.0");
   assert.ok(p.messaging.mediator.features.split(",").includes("tsp"));
   assert.ok(p.vti.vta.features!.split(",").includes("tsp"));
   assert.match(read("docker/mediator.Dockerfile"), /ARG MEDIATOR_REF\b/);
@@ -147,6 +147,8 @@ test("entrypoints are valid sh and say what tunnel mode is", () => {
   assert.match(m, /^public_url = "https:\/\/\$MEDIATOR_HOST"$/m, "the did:webvh is bound to the mediator's tunnel host");
   assert.match(m, /sed -i "s\|\^did_web_self_hosted = /, "the self-hosted DID log path is made absolute (mediator-setup writes a working-dir path)");
   assert.match(m, /grep -q "\^did_web_self_hosted = /, "and the patch is checked");
+  assert.match(m, /^\[secrets\]\nstorage = "file:\/\/\$CONF\/mediator-secrets\.json"\n(#.*\n)*allow_plaintext_file = true$/m,
+    "mediator-setup 0.57+ refuses a plaintext file store for a server deployment unless the recipe accepts it explicitly");
   assert.match(read("vta-entrypoint.sh"), /refusing to start: this volume was set up for/);
   // local mode must still render the old config
   assert.match(read("vta-entrypoint.sh"), /MESSAGING_TOML='kind = "skip"'/);

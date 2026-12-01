@@ -186,7 +186,7 @@ npm run dev -w @starter/tsp-ping   # the same in a browser: http://localhost:300
 docker compose logs vta | grep -E "tsp|trust-task"     # what the VTA did with it
 ```
 
-With the pinned images (mediator 0.48.0) you should see the client log in, send, and end with `pong from the VTA ... nonce echoed` (the page shows the same verdict). That is **verified** in tunnel mode.
+With the pinned images (mediator 0.57.0, run in tunnel mode on 2026-11-28 with `npm run tsp:ping`; the page was last run with 0.48.0) you should see the client log in, send, and end with `pong from the VTA ... nonce echoed` (the page shows the same verdict). That is **verified** in tunnel mode.
 In the VTA log you see `TSP trust-task dispatched ... status=200 OK`. Try `npm run tsp:ping -- --throwaway` (a DID the VTA does not know: 403) and the page with the credential field cleared.
 If you use an older mediator image (`MEDIATOR_IMAGE`) the ping times out and the VTA log says `failed to send TSP reply ... unsupported TSP major version`: that mediator does not read TSP 1.0 ([MESSAGING.md](MESSAGING.md)).
 

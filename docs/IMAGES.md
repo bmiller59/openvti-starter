@@ -5,7 +5,7 @@ Part of the [docs index](README.md). Pins and drift checks: [PINS.md](PINS.md).
 > **Current state, plainly.** Prebuilt, multi-arch (amd64 and arm64) images of the VTA, VTC and mediator are published at `ghcr.io/bmiller59`
 > (`vta`, `vtc`, `mediator`), built by this repository's images workflow (real runs of 2026-11-20, [PINS_LOG.md](../PINS_LOG.md)).
 > The packages are public and were observed to pull anonymously, and `npm run images:verify` reported VERIFIED for all three (details in [VERIFY.md](VERIFY.md)).
-> `pins.json` `images.available` is `true` and records each image's index digest, so **the default path is to pull**: `npm run images:pull`, then `npm run up`.
+> `pins.json` `images.available` is `false` right now: the 0.89/0.37 pin (and mediator 0.57.0) is not published yet, so the digests are `null` and `IMAGES=auto` builds locally. Once the workflow runs and the digests are recorded it is `true` again, and **the default path is to pull**: `npm run images:pull`, then `npm run up`.
 > **Building locally stays supported** as the fallback (`npm run setup`; for an unsupported architecture, no network, or to see the build) and is the only path for a pin that has not been published yet.
 > Setting `images.available` back to `false` makes `IMAGES=auto` behave like `IMAGES=local` again (use `<name>:local`, never pull).
 
@@ -65,7 +65,7 @@ To get images without building them yourself, a colleague with the same CPU arch
 
 1. `VTA_IMAGE` / `VTC_IMAGE` / `MEDIATOR_IMAGE` set: that exact image, nothing else is tried.
 2. `IMAGES=local`, **or `IMAGES` unset/`auto` while `images.available` is `false`**: only the locally built `<name>:local`. Never touches the network.
-3. `IMAGES=auto` while `images.available` is `true` (**today**): the pinned registry image if it is already here, else a local build if you have one, else it **pulls** the pinned registry image (by digest).
+3. `IMAGES=auto` while `images.available` is `true` (the usual state; `false` today until the 0.89/0.37 pin is published): the pinned registry image if it is already here, else a local build if you have one, else it **pulls** the pinned registry image (by digest).
 4. `IMAGES=registry`: the pinned registry image only (pulled if absent), no fallback to a local build. It also works while `images.available` is `false` (for a fork's or a private registry; `docker login ghcr.io` first if it needs one).
 
 | Variable | Effect |
@@ -100,7 +100,7 @@ trustworthy as whoever made it ([VERIFY.md](VERIFY.md)). By hand the same thing 
 
 Other projects and sessions on the same machine may run these images (a different compose project, a script, a test stack). The contract:
 
-- **Reference the unique version-ref tag or the digest**, e.g. `vta:0.83.0-3ee07a12` or `ghcr.io/bmiller59/vta@sha256:...`. Never reference `:local`: it means "whatever this kit last built here" and moves on every build. The bare `<ref8>` tag is stable for a pin too, but the version-ref tag says what it is.
+- **Reference the unique version-ref tag or the digest**, e.g. `vta:0.89.0-8e483b26` or `ghcr.io/bmiller59/vta@sha256:...`. Never reference `:local`: it means "whatever this kit last built here" and moves on every build. The bare `<ref8>` tag is stable for a pin too, but the version-ref tag says what it is.
 - **The kit never retags, removes or restarts anything a container uses.** `images:pull` and `images:build` leave a tag alone whose image any container (running or stopped, any project) uses, and say who uses it; `npm run clean` refuses such images and never considers images without the kit's labels; `npm run down`, `reset` and `pins:verify` name this checkout's own compose project explicitly (`docker compose -p <project>`) so they only touch its containers and volumes (a test checks that no script calls `docker compose` without it, and that nothing removes containers by name pattern). `--force` on `images:build` and `images:pull` is the one deliberate override.
 - **On a pin bump** a new tag pair appears (`<name>:<new ref8>`, `<name>:<new version>-<new ref8>`) next to the old ones. The old tags stay until `npm run clean -- images --apply`, and even then only when no container uses them. A consumer that references its own tag keeps working; to adopt the new pin, change its reference to the new version-ref tag or digest and recreate its containers yourself.
 
@@ -138,15 +138,15 @@ Everything below is how the prebuilt images work now that `images.available` is 
 `pins.json` stays the single source of truth. Every image has two tags, both derived from its pin (one helper, `scripts/lib/image-tags.ts`, used by `images:build`, `images:pull` and `npm run clean`):
 
 - `<ref8>`: the first 8 characters of the pinned upstream commit.
-- `<version>-<ref8>`: the pinned version plus that, e.g. `0.83.0-3ee07a12`.
+- `<version>-<ref8>`: the pinned version plus that, e.g. `0.89.0-8e483b26`.
 
 There is **no `latest`**: a moving tag defeats pinning. The digest in `pins.json` is the verified reference; tags are labels for people.
 
 | Image | Name | Pin | Tags | Registry example |
 |---|---|---|---|---|
-| VTA | `vta` | `vti.vta` (0.83.0) | `3ee07a12`, `0.83.0-3ee07a12` | `ghcr.io/bmiller59/vta:0.83.0-3ee07a12` |
-| VTC | `vtc` | `vti.vtc` (0.31.0) | `3ee07a12`, `0.31.0-3ee07a12` | `ghcr.io/bmiller59/vtc:0.31.0-3ee07a12` |
-| mediator | `mediator` | `messaging.mediator` (0.48.0) | `e6e2c636`, `0.48.0-e6e2c636` | `ghcr.io/bmiller59/mediator:0.48.0-e6e2c636` |
+| VTA | `vta` | `vti.vta` (0.89.0) | `8e483b26`, `0.89.0-8e483b26` | `ghcr.io/bmiller59/vta:0.89.0-8e483b26` |
+| VTC | `vtc` | `vti.vtc` (0.37.0) | `8e483b26`, `0.37.0-8e483b26` | `ghcr.io/bmiller59/vtc:0.37.0-8e483b26` |
+| mediator | `mediator` | `messaging.mediator` (0.57.0) | `f00e34d5`, `0.57.0-f00e34d5` | `ghcr.io/bmiller59/mediator:0.57.0-f00e34d5` |
 
 Where each tag exists:
 
