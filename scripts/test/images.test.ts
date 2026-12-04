@@ -268,13 +268,15 @@ test("pullTarget: a recorded digest is always pulled by digest; --by-digest refu
 
 // --- images.available (pins.json): the single switch --------------------------------------------------------
 
-test("pins.json: images.available is a boolean (true: the 0.83/0.31 pin is published under the new names) with a one-line why", () => {
+test("pins.json: images.available is a boolean with a one-line why; true needs recorded digests, false (unpublished pin) allows null ones", () => {
   const i = pins().images;
   assert.equal(typeof i.available, "boolean");
-  assert.equal(i.available, true, "true only after publish, public packages, recorded digests and images:verify");
   assert.ok(i.why.length > 20 && !i.why.includes("\n"));
-  assert.equal(imagesAvailable(pins()), true);
-  for (const k of ["vta", "vtc", "mediator"] as const) assert.match(i[k].digest ?? "", /^sha256:[0-9a-f]{64}$/, `${k}: the digest recorded from the publish`);
+  assert.equal(imagesAvailable(pins()), i.available);
+  for (const k of ["vta", "vtc", "mediator"] as const) {
+    if (i.available) assert.match(i[k].digest ?? "", /^sha256:[0-9a-f]{64}$/, `${k}: available=true needs the digest recorded from the publish`);
+    else assert.ok(i[k].digest === null || /^sha256:[0-9a-f]{64}$/.test(i[k].digest!), `${k}: digest is null (unpublished) or well formed`);
+  }
   assert.deepEqual(availabilityProblems(pins()), []);
 });
 

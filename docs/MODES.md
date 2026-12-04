@@ -182,7 +182,7 @@ shared beyond the run. The status panel's Mode row (card 1) says the same in sho
 
 ## Images and pins
 
-`pins.json` records the mediator (affinidi-messaging-mediator commit `e6e2c636`, tag v0.48.0, features `tsp,secrets-aws`), the redis tag, and the
+`pins.json` records the mediator (affinidi-messaging-mediator commit `f00e34d5`, tag v0.57.0, features `tsp,secrets-aws`), the redis tag, and the
 VTA build features. Two changes to the images you already know:
 
 - **The VTA image must be built with `tsp`.** The VTI Dockerfile's default feature list has none, and then the VTA refuses

@@ -20,8 +20,8 @@
       "service": "vtc-service"
     },
     "pinnedOn": "2026-12-04",
-    "why": "Advanced to vta-service-v0.95.0 and vtc-service-v0.43.0 (commit 2c5ecbc1) by npm run pins:update. UNVERIFIED: the gate (docs/PINS.md) has not been run yet.",
-    "note": "Both pins are release commit 2c5ecbc1. UNVERIFIED: the gate has not been run (not MODE=local, MODE=tunnel or farm:*); see PINS_LOG.md and docs/PINS.md."
+    "why": "Advanced to vta-service-v0.95.0 and vtc-service-v0.43.0 (commit 2c5ecbc1) by npm run pins:update. Verified by npm run pins:verify, MODE=local, 2026-12-04 (PINS_LOG.md); images not yet published.",
+    "note": "Both pins are release commit 2c5ecbc1. Gate passed in MODE=local on 2026-12-04 (not MODE=tunnel, not farm:*): see PINS_LOG.md and docs/PINS.md."
   },
   "messaging": {
     "pinnedOn": "2026-12-04",
