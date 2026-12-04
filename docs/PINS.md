@@ -64,7 +64,7 @@ For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` und
 
 | What | Pin | Why |
 |---|---|---|
-| `mediator` | affinidi-messaging-mediator `f00e34d5` (tag v0.57.0; pins.json is authoritative), features `tsp,secrets-aws` | Advanced from v0.48.0 (`e6e2c636`) on 2026-12-04 with the VTA/VTC; **not yet run in MODE=tunnel** with VTA 0.95.0 (the earlier pins were: v0.48.0 for VTA 0.72.0, v0.45.0 `7e378c03` for VTA 0.65.0); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
+| `mediator` | affinidi-messaging-mediator `f00e34d5` (tag v0.57.0; pins.json is authoritative), features `tsp,secrets-aws` | Advanced from v0.48.0 (`e6e2c636`) on 2026-12-04 with the VTA/VTC; run in MODE=tunnel with VTA 0.95.0 on 2026-12-04 (see PINS_LOG.md; it needs `allow_plaintext_file = true` in the mediator recipe) (the earlier pins were: v0.48.0 for VTA 0.72.0, v0.45.0 `7e378c03` for VTA 0.65.0); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
 | `redis` | `7.4.6-alpine` | In-memory queue store for the mediator. |
 | `cloudflared` | validated 2024.6.1 (host binary, not pinned) | Quick tunnels. |
 | VTA build features | `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp` | The VTI default has no `tsp`; the VTA then refuses `services.tsp = true`. `hcp` (HCP disclosure and audit routes) was added with 0.95.0. |
