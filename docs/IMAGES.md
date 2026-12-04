@@ -146,7 +146,7 @@ There is **no `latest`**: a moving tag defeats pinning. The digest in `pins.json
 |---|---|---|---|---|
 | VTA | `vta` | `vti.vta` (0.95.0) | `2c5ecbc1`, `0.95.0-2c5ecbc1` | `ghcr.io/bmiller59/vta:0.95.0-2c5ecbc1` |
 | VTC | `vtc` | `vti.vtc` (0.43.0) | `2c5ecbc1`, `0.43.0-2c5ecbc1` | `ghcr.io/bmiller59/vtc:0.43.0-2c5ecbc1` |
-| mediator | `mediator` | `messaging.mediator` (0.57.0) | `f00e34d5`, `0.57.0-f00e34d5` | `ghcr.io/bmiller59/mediator:0.57.0-f00e34d5` (not published yet: digests are `null`) |
+| mediator | `mediator` | `messaging.mediator` (0.57.0) | `f00e34d5`, `0.57.0-f00e34d5` | `ghcr.io/bmiller59/mediator:0.57.0-f00e34d5` (published 2026-12-04; digest in `pins.json`) |
 
 Where each tag exists:
 
@@ -171,7 +171,7 @@ Migration and deprecation path:
 - New names are introduced first; **nothing removes the old ones automatically.** Other projects may still reference `vta-buildathon:...` locally or `ghcr.io/bmiller59/vta-buildathon` in the registry, so the old names keep working until the owner decides.
 - The old packages `ghcr.io/bmiller59/*-buildathon` stay in the registry until the owner deletes them by hand (GitHub, Packages, Package settings, Delete). The kit never deletes a package.
 - The old local names (`*-buildathon:<tag>`, only images carrying the kit labels) are listed by `npm run clean -- images` as "legacy name" candidates, removed only with that explicit scope plus `--apply`, one tag at a time, and only when no container (running or stopped, any project) uses them. A plain `npm run clean` only lists them.
-- The packages were created by the 2026-11-20 publish of the 0.83/0.31 pin and are public (checked anonymously); the 0.95/0.43 pin is not published yet. A new GHCR package starts private, so a fork sets it public once (organiser step, see "What an organiser does"). Setting `pins.json` `images.available` to false makes the kit build locally.
+- The packages were created by the 2026-11-20 publish of the 0.83/0.31 pin and are public (checked anonymously); the 0.95/0.43 pin was published on 2026-12-04 and is public too. A new GHCR package starts private, so a fork sets it public once (organiser step, see "What an organiser does"). Setting `pins.json` `images.available` to false makes the kit build locally.
 
 ### Checks
 
