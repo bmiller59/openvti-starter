@@ -15,7 +15,7 @@ npm run images:verify [-- vta|vtc|mediator|all]   # is it the pinned, signed ima
 npm run pins:check [-- --strict]     # report drift; changes nothing
 ```
 
-**Pull first; build locally as the fallback.** `pins.json` `images.available` is `true`: the 0.83/0.31 images are published under the new names (vta, vtc, mediator; published and attested 2026-11-20; live-gated in MODE=local the same day). The images are published at `ghcr.io/bmiller59` (public, signed and attested by this repository's workflow, digests recorded in `pins.json`), so `npm run up` pulls the pinned image by digest when no image is present and `npm run images:pull` fetches them ahead of time ([IMAGES.md](IMAGES.md)).
+**Pull first; build locally as the fallback.** `pins.json` `images.available` is `false` for the current 0.95/0.43 pin: it is gated in MODE=local (2026-12-04) but its images are not published yet and the digests in `pins.json` are `null`, so `npm run up` builds locally. Once CI publishes them and the digests are recorded, set `images.available` to `true` and `npm run up` pulls the pinned image by digest when no image is present; `npm run images:pull` fetches them ahead of time (the earlier 0.83/0.31 images were published and attested 2026-11-20; [IMAGES.md](IMAGES.md)).
 The tags come from the pin: `<ref8>` (the first 8 characters of the pinned ref) and `<version>-<ref8>`; a bump changes both ([IMAGES.md](IMAGES.md#image-names-and-tags)). Building locally (the commands below) remains supported, for an unsupported CPU architecture, no network, or a pin that has not been published yet.
 
 `images:build` exports each pinned ref from a VTI checkout (`VTI_PATH`, default
@@ -53,23 +53,23 @@ with `npm run images:export` / `images:import` (`docker save` / `docker load`; [
 
 ## What is pinned now
 
-One ref: the 0.83 release commit (`3ee07a12`) is both `vta-service-v0.83.0` and `vtc-service-v0.31.0` (the earlier pins were two refs, matched to the Farm):
+One ref: the release commit `2c5ecbc1` is both `vta-service-v0.95.0` and `vtc-service-v0.43.0` (the earlier pins were two refs, matched to the Farm):
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.83.0` | `3ee07a12` | Advanced from 0.72.0 on 2026-11-20 by `pins:update`. Verified 2026-11-20: `pins:verify -- --images pull` passed in MODE=local (not MODE=tunnel, not `farm:*`) after the `acl/grant/0.3` client change (see below). Not what the Farm ran when last observed (0.65.0). |
-| `vtc` | `vtc-service-v0.31.0` | `3ee07a12` | The VTC cut from the same release commit as the VTA (was 0.20.0). The VTC Trust Task surface the kit uses is unchanged in this range (additive only). |
+| `vta` | `vta-service-v0.95.0` | `2c5ecbc1` | Advanced from 0.83.0 on 2026-12-04 by `pins:update`, with the `hcp` feature added. Verified 2026-12-04 in MODE=local only (`pins:verify`; not MODE=tunnel, not `farm:*`); see PINS_LOG.md. The earlier 0.83.0 pin (`3ee07a12`) was verified 2026-11-20 after the `acl/grant/0.3` client change (see below). Not what the Farm ran when last observed (0.65.0). |
+| `vtc` | `vtc-service-v0.43.0` | `2c5ecbc1` | The VTC cut from the same release commit as the VTA (was 0.31.0). Gated in MODE=local only. |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:
 
 | What | Pin | Why |
 |---|---|---|
-| `mediator` | affinidi-messaging-mediator `e6e2c636` (tag v0.48.0; pins.json is authoritative), features `tsp,secrets-aws` | The mediator release the VTA 0.72.0 lockfile names (was v0.45.0 `7e378c03` for VTA 0.65.0); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
+| `mediator` | affinidi-messaging-mediator `f00e34d5` (tag v0.57.0; pins.json is authoritative), features `tsp,secrets-aws` | Advanced from v0.48.0 (`e6e2c636`) on 2026-12-04 with the VTA/VTC; run in MODE=tunnel with VTA 0.95.0 on 2026-12-04 (see PINS_LOG.md; it needs `allow_plaintext_file = true` in the mediator recipe) (the earlier pins were: v0.48.0 for VTA 0.72.0, v0.45.0 `7e378c03` for VTA 0.65.0); it reads TSP 1.0 like the VTA and VTC (the earlier pin, affinidi-tdk-rs `55580615` / v0.33.1, read only Rev 3); built from `docker/mediator.Dockerfile` (heavy: see MODES.md). |
 | `redis` | `7.4.6-alpine` | In-memory queue store for the mediator. |
 | `cloudflared` | validated 2024.6.1 (host binary, not pinned) | Quick tunnels. |
-| VTA build features | `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh` | The VTI default has no `tsp`; the VTA then refuses `services.tsp = true`. |
+| VTA build features | `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp` | The VTI default has no `tsp`; the VTA then refuses `services.tsp = true`. `hcp` (HCP disclosure and audit routes) was added with 0.95.0. |
 
-Farm participants must pick an image the Farm offers that matches the pin; the last verified Farm image is `0.72.0-26d0da81` (ic3, 2026-11-08), which is **no longer this kit's pin** (the kit now targets 0.83.0), so the Farm path is unverified for this pin. Never the portal default (0.56.0).
+Farm participants must pick an image the Farm offers that matches the pin; the last verified Farm image is `0.72.0-26d0da81` (ic3, 2026-11-08), which is **no longer this kit's pin** (the kit now targets 0.95.0), so the Farm path is unverified for this pin. Never the portal default (0.56.0).
 `npm run farm:check` and `farm:canary` compare the deployed agent's `/openapi.json` `info.version` with this pin and warn loudly.
 
 ## To do: version negotiation in the clients

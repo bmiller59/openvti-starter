@@ -1,35 +1,35 @@
 {
-  "updated": "2026-11-20",
+  "updated": "2026-12-04",
   "note": "Pins are the versions this kit was last validated against. Advance only deliberately via the procedure in docs/PINS.md, and log why in PINS_LOG.md. npm versions are exact (see .npmrc) and package-lock.json is committed.",
   "vti": {
     "repo": "https://github.com/OpenVTC/verifiable-trust-infrastructure",
     "vta": {
       "image": "vta",
-      "tag": "vta-service-v0.83.0",
-      "ref": "3ee07a12291c6e08b254bb1cff18d19865f79057",
-      "version": "0.83.0",
+      "tag": "vta-service-v0.95.0",
+      "ref": "2c5ecbc1757857942c1a1492cfb75634dff3b31f",
+      "version": "0.95.0",
       "service": "vta-service",
-      "features": "setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh",
-      "featuresNote": "The VTI Dockerfile default has no `tsp`, and the VTA then refuses services.tsp = true (MODE=tunnel). images:build passes this list as the FEATURES build arg for every VTA image, so one image serves all modes."
+      "features": "setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp",
+      "featuresNote": "The VTI Dockerfile default has no `tsp`, and the VTA then refuses services.tsp = true (MODE=tunnel). images:build passes this list as the FEATURES build arg for every VTA image, so one image serves all modes. `hcp` is appended for the first demo (the HCP disclosure and audit routes); the image label org.buildathon.vta-features must equal this list."
     },
     "vtc": {
       "image": "vtc",
-      "tag": "vtc-service-v0.31.0",
-      "ref": "3ee07a12291c6e08b254bb1cff18d19865f79057",
-      "version": "0.31.0",
+      "tag": "vtc-service-v0.43.0",
+      "ref": "2c5ecbc1757857942c1a1492cfb75634dff3b31f",
+      "version": "0.43.0",
       "service": "vtc-service"
     },
-    "pinnedOn": "2026-11-20",
-    "why": "Advanced to vta-service-v0.83.0 and vtc-service-v0.31.0 (commit 3ee07a12) by npm run pins:update. Verified by npm run pins:verify -- --images pull, MODE=local, 2026-11-20 (PINS_LOG.md); the images are published and attested.",
-    "note": "Both pins are release commit 3ee07a12. Gate passed in MODE=local (not MODE=tunnel, not farm:*): see PINS_LOG.md and the bump notes in docs/PINS.md."
+    "pinnedOn": "2026-12-04",
+    "why": "Advanced to vta-service-v0.95.0 and vtc-service-v0.43.0 (commit 2c5ecbc1) by npm run pins:update. Verified by npm run pins:verify, MODE=local, 2026-12-04 (PINS_LOG.md); images not yet published.",
+    "note": "Both pins are release commit 2c5ecbc1. Gate passed in MODE=local on 2026-12-04 (not MODE=tunnel, not farm:*): see PINS_LOG.md and docs/PINS.md."
   },
   "messaging": {
-    "pinnedOn": "2026-10-29",
+    "pinnedOn": "2026-12-04",
     "mediator": {
       "image": "mediator",
       "repo": "https://github.com/affinidi/affinidi-messaging-mediator",
-      "ref": "e6e2c63654bb43bb7feb732834702cd940b2bcce",
-      "version": "0.48.0",
+      "ref": "f00e34d50d3e495da9fe9025e60ebb5e83787196",
+      "version": "0.57.0",
       "features": "tsp,secrets-aws",
       "service": "affinidi-messaging-mediator"
     },
@@ -41,11 +41,11 @@
       "validated": "2024.6.1",
       "note": "Host binary on PATH (not pinned by this repo); quick tunnels only. Validated with this version in the tunnel spike."
     },
-    "why": "MODE=tunnel (docs/MODES.md): the mediator and the VTA/VTC messaging setup were built against this mediator tag (v0.48.0, built with tsp; the mediator lives in its own repository since 0.42, the same version the VTA 0.72.0 lockfile names). Advanced from v0.45.0 on 2026-11-04 with the VTA/VTC; see PINS_LOG.md for what was re-verified. Build it with `npm run images:build mediator`.",
+    "why": "MODE=tunnel (docs/MODES.md): the mediator and the VTA/VTC messaging setup were built against this mediator tag (v0.57.0, built with tsp; the mediator lives in its own repository since 0.42, advanced from v0.48.0 on 2026-12-04 with the VTA/VTC; UNVERIFIED: no MODE=tunnel run with VTA 0.95.0 yet, see PINS_LOG.md). Build it with `npm run images:build mediator`.",
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {
-    "available": true,
+    "available": false,
     "why": "Published and attested on 2026-11-20 under the new names (vta, vtc, mediator): the 0.83/0.31 pin (commit 3ee07a12) from images.yml runs 44840698581, 44844039325 and 44847338146, public on GHCR, digests recorded here and images:verify VERIFIED all three. Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).",
     "registry": "ghcr.io/bmiller59",
     "platforms": ["linux/amd64", "linux/arm64"],
@@ -56,9 +56,9 @@
       "issuer": "https://token.actions.githubusercontent.com",
       "note": "Who must have built and signed the published images: this repository's images workflow, via GitHub OIDC. `npm run images:verify` checks exactly this (GitHub attestation and cosign signature). A fork that publishes its own images sets IMAGE_REGISTRY and VERIFY_REPO. The workflow's first real runs were on 2026-11-20 (PINS_LOG.md); what images:verify reported is recorded in docs/VERIFY.md."
     },
-    "vta": { "digest": "sha256:d86f5f074f97477d2c980f2db4af464a876a51f1dd1135d8fbd5011611f2242f" },
-    "vtc": { "digest": "sha256:65db9357d15755062d62e29cee377c5ac4f4d24b36d97f971f8c7ee42190f3f5" },
-    "mediator": { "digest": "sha256:69ef5649a5c2d7190505aca82fa72a29a70df0325e1b2c171abdda01baacf8bc" }
+    "vta": { "digest": null },
+    "vtc": { "digest": null },
+    "mediator": { "digest": null }
   },
   "farm": {
     "observedOn": "2026-10-29T18:38Z",

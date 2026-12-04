@@ -159,9 +159,14 @@ test("pins-gate workflow: the final job passes only on gate success, or skip whe
   assert.equal(decide("failure", "", "skipped"), 1);
 });
 
-test("the committed pins.json (0.83/0.31 published and gated in MODE=local): digests are recorded, so nothing blocks a pull by digest", () => {
+test("the committed pins.json: the images switch and the recorded digests agree on pull vs build", () => {
   const p = real();
-  assert.equal(p.images.available, true);
-  assert.equal(resolveImagesSource(p, "auto").source, "pull");
-  assert.equal(pullBlockers(p).length, 0); // vta and vtc digests are recorded
+  const digested = (["vta", "vtc"] as const).every((k) => p.images[k].digest !== null);
+  if (p.images.available) {
+    assert.equal(resolveImagesSource(p, "auto").source, "pull");
+    assert.ok(digested, "available=true needs the vta and vtc digests");
+    assert.equal(pullBlockers(p).length, 0);
+  } else {
+    assert.equal(resolveImagesSource(p, "auto").source, "build"); // unpublished pin: build locally, never pull
+  }
 });
