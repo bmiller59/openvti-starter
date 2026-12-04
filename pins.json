@@ -45,10 +45,13 @@
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {
-    "available": false,
-    "why": "Published and attested on 2026-11-20 under the new names (vta, vtc, mediator): the 0.83/0.31 pin (commit 3ee07a12) from images.yml runs 44840698581, 44844039325 and 44847338146, public on GHCR, digests recorded here and images:verify VERIFIED all three. Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).",
+    "available": true,
+    "why": "Published and attested on 2026-12-04 under the new names (vta, vtc, mediator): the 0.95/0.43 pin (commit 2c5ecbc1, mediator f00e34d5) from images.yml run 47422394331, public on GHCR, digests recorded here. Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).",
     "registry": "ghcr.io/bmiller59",
-    "platforms": ["linux/amd64", "linux/arm64"],
+    "platforms": [
+      "linux/amd64",
+      "linux/arm64"
+    ],
     "note": "Prebuilt images published by .github/workflows/images.yml to <registry>/<image>:<short ref> (the image names and refs are the vti/messaging pins above). `digest` is the multi-arch index digest (sha256:...) that the workflow reports after a run; null means not published yet (or not recorded), and then the tag is used and `pins:check` says so. Paste the digests in, commit, and `images:pull` / `up` pull by digest. Procedure: docs/IMAGES.md.",
     "verify": {
       "repo": "bmiller59/openvti-starter",
@@ -56,9 +59,15 @@
       "issuer": "https://token.actions.githubusercontent.com",
       "note": "Who must have built and signed the published images: this repository's images workflow, via GitHub OIDC. `npm run images:verify` checks exactly this (GitHub attestation and cosign signature). A fork that publishes its own images sets IMAGE_REGISTRY and VERIFY_REPO. The workflow's first real runs were on 2026-11-20 (PINS_LOG.md); what images:verify reported is recorded in docs/VERIFY.md."
     },
-    "vta": { "digest": null },
-    "vtc": { "digest": null },
-    "mediator": { "digest": null }
+    "vta": {
+      "digest": "sha256:ff54680826701c8a4b96e019d004187e6a7535800632d4555ceadb296237d895"
+    },
+    "vtc": {
+      "digest": "sha256:241a6e6f14309edf71f3e3c5ed32418685210639a58819586bb80388e4b47a73"
+    },
+    "mediator": {
+      "digest": "sha256:e5cda0400eed461cc91fa487aed609b10abc28575974e764bc094766a0c22e14"
+    }
   },
   "farm": {
     "observedOn": "2026-10-29T18:38Z",

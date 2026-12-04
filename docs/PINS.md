@@ -15,7 +15,7 @@ npm run images:verify [-- vta|vtc|mediator|all]   # is it the pinned, signed ima
 npm run pins:check [-- --strict]     # report drift; changes nothing
 ```
 
-**Pull first; build locally as the fallback.** `pins.json` `images.available` is `false` for the current 0.95/0.43 pin: it is gated in MODE=local (2026-12-04) but its images are not published yet and the digests in `pins.json` are `null`, so `npm run up` builds locally. Once CI publishes them and the digests are recorded, set `images.available` to `true` and `npm run up` pulls the pinned image by digest when no image is present; `npm run images:pull` fetches them ahead of time (the earlier 0.83/0.31 images were published and attested 2026-11-20; [IMAGES.md](IMAGES.md)).
+**Pull first; build locally as the fallback.** `pins.json` `images.available` is `true` for the current 0.95/0.43 pin: it was gated in MODE=local and MODE=tunnel (2026-12-04), published and attested by `images.yml` run 47422394331, and the digests are recorded in `pins.json`, so `npm run up` pulls the pinned image by digest when no image is present; `npm run images:pull` fetches them ahead of time (the earlier 0.83/0.31 images were published and attested 2026-11-20; [IMAGES.md](IMAGES.md)).
 The tags come from the pin: `<ref8>` (the first 8 characters of the pinned ref) and `<version>-<ref8>`; a bump changes both ([IMAGES.md](IMAGES.md#image-names-and-tags)). Building locally (the commands below) remains supported, for an unsupported CPU architecture, no network, or a pin that has not been published yet.
 
 `images:build` exports each pinned ref from a VTI checkout (`VTI_PATH`, default
