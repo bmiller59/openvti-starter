@@ -8,13 +8,16 @@
  *   FAKE_HCP_APPROVE_MS / FAKE_HCP_EXPIRE_MS   how long before it approves / gives up (default 50 / 50)
  *   FAKE_HCP_REVOKE_AFTER=<n>                  revoke after n answers (default: never)
  *
+ * FAKE_HCP_GRANDCHILD=<file>: also start a `sleep` child (a grandchild of the site) and write its pid and its own to that file (two lines).
+ *
  * With `--await-vta --label <name> --mediator-did <did>` (one scan): it shows one code first, then the phone's
  * answer, by FAKE_VTA_ANSWER=yes (default) | no | none, after FAKE_VTA_ANSWER_MS (default 50). yes goes on as above,
  * with `link-shown` carrying no link; no exits 3; none exits 4.
  *
  * @module examples/hcp-schools/hcp-site/testing/fake-cli
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 
@@ -26,6 +29,10 @@ const okArgs = awaitVta
 if (args[0] !== "hcp" || args[1] !== "connect" || !okArgs) {
   process.stderr.write(`fake-cli: unexpected arguments ${JSON.stringify(args)}\n`);
   process.exit(64);
+}
+if (process.env.FAKE_HCP_GRANDCHILD) {
+  const gc = spawn("sleep", ["300"], { stdio: "ignore" });
+  writeFileSync(process.env.FAKE_HCP_GRANDCHILD, `${gc.pid}\n${process.pid}\n`);
 }
 const dir = path.join(process.env.HOME, ".config", "vta-agent-memory");
 mkdirSync(dir, { recursive: true });
@@ -58,7 +65,7 @@ const art = [
 
 /** The rest of a connect, once the VTA is known: the number, then approval as FAKE_HCP_MODE says. */
 function connect({ withLink }) {
-  event("connected", { mediator: "did:example:test-mediator" });
+  event("connected", { mediator: "did:example:test-mediator", vta: process.env.FAKE_VTA_DID || "did:example:test-vta" });
   if (withLink) {
     process.stderr.write("Scan this with your phone (AI agents, Connect):\n\n" + art.join("\n") + "\n\n");
     process.stderr.write(`  link          ${link}\n`);

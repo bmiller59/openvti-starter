@@ -6,14 +6,19 @@
 #   open http://localhost:8788/ (Lincoln High School) and http://localhost:8789/ (Riverside STEM Academy)
 #
 # Each site's visits (one home folder per visit, holding that visit's own keys) live on a volume of its own.
-# `docker compose down -v` deletes them. Never share or commit them.
+# A visit's folder is removed when the visit ends and when the site stops; `docker compose down` stops both sites that
+# way, and `docker compose down -v` also deletes the volumes, so nothing is left. Never share or commit them.
 x-school: &school
   build:
     context: .
     args:
-      PLUGIN_VERSION: ${PLUGIN_VERSION:-v0.8.4-fork.14}
+      PLUGIN_VERSION: ${PLUGIN_VERSION:-}
   image: hcp-schools:local
   restart: unless-stopped
+  # A small init process as PID 1 passes docker stop's SIGTERM on and reaps children. The site then stops its CLI and
+  # removes the visit's home folder; the grace period is longer than that takes (a few seconds at most).
+  init: true
+  stop_grace_period: 15s
   environment: &school-env
     HCP_SITE_MEDIATOR_DID: ${HCP_SITE_MEDIATOR_DID:-did:webvh:QmVeszezSFYBaALnaTpwAasz7C29Hgah7U6EeQWyazBUq5:dids.ic3.dev:ic3-mediator}
     # A container has no keychain: the CLI keeps each visit's keys in files in that visit's home folder.

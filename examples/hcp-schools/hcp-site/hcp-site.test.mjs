@@ -2,7 +2,7 @@
 // The demo school site with a fake CLI (testing/fake-cli.mjs) in a temporary home folder: no network, no real state.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -10,7 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { esc, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
-import { createSite, isVtaAddress } from "./server.mjs";
+import { createSite, isVtaAddress, postAllowed, sweepVisits } from "./server.mjs";
 import { createSession, DEFAULT_QUESTIONS, EXIT_DECLINED, EXIT_NO_ANSWER, failureFrom } from "./session.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -266,8 +266,8 @@ test("site: routes without a socket; the typed address makes one visit, a bad on
       return v;
     },
   });
-  const call = async (method, url, body = "") => {
-    const req = Object.assign(Readable.from(body ? [body] : []), { method, url });
+  const call = async (method, url, body = "", headers = {}) => {
+    const req = Object.assign(Readable.from(body ? [body] : []), { method, url, headers: { host: "localhost:8788", ...headers } });
     const res = {
       status: 0,
       headers: {},
@@ -402,8 +402,8 @@ test("site: Connect starts one scan only when it is set up; the paste box still 
   });
   const call =
     (site) =>
-    async (method, url, body = "") => {
-      const req = Object.assign(Readable.from(body ? [body] : []), { method, url });
+    async (method, url, body = "", headers = {}) => {
+      const req = Object.assign(Readable.from(body ? [body] : []), { method, url, headers: { host: "localhost:8788", ...headers } });
       const res = {
         status: 0,
         text: "",
@@ -427,4 +427,152 @@ test("site: Connect starts one scan only when it is set up; the paste box still 
   assert.equal(made.length, 1);
   assert.equal(made[0].vtaDid, undefined, "one scan: no address, the phone names it");
   assert.ok(made[0].started);
+});
+
+/** A request handler's reply for one request, without a socket. */
+async function request(site, method, url, { body = "", headers = {} } = {}) {
+  const req = Object.assign(Readable.from(body ? [body] : []), { method, url, headers: { host: "localhost:8788", ...headers } });
+  const res = {
+    status: 0,
+    text: "",
+    writeHead(st) {
+      this.status = st;
+    },
+    end(b) {
+      this.text = String(b ?? "");
+    },
+  };
+  await site(req, res);
+  return res;
+}
+
+test("site: a POST must be addressed to localhost and not come from another page; GETs are not checked", async () => {
+  const made = [];
+  const site = createSite({
+    oneScan: true,
+    makeSession: (v) => {
+      made.push(v);
+      return { start() {}, stop() {}, snapshot: () => ({ phase: "asking", mode: "one-scan", answers: [], refused: [] }) };
+    },
+  });
+  const post = (headers) => request(site, "POST", "/start", { body: "how=one-scan", headers });
+  assert.equal((await post({ origin: "https://evil.example.invalid" })).status, 403, "another page's origin");
+  assert.equal((await post({ origin: "null" })).status, 403);
+  assert.equal((await post({ host: "evil.example.invalid:8788" })).status, 403, "a host name that is not ours");
+  assert.equal((await post({ host: "" })).status, 403);
+  assert.equal(made.length, 0, "refused POSTs start nothing");
+  assert.equal((await request(site, "POST", "/reset", { headers: { origin: "http://evil.example.invalid" } })).status, 403);
+  assert.equal((await post({ origin: "http://localhost:8788" })).status, 303, "the page's own origin");
+  assert.equal(made.length, 1);
+  assert.equal((await request(site, "GET", "/", { headers: { host: "other.example.invalid" } })).status, 200);
+  assert.ok(postAllowed({ host: "127.0.0.1:8789", origin: "http://127.0.0.1:8789" }));
+  assert.ok(postAllowed({ host: "[::1]:8788" }));
+  assert.ok(!postAllowed({ host: "lan.example.invalid:8788" }));
+  assert.ok(postAllowed({ host: "lan.example.invalid:8788" }, ["lan.example.invalid"]), "an allowed name is taken");
+});
+
+test("site: /state.json is the current visit's phase and counts, nothing else", async () => {
+  const site = createSite({
+    oneScan: true,
+    makeSession: () => ({
+      start() {},
+      stop() {},
+      snapshot: () => ({
+        phase: "approved",
+        mode: "one-scan",
+        link: "https://link.example.invalid/secret",
+        grant: { id: "urn:uuid:grant", until: "x" },
+        answers: [{ question: "q", texts: ["Prefers a window seat"] }],
+        reads: 1,
+        qr: [[1], [0]],
+        matchNumber: "1234",
+        refused: [],
+      }),
+    }),
+  });
+  await request(site, "POST", "/start", { body: "how=one-scan" });
+  const got = JSON.parse((await request(site, "GET", "/state.json")).text);
+  assert.deepEqual(got, { phase: "approved", reads: 1, answers: 1, qr: "2 rows", matchNumber: "1234" });
+  assert.deepEqual(Object.keys(JSON.parse((await request(createSite({ makeSession() {} }), "GET", "/state.json")).text)).sort(), [
+    "answers",
+    "matchNumber",
+    "phase",
+    "qr",
+    "reads",
+  ]);
+});
+
+test("site: Ask to read again asks only this visit's VTA, never an earlier visitor's", async () => {
+  const made = [];
+  const visit = (vtaDid, vta) => {
+    const v = { vtaDid, vta: () => vta, started: false, start() { this.started = true; }, stop() {}, snapshot: () => ({ phase: "ended", mode: "one-scan", answers: [], refused: [] }), askAfterEnd: () => false };
+    made.push(v);
+    return v;
+  };
+  const vtas = ["did:webvh:QmFirst:a.example.invalid", "did:webvh:QmSecond:b.example.invalid"];
+  const site = createSite({ oneScan: true, makeSession: (v) => visit(v, vtas[made.length]) });
+  await request(site, "POST", "/start", { body: "how=one-scan" }); // visitor one
+  await request(site, "POST", "/reset"); // ... leaves
+  assert.match((await request(site, "POST", "/ask-again-phone")).status.toString(), /303/);
+  assert.equal(made.length, 1, "no visit now: nothing to ask again, and the earlier visitor's VTA is not used");
+  assert.match((await request(site, "GET", "/")).text, /No earlier visit to ask again/);
+  await request(site, "POST", "/start", { body: "how=one-scan" }); // visitor two
+  await request(site, "POST", "/ask-again-phone");
+  assert.equal(made.length, 3);
+  assert.equal(made[2].vtaDid, vtas[1], "asks the current visit's VTA");
+});
+
+test("page: a number with markup cannot close the inline script", () => {
+  const html = renderPage({ phase: "waiting", mode: "one-scan", answers: [], refused: [], matchNumber: "</script><b>1" });
+  const script = html.slice(html.indexOf("var now="));
+  assert.ok(!script.slice(0, script.indexOf("setInterval")).includes("</script>"));
+  assert.match(script, /\\u003c\/script>/);
+});
+
+test("visit: the home folder goes when the CLI ends, the VTA is remembered; stop ends the whole process group", async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const run = (_c, args, opts) =>
+    spawn(process.execPath, [fake, ...args], {
+      ...opts,
+      env: { ...opts.env, FAKE_HCP_GRANDCHILD: path.join(os.tmpdir(), `gc-${process.pid}.pid`), FAKE_HCP_REVOKE_AFTER: "2" },
+    });
+  const gcFile = path.join(os.tmpdir(), `gc-${process.pid}.pid`);
+  t.after(() => rmSync(gcFile, { force: true }));
+  const s = createSession({ plugin: "x", vtaDid: "did:example:test-vta", home, spawn: run, pollMs: 20, cleanHome: true });
+  s.start();
+  await until(s, (x) => x.phase === "approved");
+  assert.ok(existsSync(path.join(home, ".config")), "the keys' folder exists during the visit");
+  await s.stopAndWait(2000);
+  assert.ok(!existsSync(home), "removed once the CLI exited");
+  assert.equal(s.vta(), "did:example:test-vta");
+  const gc = Number(readFileSyncText(gcFile).split("\n")[0]);
+  assert.ok(!alive(gc), "the grandchild went with the group");
+});
+
+function readFileSyncText(f) {
+  return readFileSync(f, "utf8").trim();
+}
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("sweepVisits: removes leftover visit-* folders and nothing else", () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), "hcp-site-sweep-"));
+  try {
+    mkdirSync(path.join(base, "visit-abc", ".config"), { recursive: true });
+    writeFileSync(path.join(base, "visit-abc", ".config", "key"), "x");
+    mkdirSync(path.join(base, "keep-me"));
+    assert.equal(sweepVisits(base), 1);
+    assert.ok(!existsSync(path.join(base, "visit-abc")));
+    assert.ok(existsSync(path.join(base, "keep-me")));
+    assert.equal(sweepVisits(path.join(base, "missing")), 0);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });

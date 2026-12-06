@@ -1,21 +1,22 @@
 # One image for both demo schools (docker-compose.yml runs it twice, with different settings).
 #
-# It downloads the prebuilt vta-agent-memory release binary (built with the `hcp` feature) for the build's CPU,
-# checks it against the release's SHA256SUMS, and fails the build if it does not match. No Rust toolchain is needed.
+# It downloads the prebuilt vta-agent-memory release binary (built with the `hcp` feature) for the build's CPU and
+# checks it against the sha256 in plugin.pin (the one place the release is named), and fails the build if it does not
+# match. No Rust toolchain is needed.
 #
-#   PLUGIN_VERSION   the release tag to download (default below)
-#   PLUGIN_REPO      the GitHub repository that publishes it
+#   PLUGIN_VERSION, PLUGIN_REPO   optional: another release (checked against that release's own SHA256SUMS)
 #
 #   docker compose build --build-arg PLUGIN_VERSION=<another tag>
-FROM node:20-slim
+FROM node:24.23.0-slim
 
-ARG PLUGIN_VERSION=v0.8.4-fork.14
-ARG PLUGIN_REPO=albertoleon7794/vta-agent-memory
+ARG PLUGIN_VERSION=
+ARG PLUGIN_REPO=
 # Set by BuildKit for the platform being built: amd64 or arm64.
 ARG TARGETARCH
 
 # Runtime libraries the Linux binary needs: libdbus-1 (linked by its keyring dependency, even with the file key
 # store) and ca-certificates (its HTTPS calls). curl is only for the download and is removed again.
+COPY plugin.pin install-plugin.sh /tmp/plugin/
 RUN set -eu; \
     case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
       amd64) target=x86_64-unknown-linux-gnu ;; \
@@ -24,17 +25,8 @@ RUN set -eu; \
     esac; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates libdbus-1-3 curl; \
-    asset="vta-agent-memory-${target}.tar.gz"; \
-    base="https://github.com/${PLUGIN_REPO}/releases/download/${PLUGIN_VERSION}"; \
-    tmp="$(mktemp -d)"; cd "$tmp"; \
-    curl -fsSL -o "$asset" "$base/$asset"; \
-    curl -fsSL -o SHA256SUMS "$base/SHA256SUMS"; \
-    grep " ${asset}\$" SHA256SUMS > CHECK; \
-    test "$(wc -l < CHECK)" -eq 1; \
-    sha256sum -c CHECK; \
-    tar -xzf "$asset" vta-agent-memory; \
-    install -m 0755 vta-agent-memory /usr/local/bin/vta-agent-memory; \
-    cd /; rm -rf "$tmp"; \
+    PLUGIN_VERSION="$PLUGIN_VERSION" PLUGIN_REPO="$PLUGIN_REPO" sh /tmp/plugin/install-plugin.sh "$target"; \
+    rm -rf /tmp/plugin; \
     apt-get purge -y --auto-remove curl; \
     rm -rf /var/lib/apt/lists/*; \
     vta-agent-memory --version

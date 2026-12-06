@@ -1,0 +1,8 @@
+# The vta-agent-memory release the image downloads, in ONE place. install-plugin.sh reads this file; nothing else names a version.
+# Same layout as examples/agent-connect/plugin.pin (PLUGIN_REPO, PLUGIN_VERSION, SHA256_<target> lines from the release's SHA256SUMS).
+# To move to another release: change PLUGIN_VERSION and the two sha256 lines together. Building with
+# --build-arg PLUGIN_VERSION=<tag> (or PLUGIN_REPO) uses another release instead; its sum is then read from that release's own SHA256SUMS.
+PLUGIN_REPO=albertoleon7794/vta-agent-memory
+PLUGIN_VERSION=v0.8.4-fork.14
+SHA256_aarch64-unknown-linux-gnu=bf5e9996236f2086635b1e4c1c7dc6de43ded01fd1a60d64202e15ba2c013e21
+SHA256_x86_64-unknown-linux-gnu=c89e37ad6df6585bfcf1e44c529c92f3a6ff5e18222b18ab86a04df3b9bb0e0d
