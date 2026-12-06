@@ -83,6 +83,7 @@ plus approving a gated task from a second key ([docs/APPROVALS.md](docs/APPROVAL
 | `templates/mcp-agent` | Stub for an AI agent with a scoped VTA identity. |
 | `templates/polls` | CLI and offline demo for community polls (create, list, vote, results, close). The pinned VTC does not serve elections: runs against a mock. |
 | `templates/hello-mobile` | Phone approver for the approvals demo (Capacitor for Android, or the phone's browser): scan the consent QR, verify, biometric, sign. |
+| `examples/hcp-schools` | Two made-up school sites that ask your VTA, through your phone (Keyring), to read part of your profile over HCP. `docker compose up` in that folder; see its [README](examples/hcp-schools/README.md). |
 | `scripts/` | The npm commands (`up`, `hello`, `vtc:*`, `farm:*`, `vta:call`, checks). |
 | `docker-compose.yml`, `docker/` | Local VTA and VTC. |
 | `docs/` | Everything else: see the [docs index](docs/README.md). |

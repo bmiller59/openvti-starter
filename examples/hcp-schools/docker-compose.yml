@@ -1,0 +1,57 @@
+# Two made-up demo schools that ask a person's VTA, through their phone (Keyring), to read part of their profile
+# over HCP. One image, two services:
+#
+#   cp .env.example .env
+#   docker compose up --build
+#   open http://localhost:8788/ (Lincoln High School) and http://localhost:8789/ (Riverside STEM Academy)
+#
+# Each site's visits (one home folder per visit, holding that visit's own keys) live on a volume of its own.
+# `docker compose down -v` deletes them. Never share or commit them.
+x-school: &school
+  build:
+    context: .
+    args:
+      PLUGIN_VERSION: ${PLUGIN_VERSION:-v0.8.4-fork.14}
+  image: hcp-schools:local
+  restart: unless-stopped
+  environment: &school-env
+    HCP_SITE_MEDIATOR_DID: ${HCP_SITE_MEDIATOR_DID:-did:webvh:QmVeszezSFYBaALnaTpwAasz7C29Hgah7U6EeQWyazBUq5:dids.ic3.dev:ic3-mediator}
+    # A container has no keychain: the CLI keeps each visit's keys in files in that visit's home folder.
+    VTI_SECURE_STORE: file
+    SCHOOL_EXPIRES: ${SCHOOL_EXPIRES:-7200}
+
+services:
+  lincoln:
+    <<: *school
+    environment:
+      <<: *school-env
+      HCP_SITE_PORT: "8788"
+      SCHOOL_NAME: Lincoln High School
+      SCHOOL_FIELDS: name,grade,courses
+      SCHOOL_PURPOSE_TEXT: "Transfer enrollment: your name, grade and courses"
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - lincoln-visits:/visits
+
+  riverside:
+    <<: *school
+    environment:
+      <<: *school-env
+      HCP_SITE_PORT: "8789"
+      SCHOOL_NAME: Riverside STEM Academy
+      SCHOOL_PROGRAM: Summer Robotics Program · June 2027
+      SCHOOL_INITIALS: RS
+      SCHOOL_COLOR: "#1d3c78"
+      SCHOOL_ACCENT: "#7fd3f7"
+      SCHOOL_TOWN: Riverside, Oregon
+      SCHOOL_FIELDS: name,grade,activities,awards
+      SCHOOL_PURPOSE_TEXT: "Summer program application: your name, grade, activities and awards"
+    ports:
+      - "127.0.0.1:8789:8789"
+    volumes:
+      - riverside-visits:/visits
+
+volumes:
+  lincoln-visits:
+  riverside-visits:

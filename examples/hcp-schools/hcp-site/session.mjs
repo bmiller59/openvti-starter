@@ -1,0 +1,243 @@
+/**
+ * One visit to a demo school site: `vta-agent-memory hcp connect` run as a child process in its own home folder, read
+ * as it goes. That process is the HCP client for the visit; the site only shows what it reports. Made-up data only.
+ *
+ * What it reads (the CLI's output, lib/hcpCli.mjs):
+ * - $HOME/.config/vta-agent-memory/hcp-events.jsonl: `link-shown` (link, matchNumber, threadId), `held`, `granted`,
+ *   `asked`, `revoked`;
+ * - stderr: the QR drawing (qr.mjs), `Approved. Grant <id> until <time>.`, and `Not approved (<code>)` when it ends
+ *   without a grant;
+ * - stdout: one JSON line per answer, and `{"stopped": "revoked"}` when the person revokes, after which it exits.
+ * Questions go in on stdin, one per line, asked only after the grant, one at a time.
+ *
+ * Two ways to start a visit:
+ * - one scan (`hcp connect --await-vta`): the CLI shows one code on stderr (its `link` line and its
+ *   QR). The phone answers which VTA to ask; on yes the CLI asks that VTA and writes `link-shown` with the number
+ *   (no link: the phone already has it), on no it exits 3, with no answer by the code's expiry it exits 4;
+ * - the paste fallback (`hcp connect --vta-did <typed address>`), as before.
+ *
+ * Phases: idle → starting → asking (one scan: the code shown, the phone not answered yet) → waiting (number shown) →
+ * approved (reading, then answered) → ended (revoked) or failed (no grant: said no, no answer, expired, refused, or
+ * the CLI stopped).
+ *
+ * @module examples/hcp-schools/hcp-site/session
+ */
+import { spawn as nodeSpawn } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { answerTexts, plain, readHcpEvents, readHcpStdout } from "../lib/hcpCli.mjs";
+import { parseTerminalQr } from "./qr.mjs";
+
+/** The fixed questions the site asks once it has a grant (made-up demo questions). */
+export const DEFAULT_QUESTIONS = Object.freeze([
+  "Which courses has the student completed, with grades?",
+  "Which awards and activities does the student have?",
+]);
+
+/** `hcp connect --await-vta`'s exit statuses: the phone said no; no answer came before the code expired. */
+export const EXIT_DECLINED = 3;
+export const EXIT_NO_ANSWER = 4;
+
+/**
+ * Why a visit ended without a grant, from the CLI's own words and, on one scan (`mode`), its exit status: 3 and 4 mean
+ * said-no and no-answer only for `--await-vta`.
+ */
+export function failureFrom(stderrText, exitCode, mode = "paste") {
+  if (mode === "one-scan" && exitCode === EXIT_DECLINED)
+    return { code: "declined", words: "You said no on your phone. This site was not told your VTA's address." };
+  if (mode === "one-scan" && exitCode === EXIT_NO_ANSWER)
+    return {
+      code: "no-answer",
+      words: "Your phone did not answer before the code expired (10 minutes). Start over for a new code.",
+    };
+  const t = plain(stderrText);
+  const m = t.match(/Not approved \(([A-Za-z]+)\)/);
+  if (m) return { code: m[1], words: "The phone did not approve this request (it may have expired)." };
+  if (/expired/i.test(t)) return { code: "expired", words: "The code expired before it was approved." };
+  return {
+    code: "stopped",
+    words: `The agent's tool stopped (exit ${exitCode ?? "unknown"}) before access was granted.`,
+  };
+}
+
+/**
+ * A visit. `plugin` is the CLI's path, `home` a folder of its own (never a real person's). Either `vtaDid`, the VTA
+ * the person typed (the paste fallback), or `mediatorDid` and `label` for one scan: the mediator the CLI's one-time
+ * address uses, and the site name the phone shows. `spawn`, `readFile` and `pollMs` are for tests.
+ */
+export function createSession({
+  plugin,
+  vtaDid,
+  mediatorDid,
+  label,
+  home,
+  questions = DEFAULT_QUESTIONS,
+  spawn = nodeSpawn,
+  readFile = readFileSync,
+  pollMs = 500,
+  now = () => new Date(),
+}) {
+  if (!plugin || !home || (!vtaDid && !(mediatorDid && label)))
+    throw new Error("createSession needs plugin, home, and vtaDid or mediatorDid and label");
+  const configDir = path.join(home, ".config", "vta-agent-memory");
+  const eventsFile = path.join(configDir, "hcp-events.jsonl");
+  const state = {
+    mode: vtaDid ? "paste" : "one-scan",
+    phase: "idle",
+    link: null,
+    matchNumber: null,
+    qr: null,
+    grant: null,
+    answers: [],
+    reads: 0,
+    lastReadAt: null,
+    asking: null,
+    ended: null,
+    failure: null,
+    refused: [],
+    startedAt: null,
+  };
+  let child = null;
+  let stderr = "";
+  let stdout = "";
+  let timer = null;
+  let queue = [];
+
+  const askNext = () => {
+    if (state.phase !== "approved" || state.asking || queue.length === 0 || !child) return;
+    state.asking = queue.shift();
+    child.stdin.write(`${state.asking}\n`);
+  };
+
+  const update = () => {
+    let events = [];
+    try {
+      events = readHcpEvents(readFile(eventsFile, "utf8"));
+    } catch {
+      /* not written yet */
+    }
+    // One scan: the code is on stderr (its link line and its QR) before any event; the phone has not answered yet.
+    if (state.mode === "one-scan" && state.phase === "starting") {
+      const code = plain(stderr).match(/^\s*link\s+(\S+)/m);
+      if (code) {
+        state.link = code[1];
+        state.phase = "asking";
+      }
+    }
+    const shown = events.filter((e) => e.kind === "link-shown").pop();
+    if (shown?.detail && (state.phase === "starting" || state.phase === "asking")) {
+      // On one scan the event has no link (the phone already has it): the code shown stays.
+      state.link = shown.detail.link ?? state.link;
+      state.matchNumber = shown.detail.matchNumber ?? null;
+      state.phase = "waiting";
+    }
+    if (!state.qr) state.qr = parseTerminalQr(stderr);
+    const granted = events.filter((e) => e.kind === "granted").pop();
+    if (granted?.detail && !state.grant) {
+      state.grant = { id: granted.detail.grantId ?? null, until: granted.detail.expiresAt ?? null };
+      if (state.phase === "waiting" || state.phase === "starting") state.phase = "approved";
+    }
+    const out = readHcpStdout(stdout);
+    if (out.answers.length > state.answers.length) {
+      for (const a of out.answers.slice(state.answers.length)) {
+        const entries = a?.result?.entries ?? [];
+        state.answers.push({
+          question: a.question,
+          texts: answerTexts(a),
+          useUntil: entries.map((e) => e?.useUntil).filter(Boolean)[0] ?? null,
+          isError: Boolean(a?.result?.isError),
+        });
+      }
+      state.asking = null;
+      // A read is the fixed questions asked once; it is done when the last one is answered.
+      if (queue.length === 0) {
+        state.reads += 1;
+        state.lastReadAt = now().toISOString();
+      }
+    }
+    const revoked = events.some((e) => e.kind === "revoked") || out.stopped?.stopped === "revoked";
+    if (revoked && state.phase !== "ended") {
+      state.phase = "ended";
+      state.ended = { reason: "revoked", at: now().toISOString() };
+      state.asking = null;
+      queue = [];
+    }
+    askNext();
+  };
+
+  return {
+    /** Start the CLI. Resolves once it is running; the page follows the phases from there. */
+    start() {
+      if (child) throw new Error("this visit has already started");
+      mkdirSync(configDir, { recursive: true });
+      state.phase = "starting";
+      state.startedAt = now().toISOString();
+      queue = [...questions];
+      const env = {
+        ...process.env,
+        HOME: home,
+        XDG_CONFIG_HOME: path.join(home, ".config"),
+        VTI_SECURE_STORE: "file",
+        VTA_AGENT_MEMORY_CONFIG: path.join(configDir, "config.json"),
+      };
+      const extra = ["--from-site"];
+      if (process.env.SCHOOL_PURPOSE_TEXT) extra.push("--purpose-description", process.env.SCHOOL_PURPOSE_TEXT);
+      if (process.env.SCHOOL_EXPIRES) extra.push("--expires-in", process.env.SCHOOL_EXPIRES);
+      const args = vtaDid
+        ? ["hcp", "connect", "--vta-did", vtaDid, ...extra]
+        : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid, ...extra];
+      child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+      // Text, not Buffers: a QR block character is 3 bytes in UTF-8 and a read can split one; `+= buffer` would turn
+      // each half into U+FFFD and break that line of the drawing.
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.on("exit", (code) => {
+        update();
+        clearInterval(timer);
+        if (state.phase !== "ended" && !state.grant) {
+          state.phase = "failed";
+          state.failure = failureFrom(stderr, code, state.mode);
+        } else if (state.phase === "approved" && !state.ended) {
+          state.phase = "ended";
+          state.ended = { reason: "stopped", at: now().toISOString() };
+        }
+        child = null;
+      });
+      timer = setInterval(update, pollMs);
+      timer.unref?.();
+    },
+    /** Ask the fixed questions again while the grant lasts (after the person adds a memory). False when it cannot. */
+    readAgain() {
+      if (state.phase !== "approved" || !child || state.asking || queue.length) return false;
+      queue = [...questions];
+      askNext();
+      return true;
+    },
+    /**
+     * A question after the visit ended. The CLI has stopped and the site holds no grant, so the site does not ask the VTA
+     * at all: it records the question as not asked. (Whether the VTA refuses a read with a revoked grant is not tested
+     * here.)
+     */
+    askAfterEnd(question) {
+      if (state.phase !== "ended") return false;
+      state.refused.push({
+        question,
+        at: now().toISOString(),
+        why: "The site has no access left after Revoke, so it did not ask your VTA.",
+      });
+      return true;
+    },
+    /** What the page shows. A copy; the QR as rows of squares. */
+    snapshot() {
+      update();
+      return JSON.parse(JSON.stringify(state));
+    },
+    /** Stop the CLI (closing the site, or a new visit). */
+    stop() {
+      clearInterval(timer);
+      if (child) child.kill("SIGTERM");
+    },
+  };
+}
