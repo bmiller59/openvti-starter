@@ -1,13 +1,13 @@
 {
-  "updated": "2026-12-04",
+  "updated": "2026-12-06",
   "note": "Pins are the versions this kit was last validated against. Advance only deliberately via the procedure in docs/PINS.md, and log why in PINS_LOG.md. npm versions are exact (see .npmrc) and package-lock.json is committed.",
   "vti": {
     "repo": "https://github.com/OpenVTC/verifiable-trust-infrastructure",
     "vta": {
       "image": "vta",
-      "tag": "vta-service-v0.95.0",
-      "ref": "2c5ecbc1757857942c1a1492cfb75634dff3b31f",
-      "version": "0.95.0",
+      "tag": "vta-service-v0.97.0",
+      "ref": "6d37d169375c2bb0b271147a499ea0b6d029dc34",
+      "version": "0.97.0",
       "service": "vta-service",
       "features": "setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp",
       "featuresNote": "The VTI Dockerfile default has no `tsp`, and the VTA then refuses services.tsp = true (MODE=tunnel). images:build passes this list as the FEATURES build arg for every VTA image, so one image serves all modes. `hcp` is appended for the first demo (the HCP disclosure and audit routes); the image label org.buildathon.vta-features must equal this list."
@@ -19,9 +19,9 @@
       "version": "0.43.0",
       "service": "vtc-service"
     },
-    "pinnedOn": "2026-12-04",
-    "why": "Advanced to vta-service-v0.95.0 and vtc-service-v0.43.0 (commit 2c5ecbc1) by npm run pins:update. Verified by npm run pins:verify, MODE=local, 2026-12-04 (PINS_LOG.md); images not yet published.",
-    "note": "Both pins are release commit 2c5ecbc1. Gate passed in MODE=local on 2026-12-04 (not MODE=tunnel, not farm:*): see PINS_LOG.md and docs/PINS.md."
+    "pinnedOn": "2026-12-06",
+    "why": "VTA advanced to vta-service-v0.97.0 (commit 6d37d169); the VTC stays at vtc-service-v0.43.0 (2c5ecbc1) because no vtc-service release tag exists at 6d37d169 (vtc-service-v0.45.0 is 8f27425a), so pins:update refused and the VTA fields were edited by hand. UNVERIFIED until npm run pins:verify passes (PINS_LOG.md); the VTA image is not yet published.",
+    "note": "The VTA and VTC are on two refs again (VTA 6d37d169, VTC 2c5ecbc1). The 0.95/0.43 pair passed the gate in MODE=local on 2026-12-04 (not MODE=tunnel, not farm:*); VTA 0.97.0 with VTC 0.43.0 is untested until the gate runs: see PINS_LOG.md and docs/PINS.md."
   },
   "messaging": {
     "pinnedOn": "2026-12-04",
@@ -45,8 +45,8 @@
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {
-    "available": true,
-    "why": "Published and attested on 2026-12-04 under the new names (vta, vtc, mediator): the 0.95/0.43 pin (commit 2c5ecbc1, mediator f00e34d5) from images.yml run 47422394331, public on GHCR, digests recorded here. Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).",
+    "available": false,
+    "why": "VTA 0.97.0 is not published yet, so this is false until its digest is recorded (the designed state between a pin bump and a publish). The VTC and mediator digests below are the 2026-12-04 publish and still match their pins. Earlier: published and attested on 2026-12-04 under the new names (vta, vtc, mediator): the 0.95/0.43 pin (commit 2c5ecbc1, mediator f00e34d5) from images.yml run 47422394331, public on GHCR, digests recorded here. Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).",
     "registry": "ghcr.io/bmiller59",
     "platforms": [
       "linux/amd64",
@@ -60,7 +60,7 @@
       "note": "Who must have built and signed the published images: this repository's images workflow, via GitHub OIDC. `npm run images:verify` checks exactly this (GitHub attestation and cosign signature). A fork that publishes its own images sets IMAGE_REGISTRY and VERIFY_REPO. The workflow's first real runs were on 2026-11-20 (PINS_LOG.md); what images:verify reported is recorded in docs/VERIFY.md."
     },
     "vta": {
-      "digest": "sha256:ff54680826701c8a4b96e019d004187e6a7535800632d4555ceadb296237d895"
+      "digest": null
     },
     "vtc": {
       "digest": "sha256:241a6e6f14309edf71f3e3c5ed32418685210639a58819586bb80388e4b47a73"

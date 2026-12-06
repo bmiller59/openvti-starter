@@ -15,7 +15,7 @@ npm run images:verify [-- vta|vtc|mediator|all]   # is it the pinned, signed ima
 npm run pins:check [-- --strict]     # report drift; changes nothing
 ```
 
-**Pull first; build locally as the fallback.** `pins.json` `images.available` is `true` for the current 0.95/0.43 pin: it was gated in MODE=local and MODE=tunnel (2026-12-04), published and attested by `images.yml` run 47422394331, and the digests are recorded in `pins.json`, so `npm run up` pulls the pinned image by digest when no image is present; `npm run images:pull` fetches them ahead of time (the earlier 0.83/0.31 images were published and attested 2026-11-20; [IMAGES.md](IMAGES.md)).
+**Pull first; build locally as the fallback.** Right now `pins.json` `images.available` is `false`: the VTA pin was advanced to 0.97.0 (2026-12-06) and its image is not published yet, so `IMAGES=auto` builds locally until the digest is recorded (the VTA 0.97.0 build needs an 18g memory cap and `CARGO_BUILD_JOBS=1`, about 2 hours cold; 12g was OOM-killed). Before that, `available` was `true` for the 0.95/0.43 pin: it was gated in MODE=local and MODE=tunnel (2026-12-04), published and attested by `images.yml` run 47422394331, and the digests are recorded in `pins.json`, so `npm run up` pulls the pinned image by digest when no image is present; `npm run images:pull` fetches them ahead of time (the earlier 0.83/0.31 images were published and attested 2026-11-20; [IMAGES.md](IMAGES.md)).
 The tags come from the pin: `<ref8>` (the first 8 characters of the pinned ref) and `<version>-<ref8>`; a bump changes both ([IMAGES.md](IMAGES.md#image-names-and-tags)). Building locally (the commands below) remains supported, for an unsupported CPU architecture, no network, or a pin that has not been published yet.
 
 `images:build` exports each pinned ref from a VTI checkout (`VTI_PATH`, default
@@ -53,11 +53,11 @@ with `npm run images:export` / `images:import` (`docker save` / `docker load`; [
 
 ## What is pinned now
 
-One ref: the release commit `2c5ecbc1` is both `vta-service-v0.95.0` and `vtc-service-v0.43.0` (the earlier pins were two refs, matched to the Farm):
+Two refs since 2026-12-06: the VTA is `vta-service-v0.97.0` (`6d37d169`) and the VTC stays at `vtc-service-v0.43.0` (`2c5ecbc1`), because no `vtc-service` release tag exists at `6d37d169` (`vtc-service-v0.45.0` is `8f27425a`) and `pins:update` refuses to pin a VTA and a VTC that resolve to different commits, so the VTA fields were edited by hand. The 0.95.0 VTA and the 0.43.0 VTC shared the commit `2c5ecbc1`:
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.95.0` | `2c5ecbc1` | Advanced from 0.83.0 on 2026-12-04 by `pins:update`, with the `hcp` feature added. Verified 2026-12-04 in MODE=local only (`pins:verify`; not MODE=tunnel, not `farm:*`); see PINS_LOG.md. The earlier 0.83.0 pin (`3ee07a12`) was verified 2026-11-20 after the `acl/grant/0.3` client change (see below). Not what the Farm ran when last observed (0.65.0). |
+| `vta` | `vta-service-v0.97.0` | `6d37d169` | Advanced from 0.95.0 on 2026-12-06 (hand edit, see above). Unverified until `pins:verify` passes; see PINS_LOG.md. From 0.97.0 the Management Client is managed through the `hcp/management-client/*` tasks, and a `[hcp] management_client` config line (which 0.95.0 needs) would fix it and make every set action fail with `fixedByProvider`; this kit writes no `[hcp]` section (checked: no `management_client` or `[hcp]` anywhere in the repo), so nothing here changes. The 0.95.0 pin (`2c5ecbc1`) was verified 2026-12-04 in MODE=local only (`pins:verify`; not MODE=tunnel, not `farm:*`). The earlier 0.83.0 pin (`3ee07a12`) was verified 2026-11-20 after the `acl/grant/0.3` client change (see below). Not what the Farm ran when last observed (0.65.0). |
 | `vtc` | `vtc-service-v0.43.0` | `2c5ecbc1` | The VTC cut from the same release commit as the VTA (was 0.31.0). Gated in MODE=local only. |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:
@@ -69,7 +69,7 @@ For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` und
 | `cloudflared` | validated 2024.6.1 (host binary, not pinned) | Quick tunnels. |
 | VTA build features | `setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp` | The VTI default has no `tsp`; the VTA then refuses `services.tsp = true`. `hcp` (HCP disclosure and audit routes) was added with 0.95.0. |
 
-Farm participants must pick an image the Farm offers that matches the pin; the last verified Farm image is `0.72.0-26d0da81` (ic3, 2026-11-08), which is **no longer this kit's pin** (the kit now targets 0.95.0), so the Farm path is unverified for this pin. Never the portal default (0.56.0).
+Farm participants must pick an image the Farm offers that matches the pin; the last verified Farm image is `0.72.0-26d0da81` (ic3, 2026-11-08), which is **no longer this kit's pin** (the kit now targets 0.97.0), so the Farm path is unverified for this pin. Never the portal default (0.56.0).
 `npm run farm:check` and `farm:canary` compare the deployed agent's `/openapi.json` `info.version` with this pin and warn loudly.
 
 ## To do: version negotiation in the clients
