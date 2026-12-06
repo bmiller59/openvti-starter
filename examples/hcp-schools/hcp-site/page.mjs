@@ -211,7 +211,7 @@ ${form(values, reading ? "empty" : "filled")}
 }
 
 export function renderPage(s) {
-  const watch = JSON.stringify({ phase: s.phase, reads: s.reads ?? 0, answers: (s.answers ?? []).length, qr: s.qr ? `${s.qr.length} rows` : null, n: s.matchNumber ?? null });
+  const watch = JSON.stringify({ phase: s.phase, reads: s.reads ?? 0, answers: (s.answers ?? []).length, qr: s.qr ? `${s.qr.length} rows` : null, n: s.matchNumber ?? null }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(SITE_NAME)} · Enroll</title>
@@ -279,7 +279,7 @@ ${body(s)}
 try{if(sessionStorage.getItem('submitted')==='1'&&now.phase==='approved'){var f=document.querySelector('form.app');var d=document.getElementById('done');if(f&&d){f.hidden=true;d.hidden=false}}}catch(e){}
 if(now.phase==='ended'||now.phase==='idle'){try{sessionStorage.removeItem('submitted')}catch(e){}}
 setInterval(function(){fetch('/state.json').then(function(r){return r.json()}).then(function(n){
-var a=(n.answers||[]).length;if(n.phase!==now.phase||(n.reads||0)!==now.reads||a!==now.answers||(n.qr||null)!==now.qr||(n.matchNumber||null)!==now.n)location.reload();}).catch(function(){});},2000);})();
+var a=n.answers||0;if(n.phase!==now.phase||(n.reads||0)!==now.reads||a!==now.answers||(n.qr||null)!==now.qr||(n.matchNumber||null)!==now.n)location.reload();}).catch(function(){});},2000);})();
 </script>
 </body></html>`;
 }

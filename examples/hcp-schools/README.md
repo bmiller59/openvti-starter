@@ -33,7 +33,8 @@ has how the site reads the process's output.
 - A VTA at 0.95 or later that serves HCP (built with the `hcp` feature), which you hold.
 - Keyring on your phone, linked to that VTA.
 - Docker with Compose v2. The image downloads the prebuilt `vta-agent-memory` release binary (built with `hcp`)
-  for your CPU (x86_64 or arm64 Linux) and checks it against the release's SHA256SUMS: no Rust toolchain needed.
+  for your CPU (x86_64 or arm64 Linux) and checks it against the sha256 pinned in [plugin.pin](plugin.pin) (the one
+  place the release is named): no Rust toolchain needed. The image is built on `node:24.23.0-slim`.
 
 ## Run it
 
@@ -43,15 +44,23 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Then open http://localhost:8788/ and http://localhost:8789/. Both listen on 127.0.0.1 only. Stop with
-`docker compose down`; `docker compose down -v` also deletes the visits.
+Then open http://localhost:8788/ and http://localhost:8789/. Both listen on 127.0.0.1 only, and each site serves one
+visitor at a time (one visit, one CLI process). Requests must be addressed to localhost, 127.0.0.1 or [::1], so other
+pages in your browser cannot start, reset or read a visit. Opening a site by another name (a LAN name or IP, for
+example on a projector) gets "not allowed" until you list that host name, without a port, in `HCP_SITE_ALLOWED_HOSTS`
+(comma-separated, in `.env` for Docker). The port mapping above is also localhost only; change it too for that.
 
-Settings are in [.env.example](.env.example): `PLUGIN_VERSION` (the release tag the image downloads, a build arg),
+Stop with `docker compose down`. That stops each site's CLI (and anything it started) and removes the visit folders;
+`docker compose down -v` also deletes the volumes, so nothing is left. Ctrl-C in `docker compose up` does the same
+stop. A visit's folder is also removed when the visit ends, and any left by a crash are removed at the next start (only folders the site made, marked as such). A second Ctrl-C exits at once.
+
+Settings are in [.env.example](.env.example): `PLUGIN_VERSION` (optional: build another release than the one in
+plugin.pin; its sum is then read from that release's SHA256SUMS),
 `HCP_SITE_MEDIATOR_DID` (the mediator for the one-scan code; by default a public one) and `SCHOOL_EXPIRES`. Each
 school's name, colours, fields and purpose are in [docker-compose.yml](docker-compose.yml).
 
 Without Docker: Node 20+ and `vta-agent-memory` built with `hcp` on your PATH (or `HCP_SITE_PLUGIN=<its path>`),
-then `./schools-start.sh`. It keeps its visits and logs in `visits/`.
+then `./schools-start.sh`. It keeps its visits and logs in `visits/`. Stop it with `./schools-stop.sh`.
 
 ## Keep the visit folders private
 
@@ -62,8 +71,11 @@ own keys, in plain files (`VTI_SECURE_STORE=file`, because a container has no ke
 ## Tests
 
 ```sh
-node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
+node --test examples/hcp-schools/hcp-site/*.test.mjs
 ```
 
-They use a fake CLI ([hcp-site/testing/fake-cli.mjs](hcp-site/testing/fake-cli.mjs)) in a temporary folder, with no
+`npm test` at the repo root runs them too.
+
+They cover the site, stopping it (no leftover CLI process or visit folder after SIGTERM or SIGINT) and plugin.pin's
+sha256 check. They use a fake CLI ([hcp-site/testing/fake-cli.mjs](hcp-site/testing/fake-cli.mjs)) in a temporary folder, with no
 network and no packages beyond Node's own.

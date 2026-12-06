@@ -1,0 +1,40 @@
+#!/bin/bash
+# Stop the sites schools-start.sh started: SIGTERM, so each stops its CLI and removes its visit folders. Safe to run twice.
+# A pid file is only trusted when the process is a hcp-site server.mjs on that school's port; otherwise nothing is killed.
+S="$(cd "$(dirname "$0")" && pwd)"
+declare -A PORT=([lincoln]=8788 [riverside]=8789)
+
+# Succeeds when $1 is a running `node server.mjs` for port $2.
+is_site() {
+  local pid="$1" port="$2"
+  if [ -r "/proc/$pid/cmdline" ]; then # Linux
+    tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q 'server\.mjs' || return 1
+    # The environment is readable for our own processes; when it is not, the command line has to do.
+    if [ -r "/proc/$pid/environ" ]; then
+      tr '\0' '\n' < "/proc/$pid/environ" | grep -qx "HCP_SITE_PORT=$port" || return 1
+    fi
+    return 0
+  fi
+  ps -p "$pid" -o command= 2>/dev/null | grep -q 'server\.mjs' # macOS and others: the command line only
+}
+
+for n in lincoln riverside; do
+  f="$S/visits/$n.pid"
+  [ -f "$f" ] || continue
+  pid="$(cat "$f")"
+  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+    echo "schools-stop: $n is not running"
+  elif ! is_site "$pid" "${PORT[$n]}"; then
+    echo "schools-stop: pid $pid ($n) is not this example's site, or cannot be identified here; left alone. Stop it by hand." >&2
+    continue # keep the pid file: nothing was done
+  else
+    kill -TERM "$pid"
+    for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "schools-stop: $n (pid $pid) is still running" >&2
+      continue
+    fi
+    echo "schools-stop: $n stopped"
+  fi
+  rm -f "$f"
+done

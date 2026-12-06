@@ -23,7 +23,7 @@
  * @module examples/hcp-schools/hcp-site/session
  */
 import { spawn as nodeSpawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { answerTexts, plain, readHcpEvents, readHcpStdout } from "../lib/hcpCli.mjs";
 import { parseTerminalQr } from "./qr.mjs";
@@ -63,7 +63,8 @@ export function failureFrom(stderrText, exitCode, mode = "paste") {
 /**
  * A visit. `plugin` is the CLI's path, `home` a folder of its own (never a real person's). Either `vtaDid`, the VTA
  * the person typed (the paste fallback), or `mediatorDid` and `label` for one scan: the mediator the CLI's one-time
- * address uses, and the site name the phone shows. `spawn`, `readFile` and `pollMs` are for tests.
+ * address uses, and the site name the phone shows. `cleanHome` removes the home folder (it holds the visit's keys) once
+ * the CLI has exited. `spawn`, `readFile` and `pollMs` are for tests.
  */
 export function createSession({
   plugin,
@@ -76,6 +77,7 @@ export function createSession({
   readFile = readFileSync,
   pollMs = 500,
   now = () => new Date(),
+  cleanHome = false,
 }) {
   if (!plugin || !home || (!vtaDid && !(mediatorDid && label)))
     throw new Error("createSession needs plugin, home, and vtaDid or mediatorDid and label");
@@ -102,6 +104,18 @@ export function createSession({
   let stdout = "";
   let timer = null;
   let queue = [];
+  const exitWaiters = [];
+  const signal = (sig) => {
+    if (!child) return;
+    try {
+      process.kill(-child.pid, sig);
+    } catch {
+      try {
+        child.kill(sig);
+      } catch {}
+    }
+  };
+  let vta = vtaDid ?? null; // the VTA this visit asked, kept in memory only (the home folder may be gone by then)
 
   const askNext = () => {
     if (state.phase !== "approved" || state.asking || queue.length === 0 || !child) return;
@@ -116,6 +130,8 @@ export function createSession({
     } catch {
       /* not written yet */
     }
+    const connected = events.find((e) => e.kind === "connected" && e.detail?.vta);
+    if (connected) vta = connected.detail.vta;
     // One scan: the code is on stderr (its link line and its QR) before any event; the phone has not answered yet.
     if (state.mode === "one-scan" && state.phase === "starting") {
       const code = plain(stderr).match(/^\s*link\s+(\S+)/m);
@@ -186,7 +202,8 @@ export function createSession({
       const args = vtaDid
         ? ["hcp", "connect", "--vta-did", vtaDid, ...extra]
         : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid, ...extra];
-      child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+      // detached: the CLI leads its own process group, so stop() can end it and anything it started.
+      child = spawn(plugin, args, { env, stdio: ["pipe", "pipe", "pipe"], detached: true });
       // Text, not Buffers: a QR block character is 3 bytes in UTF-8 and a read can split one; `+= buffer` would turn
       // each half into U+FFFD and break that line of the drawing.
       child.stdout.setEncoding("utf8");
@@ -204,6 +221,8 @@ export function createSession({
           state.ended = { reason: "stopped", at: now().toISOString() };
         }
         child = null;
+        if (cleanHome) rmSync(home, { recursive: true, force: true });
+        for (const w of exitWaiters.splice(0)) w();
       });
       timer = setInterval(update, pollMs);
       timer.unref?.();
@@ -234,10 +253,30 @@ export function createSession({
       update();
       return JSON.parse(JSON.stringify(state));
     },
-    /** Stop the CLI (closing the site, or a new visit). */
+    /** SIGKILL the CLI's process group now, without waiting (a second stop signal). */
+    kill: () => signal("SIGKILL"),
+    /** The VTA this visit asked (the typed one, or the one the phone named), or null. Only this visit's. */
+    vta: () => vta,
+    /** Stop the CLI and its process group (closing the site, or a new visit). */
     stop() {
       clearInterval(timer);
-      if (child) child.kill("SIGTERM");
+      signal("SIGTERM");
+    },
+    /** stop(), then wait for the CLI to exit: SIGKILL to the group after `graceMs`, and give up after `graceMs` more. */
+    async stopAndWait(graceMs = 3000) {
+      if (!child) return;
+      const pgid = child.pid;
+      const gone = new Promise((r) => exitWaiters.push(r));
+      this.stop();
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms).unref?.());
+      await Promise.race([gone, wait(graceMs)]);
+      if (child) {
+        signal("SIGKILL");
+        await Promise.race([gone, wait(graceMs)]);
+      }
+      try {
+        process.kill(-pgid, "SIGKILL"); // anything in the group that outlived the CLI
+      } catch {}
     },
   };
 }
