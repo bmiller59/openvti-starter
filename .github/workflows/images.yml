@@ -37,11 +37,17 @@
 # they run NO upstream or build code: the cargo build happens in the build job, which has neither permission.
 # Every action is pinned to a full commit SHA (the comment names the release); bump them deliberately.
 #
+# VTA build leg (changed 2026-12-06, NOT yet proven in CI; test with a dry run, push: false, first): timeout 240 minutes, the
+#   builder container capped at 14g RAM with 30g RAM + swap in all (the 16 GB swap file below), and CARGO_BUILD_JOBS=1.
+#   The VTA 0.97.0 with the hcp feature was OOM-killed at a 12g cap (2 jobs), thrashed at 12g (1 job, 1h42m, stopped) and
+#   built at 18g, 4 CPUs, 1 job in about 1h55m (local builder). Before this change the CI build had NO cap of its own (the default
+#   buildx builder, so the "12g cap" in the dry-run notes below was not set by this workflow) and no job limit: 4 rustc on 16 GB RAM
+#   + 16 GB swap. VTC and mediator are unchanged.
 # Timeouts: measured on these runners (docs/IMAGES.md#build-requirements):
 #   The mediator took about 12 minutes cold on a 12-core desktop, the VTA and VTC 12 to 25. GitHub's standard runners in a
 #   public repository have 4 vCPUs, 16 GB RAM and 14 GB SSD (2 vCPUs and 8 GB in a private one); the dry runs 44659883519 and
-#   44663168210 took about 26 to 29 minutes per build leg with a 12g cap and 16 GB swap. The job timeouts (90 / 90 / 120 minutes)
-#   leave about 2 to 3 times that headroom, so a hung job is stopped without eating the whole 6-hour default.
+#   44663168210 took about 26 to 29 minutes per build leg with a 12g cap and 16 GB swap. The job timeouts (VTA 240, VTC 90, mediator 120 minutes)
+#   leave about 2 to 3 times that headroom for the VTC and mediator (the VTA 0.97.0 is a heavier build, see above), so a hung job is stopped without eating the whole 6-hour default.
 #   Build legs run in parallel, so the whole run should take about as long as the slowest leg.
 #   arm64 on the native ubuntu-24.04-arm runner is expected to be as fast as amd64. If that runner is unavailable, the fallback is QEMU on the amd64 runner (docker/setup-qemu-action, platforms: linux/amd64,linux/arm64
 #   in one job); a Rust release build under QEMU is typically 5 to 10 times slower (hours), so raise the timeouts
@@ -111,16 +117,19 @@ jobs:
           kinds=$(jq -c --arg sel "$SELECT" --arg reg "$REG" '
             [
               { kind: "vta", name: .vti.vta.image, ref: .vti.vta.ref, version: .vti.vta.version, upstream: .vti.repo,
-                file: "src/Dockerfile", context: "src", needs_src: true, bin: "vta", timeout: 90,
+                file: "src/Dockerfile", context: "src", needs_src: true, bin: "vta", timeout: 240,
+                cargo_jobs: "1", builder_opts: "memory=14g\nmemory-swap=30g",
                 ref_label: "org.buildathon.vti-ref",
                 extra_labels: ("org.buildathon.vta-features=" + .vti.vta.features),
                 build_args: ("VTI_REF=" + .vti.vta.ref + "\nFEATURES=" + .vti.vta.features) },
               { kind: "vtc", name: .vti.vtc.image, ref: .vti.vtc.ref, version: .vti.vtc.version, upstream: .vti.repo,
                 file: "docker/vtc.Dockerfile", context: "src", needs_src: true, bin: "vtc", timeout: 90,
+                cargo_jobs: "", builder_opts: "",
                 ref_label: "org.buildathon.vti-ref", extra_labels: "",
                 build_args: ("VTI_REF=" + .vti.vtc.ref) },
               { kind: "mediator", name: .messaging.mediator.image, ref: .messaging.mediator.ref, version: .messaging.mediator.version,
                 upstream: .messaging.mediator.repo, file: "docker/mediator.Dockerfile", context: "docker", needs_src: false, bin: "", timeout: 120,
+                cargo_jobs: "", builder_opts: "",
                 ref_label: "org.buildathon.mediator-ref", extra_labels: "",
                 build_args: ("MEDIATOR_REF=" + .messaging.mediator.ref + "\nFEATURES=" + .messaging.mediator.features) }
             ]
@@ -174,7 +183,14 @@ jobs:
           git -C src checkout -q FETCH_HEAD
           test "$(git -C src rev-parse HEAD)" = "$REF"
 
+      # VTA only (builder_opts is empty for the VTC and the mediator, which keep the default, uncapped builder): the builder
+      # container gets 14g of RAM and 30g of RAM + swap in all (memory-swap is the TOTAL: 14g plus the 16 GB swap file added
+      # below), leaving about 2 GB of the runner's 16 GB for the runner itself. The VTA 0.97.0 with `hcp` needed about
+      # 18g locally (docs/IMAGES.md#build-requirements); this lets it spill into swap and fails it inside the container
+      # (a build error) rather than starving the runner ("lost communication").
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: ${{ matrix.builder_opts }}
 
       - name: Log in to GHCR
         if: needs.plan.outputs.push == 'true'
@@ -195,6 +211,24 @@ jobs:
           sum=$(sha256sum "$DOCKERFILE" | cut -d' ' -f1)
           [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::could not hash $DOCKERFILE"; exit 1; }
           echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+
+      # VTA only: one rustc at a time (the upstream Dockerfile has no build arg for it, and cargo only reads
+      # CARGO_BUILD_JOBS from the environment inside the build). One ENV line goes in after `FROM chef AS builder`, so
+      # both `cargo chef cook` and `cargo build` see it. It runs AFTER the hash above, so the dockerfile-sha256 label
+      # stays the hash of the upstream file; the label org.buildathon.cargo-build-jobs records the one change.
+      # Locally, 12g with 2 jobs was OOM-killed and 12g with 1 job thrashed; 18g with 1 job built (about 1h55m).
+      - name: Limit cargo parallelism (VTA)
+        if: matrix.cargo_jobs != ''
+        env:
+          JOBS: ${{ matrix.cargo_jobs }}
+          DOCKERFILE: ${{ matrix.file }}
+        run: |
+          set -euo pipefail
+          [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || { echo "::error::cargo_jobs must be a positive integer"; exit 1; }
+          test "$(grep -c '^FROM chef AS builder$' "$DOCKERFILE")" = 1 \
+            || { echo "::error::$DOCKERFILE has no single 'FROM chef AS builder' line; update this step for the new upstream Dockerfile"; exit 1; }
+          sed -i "s/^FROM chef AS builder\$/&\nENV CARGO_BUILD_JOBS=$JOBS/" "$DOCKERFILE"
+          grep -n -A1 '^FROM chef AS builder$' "$DOCKERFILE"
 
       # org.opencontainers.image.source points at THIS repository: that is what links the package to the repository on
       # The first real run (VTC amd64/arm64) was killed by "cannot allocate memory" while rustc compiled a large crate with LTO and
@@ -231,6 +265,7 @@ jobs:
             org.buildathon.build-origin=github-actions
             ${{ matrix.ref_label }}=${{ matrix.ref }}
             ${{ matrix.extra_labels }}
+            ${{ matrix.cargo_jobs != '' && format('org.buildathon.cargo-build-jobs={0}', matrix.cargo_jobs) || '' }}
           # No BuildKit provenance/sbom here: they would add attestation manifests to a by-digest push and turn the
           # per-arch image into an index, which breaks the merge. The attest job does both, signed, per platform digest.
           provenance: false
