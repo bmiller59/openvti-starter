@@ -23,6 +23,7 @@ if (arg === "list") {
 } else {
   const did = phoneDid(arg);
   if (!did) die("that is not a DID Keyring would show (did:key:z6Mk... or did:peer:...). Copy the whole code from the link screen.");
+  console.log(`granting administrator on the VTA at ${baseUrl} (${admin.vtaDid}) to ${did}`);
   await admin.call("https://trusttasks.org/spec/acl/grant/0.3", { entry: phoneAdminEntry(did), reason: "agent-connect example: link the phone" });
   console.log(`granted admin to ${did}. In Keyring, finish linking; then run: npm run agent-connect:link -- list`);
 }

@@ -18,9 +18,12 @@
 # the kit: the agent's keys are plain files in the run folder.
 set -uo pipefail
 
+# AC_* are test hooks (a fake repo root, a file:// release, a pin file). Ignored unless a test turns them on.
+if [ "${AGENT_CONNECT_TEST:-}" != 1 ]; then unset AC_ROOT AC_BASE_URL AC_GIT_URL AC_PIN_FILE; fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${AC_ROOT:-$(cd "$HERE/../.." && pwd)}"
 umask 077
+REAL_HOME="$HOME" # the run redirects HOME later; the removal guard must still know the real one
 
 say() { printf '%s\n' "$*"; }
 err() { printf 'agent-connect: %s\n' "$*" >&2; }
@@ -45,14 +48,16 @@ PINNED_REPO="$(file_get "$PIN_FILE" PLUGIN_REPO)"
 PINNED_VERSION="$(file_get "$PIN_FILE" PLUGIN_VERSION)"
 D63="${AGENT_CONNECT_D63:-$(file_get "$HERE/.env" AGENT_CONNECT_D63)}"
 RUN="${AGENT_CONNECT_DIR:-$(file_get "$HERE/.env" AGENT_CONNECT_DIR)}"
-RUN="${RUN:-${TMPDIR:-/tmp}/agent-connect-$(id -u)}"
+RUN="${RUN:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/agent-connect-$(id -u)}"
+case "$RUN" in /*) ;; *) die "AGENT_CONNECT_DIR must be an absolute path (got: $RUN)." ;; esac
+case "/$RUN/" in */../*) die "AGENT_CONNECT_DIR must not contain '..' (got: $RUN)." ;; esac
 MARKER_FILE=".agent-connect-run"
 CLEANED=0
 
 # ---- run folder safety -----------------------------------------------------------------------------------------------------
 # We only ever delete a folder that carries our marker file and is owned by us, and never a short or system path.
 safe_to_remove() {
-  case "$RUN" in "" | "/" | "$HOME" | "$ROOT" | "$HERE") return 1 ;; esac
+  case "$RUN" in "" | "/" | "$HOME" | "$REAL_HOME" | "$ROOT" | "$HERE") return 1 ;; esac
   [ "$(printf '%s' "$RUN" | tr -cd '/' | wc -c)" -ge 2 ] || return 1
   [ -d "$RUN" ] && [ ! -L "$RUN" ] && [ -f "$RUN/$MARKER_FILE" ] && [ -O "$RUN" ]
 }
@@ -91,7 +96,8 @@ stop_pids() { # TERM, a few seconds' grace, then KILL; returns when none is left
 
 runner_pid() { cat "$RUN/runner.pid" 2>/dev/null; }
 pid_running() { kill -0 "$1" 2>/dev/null && case "$(ps -o stat= -p "$1" 2>/dev/null)" in Z* | "") return 1 ;; esac; } # a zombie is not running
-runner_alive() { local p; p="$(runner_pid)"; [ -n "$p" ] && pid_running "$p"; }
+# The pid file can outlive a SIGKILLed runner and the pid can be reused: only a process that is this script counts.
+runner_alive() { local p; p="$(runner_pid)"; [ -n "$p" ] && pid_running "$p" && case "$(ps -o args= -p "$p" 2>/dev/null)" in *agent-connect.sh*) return 0 ;; esac; return 1; }
 
 # ---- cleanup (idempotent; runs on every way out) ------------------------------------------------------------------------------
 KEEP=0
@@ -106,7 +112,7 @@ cleanup() {
   [ -d "$RUN" ] || return "$rc"
   if safe_to_remove; then
     if [ "$KEEP" = 1 ] || [ -f "$RUN/keep" ]; then
-      say "kept $RUN (it holds the agent's keys in plain files). 'agent-connect.sh stop' removes it."
+      say "kept $RUN (it holds the agent's keys and Claude Code's sign-in in plain files). 'agent-connect.sh stop' removes it."
     else
       rm -rf "$RUN" && say "removed $RUN"
     fi

@@ -71,7 +71,7 @@ wait`);
   const pinFile = join(dir, "test.pin");
   writeFileSync(pinFile, `PLUGIN_REPO=OpenVTC/vta-agent-memory\nPLUGIN_VERSION=v9.9.9-test\nPLUGIN_COMMIT=${commit}\nSHA256_${triple}=${sha(join(site, tarball))}\n`);
   const env: NodeJS.ProcessEnv = {
-    PATH: `${bin}:${process.env.PATH}`, HOME: home, TMPDIR: dir, AGENT_CONNECT_DIR: run, AC_ROOT: root,
+    PATH: `${bin}:${process.env.PATH}`, HOME: home, TMPDIR: dir, AGENT_CONNECT_TEST: "1", AGENT_CONNECT_DIR: run, AC_ROOT: root,
     AC_BASE_URL: `file://${site}`, AC_GIT_URL: plugin, AC_PIN_FILE: pinFile, VTA_VERSION: "", COMPOSE_PROJECT_NAME: "fakelab",
   };
   return { dir, env, run, log, home, pinFile, site };
@@ -305,4 +305,51 @@ test("link helpers: only Keyring-shaped DIDs pass, the entry is an unrestricted 
   assert.deepEqual(aclLines({ entries: [{ role: "admin", subject: "did:key:z6Mkx", label: "l" }] }), ["admin  did:key:z6Mkx  l"]);
   assert.deepEqual(aclLines({ entries: [{ role: "admin", subject: "old", createdAt: "2026-12-06T10:00:00Z" }, { role: "admin", subject: "new", createdAt: "2026-12-06T11:00:00Z" }] }), ["admin  new", "admin  old"]);
   assert.deepEqual(aclLines({}), []);
+});
+
+test("a stale pid file (reused pid of an unrelated process) is not 'running' and stop never signals that process", async () => {
+  const w = world("stalepid");
+  const other = spawn("sleep", ["200"], { stdio: "ignore" });
+  mkdirSync(w.run, { recursive: true });
+  writeFileSync(join(w.run, ".agent-connect-run"), "");
+  writeFileSync(join(w.run, "runner.pid"), String(other.pid));
+  const st = script(w, ["status"]);
+  assert.match(st.stdout, /stale/);
+  assert.equal(script(w, ["stop"]).status, 0);
+  assert.equal(alive(other.pid!), true, "the unrelated process was left alone");
+  noLeftovers(w);
+  // and a start is not refused as "already going"
+  mkdirSync(w.run, { recursive: true });
+  writeFileSync(join(w.run, ".agent-connect-run"), "");
+  writeFileSync(join(w.run, "runner.pid"), String(other.pid));
+  writeFileSync(join(w.dir, "claude-exits"), "");
+  const r = script(w, ["start", "--granter-did", "did:key:z6Mkfakegranter"], pinned(w));
+  assert.equal(r.status, 0, r.stderr);
+  other.kill("SIGKILL");
+});
+
+test("a relative or '..' AGENT_CONNECT_DIR is refused", () => {
+  const w = world("badrun");
+  for (const d of ["relative/dir", `${w.dir}/x/../y`]) {
+    const r = script(w, ["status"], { AGENT_CONNECT_DIR: d });
+    assert.notEqual(r.status, 0, d);
+    assert.match(r.stderr, /AGENT_CONNECT_DIR must/);
+  }
+});
+
+test("the real home is never removed even when the run folder is pointed at it", () => {
+  const w = world("realhome");
+  writeFileSync(join(w.home, ".agent-connect-run"), "");
+  writeFileSync(join(w.home, "keepme"), "x");
+  const r = script(w, ["stop"], { AGENT_CONNECT_DIR: w.home });
+  assert.equal(existsSync(join(w.home, "keepme")), true);
+  assert.match(r.stderr, /not a run folder/);
+});
+
+test("the AC_* test hooks are ignored without AGENT_CONNECT_TEST", () => {
+  const w = world("nohooks");
+  const r = script(w, ["start"], { AGENT_CONNECT_TEST: "" });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /no lab found/, "the fake AC_ROOT was not used");
+  assert.equal(existsSync(w.run), false);
 });
