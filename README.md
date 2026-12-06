@@ -83,6 +83,7 @@ plus approving a gated task from a second key ([docs/APPROVALS.md](docs/APPROVAL
 | `templates/mcp-agent` | Stub for an AI agent with a scoped VTA identity. |
 | `templates/polls` | CLI and offline demo for community polls (create, list, vote, results, close). The pinned VTC does not serve elections: runs against a mock. |
 | `templates/hello-mobile` | Phone approver for the approvals demo (Capacitor for Android, or the phone's browser): scan the consent QR, verify, biometric, sign. |
+| `examples/agent-connect` | Pair the vta-agent-memory plugin (an AI agent in Claude Code) with the Keyring phone app against this kit's tunnel-mode lab, chat with it, and stop with nothing left behind. `npm run agent-connect -- start`; see its [README](examples/agent-connect/README.md). |
 | `scripts/` | The npm commands (`up`, `hello`, `vtc:*`, `farm:*`, `vta:call`, checks). |
 | `docker-compose.yml`, `docker/` | Local VTA and VTC. |
 | `docs/` | Everything else: see the [docs index](docs/README.md). |

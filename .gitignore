@@ -19,3 +19,6 @@ apps/*
 !apps/README.md
 .images/
 *.tar
+
+# examples/agent-connect: the run folder (keys in plain files) lives outside the repo and is removed by stop; .env is yours.
+!examples/agent-connect/.env.example
