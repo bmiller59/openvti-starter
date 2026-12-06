@@ -24,6 +24,8 @@ x-school: &school
     # A container has no keychain: the CLI keeps each visit's keys in files in that visit's home folder.
     VTI_SECURE_STORE: file
     SCHOOL_EXPIRES: ${SCHOOL_EXPIRES:-7200}
+    # Host names (no port) besides localhost that may use the site, comma-separated; empty: localhost only.
+    HCP_SITE_ALLOWED_HOSTS: ${HCP_SITE_ALLOWED_HOSTS:-}
 
 services:
   lincoln:

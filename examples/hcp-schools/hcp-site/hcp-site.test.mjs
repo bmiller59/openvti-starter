@@ -10,7 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { esc, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
-import { createSite, isVtaAddress, postAllowed, sweepVisits } from "./server.mjs";
+import { createSite, isVtaAddress, requestAllowed, sweepVisits, VISIT_MARKER } from "./server.mjs";
 import { createSession, DEFAULT_QUESTIONS, EXIT_DECLINED, EXIT_NO_ANSWER, failureFrom } from "./session.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -446,7 +446,7 @@ async function request(site, method, url, { body = "", headers = {} } = {}) {
   return res;
 }
 
-test("site: a POST must be addressed to localhost and not come from another page; GETs are not checked", async () => {
+test("site: every request must be addressed to localhost, and a POST must not come from another page", async () => {
   const made = [];
   const site = createSite({
     oneScan: true,
@@ -464,11 +464,13 @@ test("site: a POST must be addressed to localhost and not come from another page
   assert.equal((await request(site, "POST", "/reset", { headers: { origin: "http://evil.example.invalid" } })).status, 403);
   assert.equal((await post({ origin: "http://localhost:8788" })).status, 303, "the page's own origin");
   assert.equal(made.length, 1);
-  assert.equal((await request(site, "GET", "/", { headers: { host: "other.example.invalid" } })).status, 200);
-  assert.ok(postAllowed({ host: "127.0.0.1:8789", origin: "http://127.0.0.1:8789" }));
-  assert.ok(postAllowed({ host: "[::1]:8788" }));
-  assert.ok(!postAllowed({ host: "lan.example.invalid:8788" }));
-  assert.ok(postAllowed({ host: "lan.example.invalid:8788" }, ["lan.example.invalid"]), "an allowed name is taken");
+  assert.equal((await request(site, "GET", "/", { headers: { host: "other.example.invalid" } })).status, 403, "GET too");
+  assert.equal((await request(site, "GET", "/state.json", { headers: { host: "other.example.invalid:8788" } })).status, 403);
+  assert.equal((await request(site, "GET", "/")).status, 200);
+  assert.ok(requestAllowed({ host: "127.0.0.1:8789", origin: "http://127.0.0.1:8789" }));
+  assert.ok(requestAllowed({ host: "[::1]:8788" }));
+  assert.ok(!requestAllowed({ host: "lan.example.invalid:8788" }));
+  assert.ok(requestAllowed({ host: "lan.example.invalid:8788" }, ["lan.example.invalid"]), "an allowed name is taken");
 });
 
 test("site: /state.json is the current visit's phase and counts, nothing else", async () => {
@@ -562,15 +564,18 @@ function alive(pid) {
   }
 }
 
-test("sweepVisits: removes leftover visit-* folders and nothing else", () => {
+test("sweepVisits: removes leftover marked visit folders and nothing else", () => {
   const base = mkdtempSync(path.join(os.tmpdir(), "hcp-site-sweep-"));
   try {
     mkdirSync(path.join(base, "visit-abc", ".config"), { recursive: true });
     writeFileSync(path.join(base, "visit-abc", ".config", "key"), "x");
+    writeFileSync(path.join(base, "visit-abc", VISIT_MARKER), "");
+    mkdirSync(path.join(base, "visit-not-ours")); // no marker: not made by this site
     mkdirSync(path.join(base, "keep-me"));
     assert.equal(sweepVisits(base), 1);
     assert.ok(!existsSync(path.join(base, "visit-abc")));
     assert.ok(existsSync(path.join(base, "keep-me")));
+    assert.ok(existsSync(path.join(base, "visit-not-ours")), "a visit-* folder without the marker is left alone");
     assert.equal(sweepVisits(path.join(base, "missing")), 0);
   } finally {
     rmSync(base, { recursive: true, force: true });

@@ -6,6 +6,11 @@
 S="$(cd "$(dirname "$0")" && pwd)"
 cd "$S/hcp-site"
 mkdir -p "$S/visits/lincoln" "$S/visits/riverside"
+for n in lincoln riverside; do
+  if [ -f "$S/visits/$n.pid" ] && kill -0 "$(cat "$S/visits/$n.pid")" 2>/dev/null; then
+    echo "schools-start: $n is already running (pid $(cat "$S/visits/$n.pid")); run ./schools-stop.sh first"; exit 1
+  fi
+done
 M="${HCP_SITE_MEDIATOR_DID:-did:webvh:QmVeszezSFYBaALnaTpwAasz7C29Hgah7U6EeQWyazBUq5:dids.ic3.dev:ic3-mediator}"
 P="${HCP_SITE_PLUGIN:-$(command -v vta-agent-memory)}"
 [ -x "$P" ] || { echo "schools-start: set HCP_SITE_PLUGIN to vta-agent-memory (built with hcp)"; exit 2; }

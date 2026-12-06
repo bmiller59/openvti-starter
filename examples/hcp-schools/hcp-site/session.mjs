@@ -253,6 +253,8 @@ export function createSession({
       update();
       return JSON.parse(JSON.stringify(state));
     },
+    /** SIGKILL the CLI's process group now, without waiting (a second stop signal). */
+    kill: () => signal("SIGKILL"),
     /** The VTA this visit asked (the typed one, or the one the phone named), or null. Only this visit's. */
     vta: () => vta,
     /** Stop the CLI and its process group (closing the site, or a new visit). */

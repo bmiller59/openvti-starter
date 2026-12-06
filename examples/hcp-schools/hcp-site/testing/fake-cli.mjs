@@ -10,6 +10,8 @@
  *
  * FAKE_HCP_GRANDCHILD=<file>: also start a `sleep` child (a grandchild of the site) and write its pid and its own to that file (two lines).
  *
+ * FAKE_HCP_IGNORE_TERM=1: ignore SIGTERM (a CLI that does not stop when asked).
+ *
  * With `--await-vta --label <name> --mediator-did <did>` (one scan): it shows one code first, then the phone's
  * answer, by FAKE_VTA_ANSWER=yes (default) | no | none, after FAKE_VTA_ANSWER_MS (default 50). yes goes on as above,
  * with `link-shown` carrying no link; no exits 3; none exits 4.
@@ -30,6 +32,7 @@ if (args[0] !== "hcp" || args[1] !== "connect" || !okArgs) {
   process.stderr.write(`fake-cli: unexpected arguments ${JSON.stringify(args)}\n`);
   process.exit(64);
 }
+if (process.env.FAKE_HCP_IGNORE_TERM) process.on("SIGTERM", () => {});
 if (process.env.FAKE_HCP_GRANDCHILD) {
   const gc = spawn("sleep", ["300"], { stdio: "ignore" });
   writeFileSync(process.env.FAKE_HCP_GRANDCHILD, `${gc.pid}\n${process.pid}\n`);

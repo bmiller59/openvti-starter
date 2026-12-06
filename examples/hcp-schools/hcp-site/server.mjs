@@ -13,14 +13,14 @@
  * visit. It listens on 127.0.0.1 unless HCP_SITE_HOST says otherwise (a container sets 0.0.0.0).
  * One visitor at a time: one CLI process connects as the site's HCP identity, and the page, /state.json and the
  * "ask again" button all belong to the current visit. Each visit gets a fresh home folder under HCP_SITE_HOME, removed
- * when the visit ends and when the site stops (SIGTERM or SIGINT also stop the CLI); folders left by a crash are removed
- * at the next start. POSTs must be addressed to localhost, 127.0.0.1 or [::1] (more names in HCP_SITE_ALLOWED_HOSTS,
- * comma-separated), and a POST from another web page is refused.
+ * when the visit ends and when the site stops (SIGTERM or SIGINT also stop the CLI; a second signal exits at once); folders left by a crash are removed
+ * at the next start. Requests must be addressed to localhost, 127.0.0.1 or [::1] (more names in HCP_SITE_ALLOWED_HOSTS,
+ * comma-separated, host names without a port), and a POST from another web page is refused.
  *
  * @module examples/hcp-schools/hcp-site/server
  */
 import { createServer as httpServer } from "node:http";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderPage, SITE_NAME } from "./page.mjs";
@@ -36,8 +36,8 @@ export const isVtaAddress = (s) =>
 /** Host names a POST may be addressed to: this machine's own names, plus HCP_SITE_ALLOWED_HOSTS (comma-separated). */
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
-/** True when a POST's Host header names an allowed host and its Origin, if it has one, is that same host. */
-export function postAllowed(headers, allowedHosts = LOCAL_HOSTS) {
+/** True when a request's Host header names an allowed host and its Origin, if it has one, is that same host. */
+export function requestAllowed(headers, allowedHosts = LOCAL_HOSTS) {
   const host = String(headers?.host ?? "");
   const name = host.replace(/:\d+$/, "").toLowerCase();
   if (!host || !allowedHosts.includes(name)) return false;
@@ -50,7 +50,10 @@ export function postAllowed(headers, allowedHosts = LOCAL_HOSTS) {
   }
 }
 
-/** Remove the leftover `visit-*` home folders under `base` (each holds a visit's keys), e.g. after a crash. */
+/** Written into each visit folder this site makes, so the sweep removes only folders it made. */
+export const VISIT_MARKER = ".hcp-site-visit";
+
+/** Remove the leftover visit folders under `base` (`visit-*` holding the marker; each holds a visit's keys), e.g. after a crash. */
 export function sweepVisits(base) {
   let n = 0;
   let names = [];
@@ -60,7 +63,7 @@ export function sweepVisits(base) {
     return 0;
   }
   for (const d of names) {
-    if (!d.startsWith("visit-")) continue;
+    if (!d.startsWith("visit-") || !existsSync(path.join(base, d, VISIT_MARKER))) continue;
     rmSync(path.join(base, d), { recursive: true, force: true });
     n += 1;
   }
@@ -87,6 +90,7 @@ function readBody(req) {
 export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_HOSTS }) {
   let session = null;
   let error = null;
+  let stopping = null; // a visit being stopped by shutdown()
   const snapshot = () => (session ? session.snapshot() : { phase: "idle", answers: [], refused: [], error, oneScan });
   const redirect = (res) => {
     res.writeHead(303, { Location: "/" });
@@ -94,7 +98,7 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
   };
   const handler = async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
-    if (req.method === "POST" && !postAllowed(req.headers, allowedHosts)) {
+    if (!requestAllowed(req.headers, allowedHosts)) {
       res.writeHead(403, { "Content-Type": "text/plain" });
       return res.end("not allowed");
     }
@@ -181,11 +185,19 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
   };
   /** Stop the current visit's CLI (and its process group) and wait for it, bounded. */
   handler.shutdown = async () => {
-    const s = session;
+    stopping = session;
     session = null;
-    await s?.stopAndWait?.();
+    await stopping?.stopAndWait?.();
   };
+  /** Kill the current visit's CLI group at once, without waiting. */
+  handler.killNow = () => (session ?? stopping)?.kill?.();
   return handler;
+}
+
+function newVisitHome(base) {
+  const home = mkdtempSync(path.join(base, "visit-"));
+  writeFileSync(path.join(home, VISIT_MARKER), "");
+  return home;
 }
 
 /** Read the environment, refuse what is missing, and serve on 127.0.0.1. */
@@ -205,7 +217,7 @@ function main() {
     makeSession: (vtaDid) =>
       createSession({
         plugin,
-        home: mkdtempSync(path.join(homeBase, "visit-")),
+        home: newVisitHome(homeBase),
         cleanHome: true,
         ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
       }),
@@ -215,7 +227,12 @@ function main() {
   // SIGTERM (docker stop) and SIGINT (Ctrl-C): stop the CLI and its children, remove the visit folders, exit 0.
   let closing = false;
   const close = async (sig) => {
-    if (closing) return;
+    if (closing) {
+      // A second signal: no more waiting. Best-effort kill of the CLI's group, remove the folders, leave.
+      handler.killNow();
+      sweepVisits(homeBase);
+      process.exit(130);
+    }
     closing = true;
     console.log(`hcp-site: ${sig}, stopping`);
     server.close();

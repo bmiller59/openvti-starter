@@ -45,12 +45,14 @@ docker compose up --build
 ```
 
 Then open http://localhost:8788/ and http://localhost:8789/. Both listen on 127.0.0.1 only, and each site serves one
-visitor at a time (one visit, one CLI process); other pages in your browser cannot start or reset a visit, because POSTs
-must be addressed to localhost (more names: `HCP_SITE_ALLOWED_HOSTS`, comma-separated).
+visitor at a time (one visit, one CLI process). Requests must be addressed to localhost, 127.0.0.1 or [::1], so other
+pages in your browser cannot start, reset or read a visit. Opening a site by another name (a LAN name or IP, for
+example on a projector) gets "not allowed" until you list that host name, without a port, in `HCP_SITE_ALLOWED_HOSTS`
+(comma-separated, in `.env` for Docker). The port mapping above is also localhost only; change it too for that.
 
 Stop with `docker compose down`. That stops each site's CLI (and anything it started) and removes the visit folders;
 `docker compose down -v` also deletes the volumes, so nothing is left. Ctrl-C in `docker compose up` does the same
-stop. A visit's folder is also removed when the visit ends, and any left by a crash are removed at the next start.
+stop. A visit's folder is also removed when the visit ends, and any left by a crash are removed at the next start (only folders the site made, marked as such). A second Ctrl-C exits at once.
 
 Settings are in [.env.example](.env.example): `PLUGIN_VERSION` (optional: build another release than the one in
 plugin.pin; its sum is then read from that release's SHA256SUMS),
