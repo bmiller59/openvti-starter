@@ -22,3 +22,6 @@ apps/*
 
 # examples/agent-connect: the run folder (keys in plain files) lives outside the repo and is removed by stop; .env is yours.
 !examples/agent-connect/.env.example
+# examples/hcp-schools: each visit's home folder holds that visit's own keys. Never commit it.
+examples/hcp-schools/visits/
+!examples/hcp-schools/.env.example

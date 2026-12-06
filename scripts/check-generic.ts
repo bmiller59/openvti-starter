@@ -12,7 +12,8 @@ const B58 = "[1-9A-HJ-NP-Za-km-z]";
 // [label, pattern, optional path allow-list]
 const RULES: [string, RegExp, RegExp?][] = [
   ["email address", /[A-Za-z0-9._%+-]+@(?!example\.)[A-Za-z0-9-]+\.(com|edu|org|net|io|dev|ai)\b/i],
-  ["did:webvh with a concrete scid", new RegExp(`did:webvh:Qm${B58}{20,}`)],
+  // The demo schools default to a public mediator's DID (the one-scan code needs one); only there.
+  ["did:webvh with a concrete scid", new RegExp(`did:webvh:Qm${B58}{20,}`), /^examples\/hcp-schools\/(\.env\.example|docker-compose\.yml|schools-start\.sh)$/],
   ["did:key with a concrete key", new RegExp(`did:key:z6Mk${B58}{30,}`)],
   ["bare ed25519 multibase key", new RegExp(`\\bz6Mk${B58}{30,}`)],
   ["private key material", /privateKeyMultibase["']?\s*[:=]\s*["']z[1-9A-Za-z]{20,}/],
