@@ -161,7 +161,7 @@ version (a snapshot mirror); that is not done.
 ## Audit what goes in
 
 - **The pins.** `pins.json` is the single source of the upstream commits. Check them against upstream yourself:
-  `git ls-remote https://github.com/OpenVTC/verifiable-trust-infrastructure vta-service-v0.95.0` should print the `vti.vta.ref` commit
+  `git ls-remote https://github.com/OpenVTC/verifiable-trust-infrastructure vta-service-v0.97.0` should print the `vti.vta.ref` commit
   (tags can be moved; the commit is what is built). `npm run pins:check` does this for the release tags if you have a checkout, and
   [PINS_LOG.md](../PINS_LOG.md) says why each pin is what it is.
 - **The Dockerfiles.** The VTC and mediator Dockerfiles are in this repository: [`docker/vtc.Dockerfile`](../docker/vtc.Dockerfile) and
