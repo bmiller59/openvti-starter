@@ -10,6 +10,7 @@
 // Set them (first match wins): flags `--memory 8g --cpus 4 --no-limits`, env BUILD_MEMORY / BUILD_CPUS / BUILD_LIMITS=0,
 // or lines in .env. Defaults (when the machine is measured, scripts/lib/host-resources.ts): memory = half of the engine's RAM rounded down to
 // whole GB, at least 6g and at most 12g; cpus = a quarter of the cores, at least 2 when there are 4 or more cores (min 1).
+// For the VTA the default memory is raised to 18g (IMAGE_MEMORY_NEED_GB) when the engine has 20 GB or more; the VTA also builds with one cargo job (BUILD_CARGO_JOBS).
 // Without a measurement: 6g and a quarter of the cores. --no-limits builds on the default builder (the old behaviour).
 import { spawnSync } from "node:child_process";
 import { LOW_RESOURCE_FALLBACKS } from "./build-help.js";
@@ -25,6 +26,16 @@ export const WARN_FREE_DISK_GB = 20;
 export const WARN_CAP_GB = 8;
 export const DEFAULT_MEMORY_MIN_GB = 6;
 export const DEFAULT_MEMORY_MAX_GB = 12;
+/**
+ * Per-image memory the build needs (measured, docs/IMAGES.md#build-requirements). Only the VTA 0.97.0 (features incl. `hcp`) is known to exceed
+ * the 12g default maximum: with one cargo job a 12g cap thrashed for 1h42m and 2 jobs were OOM-killed; 18g with one job built in about 1h55m.
+ * The VTC and mediator are built within the default (6g to 12g) and have no entry.
+ */
+export const IMAGE_MEMORY_NEED_GB: Partial<Record<"vta" | "vtc" | "mediator", number>> = { vta: 18 };
+/** The host keeps this much for itself when the default cap is raised for the VTA. */
+export const HOST_HEADROOM_GB = 2;
+/** One cargo job at a time for the VTA build (peak memory is one rustc); BUILD_CARGO_JOBS overrides. */
+export const VTA_CARGO_JOBS = 1;
 
 /** Pure: pull `--memory 8g` / `--memory=8g`, `--cpus 4`, `--no-limits`, `--force` out of argv. Precedence elsewhere: flag > environment > .env > default. */
 export function parseLimitFlags(argv: string[]): { rest: string[]; env: Record<string, string>; force: boolean; error?: string } {
@@ -66,6 +77,20 @@ export function defaultMemory(res?: HostResources): string {
   return `${Math.min(DEFAULT_MEMORY_MAX_GB, Math.max(DEFAULT_MEMORY_MIN_GB, gb))}g`;
 }
 
+/**
+ * Pure: the default memory cap for a set of images. The usual default, raised toward the largest `IMAGE_MEMORY_NEED_GB` of the images to
+ * build (the VTA: 18g) only when the engine's RAM covers it plus `HOST_HEADROOM_GB` (so never more than the host has); a smaller
+ * host keeps the usual default (the preflight then says the build will probably fail). Without a measurement the usual default is kept.
+ */
+export function defaultMemoryFor(kinds: readonly string[], res?: HostResources): string {
+  const base = defaultMemory(res);
+  const total = res ? engineMemBytes(res) : undefined;
+  const need = Math.max(0, ...kinds.map((k) => IMAGE_MEMORY_NEED_GB[k as "vta"] ?? 0));
+  if (!total || !need) return base;
+  const room = Math.floor(total / GIB) - HOST_HEADROOM_GB;
+  return room >= need && need > sizeToBytes(base) / GIB ? `${need}g` : base;
+}
+
 /** Pure: the default CPU count: a quarter of the cores, at least 2 when the machine has 4 or more, at least 1. */
 export function defaultCpus(cores: number): number {
   const quarter = Math.max(1, Math.floor(cores / 4));
@@ -76,9 +101,9 @@ export function defaultCpus(cores: number): number {
  * Pure: limits from the environment, or undefined when BUILD_LIMITS=0. Throws on a malformed value. Flag/env values always win over the defaults.
  * `res` (optional) scales the default memory to the machine and lets the cap spill into swap (memory-swap 2x) when the host has swap at least as big as the cap.
  */
-export function limitsFromEnv(env: Record<string, string | undefined>, cores: number, res?: HostResources): BuildLimits | undefined {
+export function limitsFromEnv(env: Record<string, string | undefined>, cores: number, res?: HostResources, kinds: readonly string[] = []): BuildLimits | undefined {
   if (env.BUILD_LIMITS === "0") return undefined;
-  const memory = (env.BUILD_MEMORY ?? defaultMemory(res)).trim().toLowerCase();
+  const memory = (env.BUILD_MEMORY ?? defaultMemoryFor(kinds, res)).trim().toLowerCase();
   if (!MEMORY_RE.test(memory)) throw new Error(`BUILD_MEMORY=${env.BUILD_MEMORY} is not a size (examples: 6g, 4096m).`);
   const asked = env.BUILD_CPUS === undefined ? defaultCpus(cores) : Number(env.BUILD_CPUS);
   if (!Number.isFinite(asked) || asked <= 0) throw new Error(`BUILD_CPUS=${env.BUILD_CPUS} must be a positive number.`);
@@ -98,7 +123,7 @@ const FALLBACKS = `Fallbacks: ${LOW_RESOURCE_FALLBACKS}.`;
  * Thresholds: free disk on Docker's data root < 10 GB, or engine/host memory < 4 GB, refuse; free disk < 20 GB, a cap < 8g without
  * swap for the Rust images (LTO is OOM-killed on a 16 GB runner without swap, images.yml), or a single core, warn.
  */
-export function buildPreflight(o: { limits: BuildLimits | undefined; res: HostResources; rust: boolean; force?: boolean }): Preflight {
+export function buildPreflight(o: { limits: BuildLimits | undefined; res: HostResources; rust: boolean; force?: boolean; kinds?: readonly string[] }): Preflight {
   const { limits, res, rust } = o;
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -114,9 +139,40 @@ export function buildPreflight(o: { limits: BuildLimits | undefined; res: HostRe
     const cap = sizeToBytes(limits.memory);
     if (cap < WARN_CAP_GB * GIB && !limits.memorySwap) warnings.push(`the memory cap is ${limits.memory} with no swap; the Rust link step (LTO) can be OOM-killed below ${WARN_CAP_GB}g. Add swap, raise --memory, or see the fallbacks.`);
   }
+  const need = Math.max(0, ...(o.kinds ?? []).map((k) => IMAGE_MEMORY_NEED_GB[k as "vta"] ?? 0));
+  if (need) {
+    const cap = limits ? sizeToBytes(limits.memory) : undefined;
+    const have = cap ?? (mem !== undefined ? mem : undefined);
+    if (have !== undefined && have < need * GIB) {
+      warnings.push(`the VTA build needs about ${need}g of memory (measured on the 0.97.0 VTA with one cargo job), and ${cap !== undefined ? `the cap is ${limits!.memory}` : `this machine has ${gb(have)} GB for Docker`}${limits?.memorySwap ? ` (plus swap up to ${limits.memorySwap}, which is slower and untested for this build)` : ""}. It will probably be OOM-killed or run for hours. `
+        + `Easiest: pull the published image instead, \`npm run images:pull vta\`. Or add swap, or set BUILD_MEMORY=${need}g (or --memory ${need}g) on a machine with ${need + HOST_HEADROOM_GB} GB or more. The build is not blocked; this is a warning.`);
+    }
+  }
   if (limits && limits.cpus <= 1) warnings.push(`the build is limited to 1 CPU; a cold Rust build will take well over an hour. Raise it with --cpus N if the machine has spare cores.`);
   if (errors.length) errors.push(FALLBACKS, "To build anyway at your own risk: add --force.");
   return { errors, warnings };
+}
+
+/**
+ * Pure: the Dockerfile text with `ENV CARGO_BUILD_JOBS=<n>` added right after the single `FROM chef AS builder` line (so `cargo chef cook` and
+ * `cargo build` both see it), or undefined when the file has no such single line. Same edit as images.yml's VTA leg. Hash the ORIGINAL file for the
+ * dockerfile-sha256 label before calling this, so the label stays the hash of the upstream file.
+ */
+export function withCargoJobs(dockerfile: string, jobs: number): string | undefined {
+  if (!Number.isInteger(jobs) || jobs < 1) return undefined;
+  const lines = dockerfile.split("\n");
+  const at = lines.flatMap((l, i) => (l.replace(/\r$/, "") === "FROM chef AS builder" ? [i] : []));
+  if (at.length !== 1) return undefined;
+  lines.splice(at[0] + 1, 0, `ENV CARGO_BUILD_JOBS=${jobs}`);
+  return lines.join("\n");
+}
+
+/** Pure: BUILD_CARGO_JOBS (default `VTA_CARGO_JOBS`) as a positive integer; throws on anything else. */
+export function cargoJobsFromEnv(env: Record<string, string | undefined>): number {
+  const raw = env.BUILD_CARGO_JOBS;
+  if (raw === undefined || raw.trim() === "") return VTA_CARGO_JOBS;
+  if (!/^[1-9]\d*$/.test(raw.trim())) throw new Error(`BUILD_CARGO_JOBS=${raw} must be a positive whole number.`);
+  return Number(raw.trim());
 }
 
 /** Pure: the builder is named after its limits, so changing them creates a fresh builder rather than reusing a stale one. */

@@ -104,7 +104,7 @@ export async function runChecks(o: DoctorOptions): Promise<Check[]> {
       if (toBuild.length) {
         const res = realResources(true);
         let limits: BuildLimits | undefined;
-        try { limits = limitsFromEnv({ BUILD_MEMORY: env("BUILD_MEMORY"), BUILD_CPUS: env("BUILD_CPUS"), BUILD_LIMITS: env("BUILD_LIMITS") }, effectiveCores(res), res); } catch { /* images:build reports a malformed value */ }
+        try { limits = limitsFromEnv({ BUILD_MEMORY: env("BUILD_MEMORY"), BUILD_CPUS: env("BUILD_CPUS"), BUILD_LIMITS: env("BUILD_LIMITS") }, effectiveCores(res), res, toBuild); } catch { /* images:build reports a malformed value */ }
         out.push(diskCheck(res.dockerRootFreeBytes, res.dockerRootDir), ramSwapCheck(res), dockerVmCheck(res), cpuCheck(limits, effectiveCores(res)));
       }
       const buildsVti = images.some((c) => c.level !== "ok" && /vta|vtc/.test(c.name));

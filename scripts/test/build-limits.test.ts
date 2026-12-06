@@ -119,3 +119,67 @@ test("preflight warns (never refuses) between 10 and 20 GB free, for a cap under
   // unmeasured disk and unlimited builds produce nothing
   assert.deepEqual(buildPreflight({ limits: undefined, res: host({ dockerRootFreeBytes: undefined }), rust: true }), { errors: [], warnings: [] });
 });
+
+import { cargoJobsFromEnv, defaultMemoryFor, IMAGE_MEMORY_NEED_GB, withCargoJobs } from "../lib/build-limits.js";
+
+test("VTA default cap: raised to 18g only when the engine has 20 GB or more; smaller hosts keep the usual default", () => {
+  assert.equal(IMAGE_MEMORY_NEED_GB.vta, 18);
+  assert.equal(defaultMemoryFor(["vta"], host({ dockerMemBytes: 32 * GIB })), "18g");
+  assert.equal(defaultMemoryFor(["vta"], host({ dockerMemBytes: 20 * GIB })), "18g");
+  assert.equal(defaultMemoryFor(["vta", "vtc"], host({ dockerMemBytes: 64 * GIB })), "18g");
+  assert.equal(defaultMemoryFor(["vta"], host({ dockerMemBytes: 19 * GIB })), "9g");
+  // a host that cannot spare more than the usual default keeps it (the preflight then warns)
+  assert.equal(defaultMemoryFor(["vta"], host({ dockerMemBytes: 16 * GIB })), "8g");
+  assert.equal(defaultMemoryFor(["vta"], host({ dockerMemBytes: 8 * GIB })), "6g");
+  assert.equal(defaultMemoryFor(["vta"], undefined), "6g");
+  // VTC and mediator keep the usual default
+  assert.equal(defaultMemoryFor(["vtc", "mediator"], host({ dockerMemBytes: 64 * GIB })), "12g");
+  assert.equal(defaultMemoryFor([], host({ dockerMemBytes: 64 * GIB })), "12g");
+});
+
+test("limitsFromEnv: the VTA raises the default only; explicit BUILD_MEMORY wins; swap rule unchanged", () => {
+  assert.equal(limitsFromEnv({}, 12, host({ dockerMemBytes: 32 * GIB }), ["vta"])!.memory, "18g");
+  assert.equal(limitsFromEnv({}, 12, host({ dockerMemBytes: 32 * GIB }), ["vtc"])!.memory, "12g");
+  assert.equal(limitsFromEnv({}, 12, host({ dockerMemBytes: 32 * GIB }))!.memory, "12g");
+  assert.equal(limitsFromEnv({ BUILD_MEMORY: "12g" }, 12, host({ dockerMemBytes: 32 * GIB }), ["vta"])!.memory, "12g");
+  assert.equal(limitsFromEnv({}, 12, host({ dockerMemBytes: 32 * GIB, hostSwapBytes: 32 * GIB }), ["vta"])!.memorySwap, "36g");
+  assert.equal(limitsFromEnv({}, 12, host({ dockerMemBytes: 32 * GIB, hostSwapBytes: 8 * GIB }), ["vta"])!.memorySwap, undefined);
+});
+
+test("preflight: a VTA build under 18g warns in plain words with the three ways out, and never blocks", () => {
+  const p = buildPreflight({ limits: { memory: "12g", cpus: 4 }, res: host(), rust: true, kinds: ["vta"] });
+  assert.equal(p.errors.length, 0);
+  assert.equal(p.warnings.length, 1);
+  assert.match(p.warnings[0], /needs about 18g/);
+  assert.match(p.warnings[0], /OOM-killed/);
+  assert.match(p.warnings[0], /npm run images:pull vta/);
+  assert.match(p.warnings[0], /BUILD_MEMORY=18g/);
+  assert.match(p.warnings[0], /swap/);
+  assert.equal(buildPreflight({ limits: { memory: "18g", cpus: 4 }, res: host(), rust: true, kinds: ["vta"] }).warnings.length, 0);
+  assert.equal(buildPreflight({ limits: { memory: "12g", cpus: 4 }, res: host(), rust: true, kinds: ["vtc"] }).warnings.length, 0);
+  assert.equal(buildPreflight({ limits: { memory: "12g", cpus: 4 }, res: host(), rust: true }).warnings.length, 0);
+  // with --no-limits the engine's memory is what counts
+  assert.equal(buildPreflight({ limits: undefined, res: host({ dockerMemBytes: 16 * GIB }), rust: true, kinds: ["vta"] }).warnings.length, 1);
+  assert.equal(buildPreflight({ limits: undefined, res: host({ dockerMemBytes: 32 * GIB }), rust: true, kinds: ["vta"] }).warnings.length, 0);
+  // a cap with swap is still named as below the need, with the swap caveat
+  const sw = buildPreflight({ limits: { memory: "12g", cpus: 4, memorySwap: "24g" }, res: host(), rust: true, kinds: ["vta"] });
+  assert.match(sw.warnings[0], /swap up to 24g/);
+});
+
+test("withCargoJobs adds one ENV line after the single `FROM chef AS builder`, and refuses anything else", () => {
+  const df = "FROM rust AS chef\nRUN x\nFROM chef AS builder\nRUN cargo build\n";
+  assert.equal(withCargoJobs(df, 1), "FROM rust AS chef\nRUN x\nFROM chef AS builder\nENV CARGO_BUILD_JOBS=1\nRUN cargo build\n");
+  assert.equal(withCargoJobs(df.replace(/\n/g, "\r\n"), 2)!.includes("ENV CARGO_BUILD_JOBS=2"), true);
+  assert.equal(withCargoJobs("FROM chef AS builder\nFROM chef AS builder\n", 1), undefined);
+  assert.equal(withCargoJobs("FROM rust\n", 1), undefined);
+  assert.equal(withCargoJobs(df, 0), undefined);
+  assert.equal(withCargoJobs(df, 1.5), undefined);
+});
+
+test("BUILD_CARGO_JOBS: default 1, a positive whole number, else an error", () => {
+  assert.equal(cargoJobsFromEnv({}), 1);
+  assert.equal(cargoJobsFromEnv({ BUILD_CARGO_JOBS: "" }), 1);
+  assert.equal(cargoJobsFromEnv({ BUILD_CARGO_JOBS: "3" }), 3);
+  assert.throws(() => cargoJobsFromEnv({ BUILD_CARGO_JOBS: "0" }), /BUILD_CARGO_JOBS/);
+  assert.throws(() => cargoJobsFromEnv({ BUILD_CARGO_JOBS: "two" }), /BUILD_CARGO_JOBS/);
+});

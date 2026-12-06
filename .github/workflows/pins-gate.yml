@@ -169,6 +169,8 @@ jobs:
           done
           echo "::error::no google-chrome on this runner; e2e needs a real Chrome"; exit 1
 
+      # NOTE: 12g is too small for the VTA 0.97.0 (measured: 12g OOM-killed or thrashed, 18g built in about 1h55m) and a hosted runner has 16 GB RAM, so a build-mode
+      # run with images.available=false is not expected to pass for that VTA; the gate pulls by digest once images.available is true (docs/PINS.md). Not raised: no evidence a runner can do it.
       # BUILD_MEMORY / BUILD_CPUS raise images:build's default cap (half the engine RAM, 6g to 12g, and a quarter of the cores) to what the runner has; the swap above
       # backs it. Both are ignored in pull mode.
       - name: Run the gate (pins:verify)
