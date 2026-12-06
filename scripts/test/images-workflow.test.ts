@@ -212,7 +212,14 @@ test("plan step: matrix is every image on both platforms, built from the pins", 
   assert.equal(med.ref, p.messaging.mediator.ref);
   assert.match(String(med.build_args), new RegExp(`MEDIATOR_REF=${p.messaging.mediator.ref}\\nFEATURES=${p.messaging.mediator.features}`));
   assert.equal(med.needs_src, false);
-  for (const l of m) assert.ok(Number(l.timeout) >= 60 && Number(l.timeout) <= 180);
+  for (const l of m) assert.ok(Number(l.timeout) >= 60 && Number(l.timeout) <= 360, "within GitHub's 6 hour per-job maximum");
+  // Only the VTA leg is heavier: >= 150 minutes (the local 0.97.0 build took about 1h55m), one cargo job, a capped builder with swap.
+  assert.ok(Number(vta.timeout) >= 150 && Number(vta.timeout) <= 360);
+  assert.equal(vta.cargo_jobs, "1");
+  assert.equal(vta.builder_opts, "memory=14g\nmemory-swap=30g");
+  assert.equal(vtc.timeout, 90);
+  assert.equal(med.timeout, 120);
+  for (const l of [vtc, med]) { assert.equal(l.cargo_jobs, ""); assert.equal(l.builder_opts, ""); }
   // refs and labels agree with what pins:check reads
   assert.equal(vta.ref_label, "org.buildathon.vti-ref");
   assert.equal(med.ref_label, "org.buildathon.mediator-ref");
@@ -237,6 +244,22 @@ test("the build job adds swap before it builds (Rust builds were OOM-killed on t
   const names = wf.jobs.build!.steps.map((s) => s.name ?? "");
   const swap = names.indexOf("Add swap");
   assert.ok(swap >= 0 && swap < names.indexOf("Build"), "Add swap must come before Build");
+});
+
+test("VTA leg: builder memory comes from the matrix, cargo is limited to one job after the hash and before the build", () => {
+  const steps = wf.jobs.build!.steps;
+  const names = steps.map((s) => s.name ?? s.uses ?? "");
+  const buildx = steps.find((s) => s.uses?.startsWith("docker/setup-buildx-action@"))!;
+  assert.equal((buildx as { with?: Record<string, string> }).with?.["driver-opts"], "${{ matrix.builder_opts }}");
+  const jobs = steps.find((s) => s.name === "Limit cargo parallelism (VTA)")!;
+  assert.ok(jobs, "the cargo job-limit step exists");
+  assert.equal(jobs.if, "matrix.cargo_jobs != ''");
+  assert.ok(names.indexOf("Hash the Dockerfile") < names.indexOf(jobs.name!), "the hash is taken before the Dockerfile is edited");
+  assert.ok(names.indexOf(jobs.name!) < names.indexOf("Build"));
+  assert.match(jobs.run!, /ENV CARGO_BUILD_JOBS=\$JOBS/);
+  assert.match(raw, /org\.buildathon\.cargo-build-jobs=/);
+  // memory-swap is the total: the 14g cap plus the 16 GB swap file is 30g, which the swap step really adds
+  assert.match(steps.find((s) => s.name === "Add swap")!.run!, /fallocate -l 16G/);
 });
 
 test("the summary step runs: it prints one copy-paste jq line per image (a quoting bug here failed the first publish run)", () => {
