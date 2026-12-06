@@ -81,6 +81,8 @@
     "approvals:setup": "tsx scripts/approvals-setup.ts",
     "approvals:demo": "tsx scripts/approvals-demo.ts",
     "approver": "tsx scripts/approver.ts",
+    "agent-connect": "bash examples/agent-connect/agent-connect.sh",
+    "agent-connect:link": "tsx scripts/agent-connect-link.ts",
     "tsp:ping": "tsx scripts/tsp-ping.ts",
     "tsp:ping:browser": "tsx scripts/tsp-ping-browser.ts",
     "tsp:listen": "tsx scripts/tsp-listen.ts",

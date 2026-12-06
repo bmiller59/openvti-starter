@@ -1,0 +1,12 @@
+# The agent plugin this example installs, in ONE place. agent-connect.sh reads this file; nothing else names a version.
+# Upstream release OpenVTC/vta-agent-memory (prebuilt Linux and macOS binaries, built by the project's release workflow).
+# To move to another release: change PLUGIN_VERSION, PLUGIN_COMMIT (the commit the tag points at) and the four
+# sha256 lines from that release's SHA256SUMS, together. Setting PLUGIN_VERSION (and PLUGIN_REPO) in the environment or
+# in .env uses a different release instead; the sums are then read from that release's own SHA256SUMS (see the README).
+PLUGIN_REPO=OpenVTC/vta-agent-memory
+PLUGIN_VERSION=v0.8.4
+PLUGIN_COMMIT=58e29a028f7d663b694c6383cd5e0ea9fb177b5f
+SHA256_aarch64-apple-darwin=03b6683cbb569cdbb56d81aa5cd89e918ae26a42933d2db2e1f5f4894fe031eb
+SHA256_aarch64-unknown-linux-gnu=8c47372315b899077e67448780d76ae3398b6bf92576deb83d711d78ac2aeb0c
+SHA256_x86_64-apple-darwin=afad267196a6057f5a682c62439c2f37c84353058e8561a3d803fe7c5aa4e6ba
+SHA256_x86_64-unknown-linux-gnu=f950040756d9d93c82f36f58ff54100fc264fae31d9f8ffdb8d4defaff704655
