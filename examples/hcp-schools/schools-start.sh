@@ -1,0 +1,15 @@
+#!/bin/bash
+# Both demo schools without Docker: Lincoln High School on :8788 and Riverside STEM Academy on :8789.
+# Needs Node 20+ and vta-agent-memory (built with hcp) on PATH, or HCP_SITE_PLUGIN set to it.
+# Each visit's home folder holds that visit's own keys: visits/ is git-ignored. Never share or commit it.
+S="$(cd "$(dirname "$0")" && pwd)"
+cd "$S/hcp-site"
+mkdir -p "$S/visits/lincoln" "$S/visits/riverside"
+M="${HCP_SITE_MEDIATOR_DID:-did:webvh:QmVeszezSFYBaALnaTpwAasz7C29Hgah7U6EeQWyazBUq5:dids.ic3.dev:ic3-mediator}"
+P="${HCP_SITE_PLUGIN:-$(command -v vta-agent-memory)}"
+[ -x "$P" ] || { echo "schools-start: set HCP_SITE_PLUGIN to vta-agent-memory (built with hcp)"; exit 2; }
+SCHOOL_PURPOSE_TEXT="Transfer enrollment: your name, grade and courses" SCHOOL_EXPIRES=7200 HCP_SITE_PORT=8788 HCP_SITE_PLUGIN=$P HCP_SITE_HOME=$S/visits/lincoln HCP_SITE_MEDIATOR_DID=$M nohup node server.mjs > $S/visits/lincoln.log 2>&1 &
+SCHOOL_NAME="Riverside STEM Academy" SCHOOL_PROGRAM="Summer Robotics Program · June 2027" SCHOOL_INITIALS="RS" SCHOOL_COLOR="#1d3c78" SCHOOL_ACCENT="#7fd3f7" SCHOOL_TOWN="Riverside, Oregon" SCHOOL_FIELDS="name,grade,activities,awards" SCHOOL_PURPOSE_TEXT="Summer program application: your name, grade, activities and awards" SCHOOL_EXPIRES=7200 \
+HCP_SITE_PORT=8789 HCP_SITE_PLUGIN=$P HCP_SITE_HOME=$S/visits/riverside HCP_SITE_MEDIATOR_DID=$M nohup node server.mjs > $S/visits/riverside.log 2>&1 &
+for i in $(seq 1 20); do curl -s -m 2 -o /dev/null http://127.0.0.1:8789/ && curl -s -m 2 -o /dev/null http://127.0.0.1:8788/ && break; sleep 0.5; done
+for p in 8788 8789; do echo "$p: $(curl -s -m 3 http://127.0.0.1:$p/ | grep -o -E '<title>[^<]*</title>')"; done

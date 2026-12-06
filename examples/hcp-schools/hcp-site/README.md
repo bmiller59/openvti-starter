@@ -1,0 +1,69 @@
+# The school site
+
+One small web site that plays a school asking a person's VTA for HCP read access. It uses made-up data and a
+fictional operator, and every page says it is a demo school with made-up data. `docker-compose.yml` and
+`schools-start.sh` run it twice, as two schools, with different settings.
+
+The site is a front end only. The HCP client is `vta-agent-memory hcp connect`, which the site starts once per visit
+(`session.mjs`) and reads as it runs.
+
+What a visit does:
+
+1. **Connect, with one scan.** Press **Fill with Keyring**. The site starts
+   `vta-agent-memory hcp connect --await-vta --from-site` and the page shows its one code (a QR code, and the link to
+   paste into Keyring instead). Scan it in Keyring. Keyring asks whether to tell the site which VTA to ask. **Yes**
+   gives the site your VTA's address and nothing else, and the CLI asks that VTA. **No** tells the site no, and the
+   page says so. No answer within the code's 10 minutes ends the visit too.
+2. **Approve.** After Yes, the page shows a 4-digit number. On your phone, type the number and approve.
+3. **Read.** The site asks two fixed questions and fills its form from the answers. "Read my profile again" asks the
+   same questions once more. "What we read from your profile" lists what came back.
+4. **Revoke.** Revoke in Keyring. The CLI stops, so the site has no access left, and the page says "Access ended".
+   "Ask to read again" sends a new request to the same VTA, which you approve on your phone.
+
+The site also takes a typed VTA address (a POST of `vta=did:webvh:…` to `/start`) and runs
+`hcp connect --vta-did <that address>`; the page itself offers only one scan.
+
+## Run it
+
+```sh
+HCP_SITE_PLUGIN=/path/to/vta-agent-memory \
+HCP_SITE_HOME=<an empty folder of its own> \
+HCP_SITE_MEDIATOR_DID=<the mediator for the one-scan code> \
+node examples/hcp-schools/hcp-site/server.mjs
+```
+
+`HCP_SITE_MEDIATOR_DID` turns one scan on: the CLI's one-time address for the phone's answer lives on that mediator,
+and the phone answers through it. Without it, pressing the button says one scan is not set up.
+
+It listens on `127.0.0.1:8787` (`HCP_SITE_PORT` changes the port, `HCP_SITE_HOST` the address). The school's look and
+request come from `SCHOOL_NAME`, `SCHOOL_PROGRAM`, `SCHOOL_INITIALS`, `SCHOOL_COLOR`, `SCHOOL_ACCENT`, `SCHOOL_TOWN`,
+`SCHOOL_FIELDS`, `SCHOOL_PURPOSE_TEXT` and `SCHOOL_EXPIRES` (seconds).
+
+The site has no VTA of its own: each visit uses the address the phone names. Each visit gets a new home folder under
+`HCP_SITE_HOME`, which holds that visit's own keys. One visit runs at a time.
+
+## How it reads the CLI
+
+- **One scan's code:** its `link` line and QR drawing on stderr, before any event. The phone's answer: on yes,
+  `link-shown` with the number (and no link: the phone already has it); on no, exit status 3; with no answer by the
+  code's expiry, exit status 4.
+- **Number:** the `link-shown` event in `$HOME/.config/vta-agent-memory/hcp-events.jsonl`.
+- **QR code:** the CLI's terminal drawing on stderr, redrawn as an SVG (`qr.mjs`). No QR library is needed.
+- **Grant:** the `granted` event.
+- **Answers:** one JSON line each on stdout.
+- **Revoke:** `{"stopped": "revoked"}` on stdout, or the `revoked` event.
+- **No grant:** `Not approved (<code>)` on stderr, then the CLI exits.
+
+## Not covered
+
+- **OAuth.** The site is an HCP client through the CLI, not an OAuth client.
+- **The VTA refusing a read with a revoked grant.** After Revoke the CLI stops, so the site never sends such a read.
+
+## Tests
+
+```sh
+node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
+```
+
+The tests use a fake CLI (`testing/fake-cli.mjs`) in a temporary home folder. They need no network and no packages
+beyond Node's own.
