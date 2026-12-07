@@ -148,7 +148,7 @@ test("unavailable: a missing image fails with the exact local build command firs
   assert.deepEqual(cs.map((c) => c.level), ["fail", "fail"], "a registry image sitting here is not counted");
   const fix = cs[0].fix!;
   assert.ok(fix.startsWith("npm run images:build vta"), fix);
-  assert.match(fix, /25 to 40 min/);
+  assert.match(fix, /about 2 hours/);
   assert.match(fix, /VTI checkout/);
   assert.match(fix, /MODE=tunnel also needs the mediator/);
   assert.match(fix, /npm run setup/);

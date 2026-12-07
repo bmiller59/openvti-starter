@@ -12,7 +12,7 @@
 // TMPDIR     where the exported source goes (default the OS temp dir; use /var/tmp/<name> for heavy runs).
 // CONTAINER_ENGINE=podman  build with podman instead of docker (the same --memory / --cpus limits are passed to `podman build` as memory, memory-swap and a CPU quota; rootless podman usually cannot delegate cpuset).
 // --memory 8g / --cpus 4 / --no-limits (or BUILD_MEMORY / BUILD_CPUS / BUILD_LIMITS=0 in the environment or .env): the builds run on a capped,
-//            low-priority buildx builder, default half the engine's RAM (6g to 12g; memory-swap 2x when the host has swap), a quarter of the cores (at least 2 from 4 cores), pinned (scripts/lib/build-limits.ts).
+//            low-priority buildx builder, default half the engine's RAM (6g to 12g, raised to 18g for the VTA when the engine has 20 GB or more; memory-swap 2x when the host has swap), a quarter of the cores (at least 2 from 4 cores), pinned (scripts/lib/build-limits.ts).
 // --force    build despite the preflight refusal (free disk on Docker's data root < 10 GB, or engine memory < 4 GB); warnings never block.
 //            Also moves a tag that a container uses; without it such a build is refused up front (scripts/lib/image-guard.ts).
 // Labels: the same provenance labels the published images carry (pinned ref, upstream source, Dockerfile sha256,
@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { onSignalKill, removeTempDir, trackedTempDir } from "./lib/tmpdirs.js";
 import { supersededHintNow } from "./lib/clean-real.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { die, env, modeInfo, vtcChoice } from "./env.js";
 import { parseModeFlags } from "./lib/modes.js";
@@ -39,7 +39,7 @@ import { MEDIATOR_BUILD_NOTICE, memoryWarning } from "./lib/tunnel.js";
 import { localRefs } from "./lib/image-tags.js";
 import { buildTagConflicts, realQuery } from "./lib/image-guard.js";
 import { pins } from "./pins.js";
-import { buildPreflight, ensureBuilder, limitedBuildArgv, limitsFromEnv, limitsNote, parseLimitFlags } from "./lib/build-limits.js";
+import { buildPreflight, cargoJobsFromEnv, ensureBuilder, withCargoJobs, limitedBuildArgv, limitsFromEnv, limitsNote, parseLimitFlags } from "./lib/build-limits.js";
 import { effectiveCores, realResources } from "./lib/host-resources.js";
 
 const limitFlags = parseLimitFlags(process.argv.slice(2));
@@ -56,8 +56,6 @@ let limits: ReturnType<typeof limitsFromEnv>;
 // caps then come from the caller (systemd-run / cgroup), so the buildx builder is not used.
 const engine = process.env.CONTAINER_ENGINE ?? "docker";
 const res = realResources(engine === "docker");
-try { limits = limitsFromEnv({ BUILD_MEMORY: env("BUILD_MEMORY"), BUILD_CPUS: env("BUILD_CPUS"), BUILD_LIMITS: env("BUILD_LIMITS"), ...limitFlags.env }, effectiveCores(res), res); } catch (e) { die((e as Error).message); }
-console.log(limitsNote(limits) + (engine === "docker" ? "" : `  [engine: ${engine}]`));
 /** `docker build <args>`, niced and (unless BUILD_LIMITS=0) run in the memory/CPU-capped builder. */
 const dockerBuild = async (args: string[]) => {
   const [cmd, ...rest] = engine === "docker" ? limitedBuildArgv(limits, args) : ["nice", "-n", "10", engine, "build", ...(limits ? ["--memory", limits.memory, "--memory-swap", limits.memorySwap ?? limits.memory, "--cpu-period", "100000", "--cpu-quota", String(Math.round(limits.cpus * 100000))] : []), ...args];
@@ -141,8 +139,25 @@ async function buildOne(name: "vta" | "vtc"): Promise<void> {
     console.log(`building ${tags.join(", ")} from ${local ? `${repo} (working tree)` : `${tag} ${ref}`}`);
     // The VTA needs `tsp` for MODE=tunnel and the VTI Dockerfile's default feature list lacks it (pins.json vta.features).
     const features = name === "vta" && vti.vta.features ? ["--build-arg", `FEATURES=${vti.vta.features}`] : [];
-    const labels = labelArgs(buildLabels(name, pins(), { dockerfileSha256: sha256(file), ref: local ? "local" : undefined }));
-    await dockerBuild(["-f", file, "--build-arg", `VTI_REF=${local ? "local" : ref}`, ...features, ...labels, ...tags.flatMap((t) => ["-t", t]), ctx]);
+    const labelMap = buildLabels(name, pins(), { dockerfileSha256: sha256(file), ref: local ? "local" : undefined });
+    // VTA: one cargo job (peak memory is one rustc; docs/IMAGES.md). The upstream Dockerfile has no build arg for it, so one ENV line goes into a COPY
+    // of it (the checkout and the exported source are never edited), after the hash above: the dockerfile-sha256 label stays the upstream file's hash and
+    // the label org.buildathon.cargo-build-jobs records the change. Same edit as images.yml's VTA leg.
+    let dockerfile = file;
+    if (name === "vta") {
+      let jobs = 1;
+      try { jobs = cargoJobsFromEnv({ BUILD_CARGO_JOBS: env("BUILD_CARGO_JOBS") }); } catch (e) { die((e as Error).message); }
+      const patched = withCargoJobs(readFileSync(file, "utf8"), jobs);
+      if (!patched) console.warn("WARNING: the VTA Dockerfile has no single `FROM chef AS builder` line, so CARGO_BUILD_JOBS was not set; the build may need more memory (lower BUILD_CPUS to limit parallelism).");
+      else {
+        dockerfile = join(trackedTempDir(process.env.TMPDIR ?? tmpdir(), "vti-df-"), "Dockerfile");
+        writeFileSync(dockerfile, patched);
+        labelMap["org.buildathon.cargo-build-jobs"] = String(jobs);
+        console.log(`VTA build: CARGO_BUILD_JOBS=${jobs} (one rustc at a time; BUILD_CARGO_JOBS changes it).`);
+      }
+    }
+    const labels = labelArgs(labelMap);
+    await dockerBuild(["-f", dockerfile, "--build-arg", `VTI_REF=${local ? "local" : ref}`, ...features, ...labels, ...tags.flatMap((t) => ["-t", t]), ctx]);
   } finally {
     if (tmp) removeTempDir(tmp);
   }
@@ -155,12 +170,14 @@ if (which === "needed") {
   plan = imagesToBuild(mode, vtcChoice().on, imageSpecs(pins()), (ref) => realDocker.has(ref));
   console.log(setupIntro(plan, mode));
 } else plan = which === "all" ? ["vta", "vtc"] : [which as ImageKind];
+try { limits = limitsFromEnv({ BUILD_MEMORY: env("BUILD_MEMORY"), BUILD_CPUS: env("BUILD_CPUS"), BUILD_LIMITS: env("BUILD_LIMITS"), ...limitFlags.env }, effectiveCores(res), res, plan); } catch (e) { die((e as Error).message); }
+console.log(limitsNote(limits) + (engine === "docker" ? "" : `  [engine: ${engine}]`));
 if (plan.some((k) => k !== "mediator")) {
   const warn = memoryWarning(availKb(), 4);
   if (warn) console.warn(`WARNING: ${warn}`);
 }
 if (plan.length) {
-  const pf = buildPreflight({ limits, res, rust: plan.some((k) => k !== "mediator"), force: limitFlags.force });
+  const pf = buildPreflight({ limits, res, rust: plan.some((k) => k !== "mediator"), kinds: plan, force: limitFlags.force });
   for (const w of pf.warnings) console.warn(`WARNING: ${w}`);
   if (pf.errors.length && !limitFlags.force) die(`this machine looks too small for a local build:\n  ${pf.errors.join("\n  ")}`);
   if (pf.errors.length) console.warn(`WARNING (--force): ${pf.errors[0]}`);
