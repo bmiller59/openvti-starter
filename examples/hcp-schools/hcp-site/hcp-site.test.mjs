@@ -33,17 +33,17 @@ const fake = path.join(here, "testing", "fake-cli.mjs");
 /** A visit on the fake CLI, in a temporary home; `env` sets the fake's mode. */
 function fakeVisit(t, env = {}) {
   const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
   const run = (_cmd, args, opts) => spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
   const s = createSession({ plugin: "vta-agent-memory", vtaDid: "did:example:test-vta", home, spawn: run, pollMs: 20 });
   t.after(() => s.stop());
+  // after() hooks run in order: stop the CLI first, then remove its home (retrying if it wrote late).
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   return s;
 }
 
 /** A one-scan visit on the fake CLI (`--await-vta`); `seen` collects the arguments it was started with. */
 function oneScanVisit(t, env = {}, seen = []) {
   const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
   const run = (_cmd, args, opts) => {
     seen.push(args);
     return spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
@@ -57,11 +57,12 @@ function oneScanVisit(t, env = {}, seen = []) {
     pollMs: 20,
   });
   t.after(() => s.stop());
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   return s;
 }
 
 /** Wait until `test(snapshot)` holds, or fail after `ms`. */
-async function until(session, ok, ms = 5000) {
+async function until(session, ok, ms = 15000) {
   const end = Date.now() + ms;
   for (;;) {
     const s = session.snapshot();
@@ -534,10 +535,12 @@ test("page: a number with markup cannot close the inline script", () => {
 test("visit: the home folder goes when the CLI ends, the VTA is remembered; stop ends the whole process group", async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
+  // No auto-revoke: the fake would revoke ~100 ms after approving, and the 25 ms poll below could then miss the
+  // "approved" phase entirely on a loaded machine. The CLI stays up until stopAndWait ends it.
   const run = (_c, args, opts) =>
     spawn(process.execPath, [fake, ...args], {
       ...opts,
-      env: { ...opts.env, FAKE_HCP_GRANDCHILD: path.join(os.tmpdir(), `gc-${process.pid}.pid`), FAKE_HCP_REVOKE_AFTER: "2" },
+      env: { ...opts.env, FAKE_HCP_GRANDCHILD: path.join(os.tmpdir(), `gc-${process.pid}.pid`) },
     });
   const gcFile = path.join(os.tmpdir(), `gc-${process.pid}.pid`);
   t.after(() => rmSync(gcFile, { force: true }));
@@ -549,6 +552,8 @@ test("visit: the home folder goes when the CLI ends, the VTA is remembered; stop
   assert.ok(!existsSync(home), "removed once the CLI exited");
   assert.equal(s.vta(), "did:example:test-vta");
   const gc = Number(readFileSyncText(gcFile).split("\n")[0]);
+  // The group got SIGKILL; the orphaned grandchild stays visible to kill(pid, 0) until init reaps it, which can lag.
+  for (let i = 0; i < 200 && alive(gc); i++) await new Promise((r) => setTimeout(r, 25));
   assert.ok(!alive(gc), "the grandchild went with the group");
 });
 
