@@ -8,7 +8,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { esc, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
+import { esc, fill, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
 import { createSite, isVtaAddress } from "./server.mjs";
 import { createSession, DEFAULT_QUESTIONS, EXIT_DECLINED, EXIT_NO_ANSWER, failureFrom } from "./session.mjs";
@@ -427,4 +427,35 @@ test("site: Connect starts one scan only when it is set up; the paste box still 
   assert.equal(made.length, 1);
   assert.equal(made[0].vtaDid, undefined, "one scan: no address, the phone names it");
   assert.ok(made[0].started);
+});
+
+test("fill: first-person notes, as a person writes them in a profile, fill the form", () => {
+  const v = fill([
+    "I won first place at the regional science fair.",
+    "I take Biology and I got a B.",
+    "I take Algebra 2 and I got an A.",
+    "My name is Sam.",
+  ]);
+  assert.equal(v.name, "Sam");
+  assert.equal(v.courses, "Biology (B), Algebra 2 (A)");
+  assert.equal(v.awards, "First place, regional science fair");
+  assert.equal(v.grade, undefined, "no grade was written, so none is made up");
+  assert.deepEqual(fill(["I got an A in Chemistry and a B in History.", "I am in 11th grade.", "I play soccer and chess."]), {
+    grade: "11",
+    courses: "Chemistry (A), History (B)",
+    activities: "Soccer and chess",
+  });
+});
+
+test("fill: CONTROL notes about something else fill nothing", () => {
+  assert.deepEqual(fill(["Prefers a window seat", "I like tea.", "My favourite colour is green."]), {});
+});
+
+test("page: a filled form can't be sent blank; every field is required, and none before it is filled", () => {
+  const filled = renderPage({ phase: "approved", answers: [{ question: "q", texts: ["My name is Sam."] }], grant: { until: "2027-01-01T00:00:00Z" } });
+  const inputs = [...filled.matchAll(/<input type="text"[^>]*>/g)].map((m) => m[0]);
+  assert.ok(inputs.length > 0);
+  for (const i of inputs) assert.match(i, /\brequired\b/);
+  const empty = renderPage({ phase: "idle" });
+  for (const i of empty.matchAll(/<input type="text"[^>]*>/g)) assert.doesNotMatch(i[0], /\brequired\b/);
 });

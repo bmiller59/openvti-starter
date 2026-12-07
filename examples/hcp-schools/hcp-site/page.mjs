@@ -53,7 +53,7 @@ const LABELS = {
   activities: ["activities", "activity", "clubs", "sports"],
   awards: ["awards", "award", "honors", "honours"],
 };
-function fill(texts) {
+export function fill(texts) {
   const all = Object.entries(LABELS).flatMap(([field, words]) => words.map((w) => ({ field, w })));
   all.sort((a, b) => b.w.length - a.w.length);
   const alt = all.map((x) => x.w.replace(/ /g, "\\s+")).join("|");
@@ -99,6 +99,30 @@ function fill(texts) {
       v.awards ??= field ? `${cap(field)} awards` : "Awards (see profile)";
     }
   }
+  // First-person notes, as a person or an agent writes them in a profile: "My name is Sam.",
+  // "I take Biology and I got a B.", "I got an A in Algebra 2.", "I'm in 10th grade.",
+  // "I won first place at the regional science fair.", "I play soccer." Also only where nothing above filled a field.
+  const courses = [];
+  const awards = [];
+  for (const t of texts) {
+    for (const raw of String(t).split(/(?<=[.!?])\s+|\n+/)) {
+      const s = raw.trim();
+      let m;
+      if ((m = s.match(/\b[Mm]y name is\s+([A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+)*)/u))) v.name ??= m[1];
+      if ((m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)[-\s]?grade(?:r)?\b/i) ?? s.match(/\bgrade\s+(\d{1,2})\b/i))) v.grade ??= m[1];
+      if ((m = s.match(/\bI\s+(?:take|took|am taking|have taken|completed|finished)\s+(.+?)\s+and\s+(?:I\s+)?(?:got|have|received|earned|get)\s+an?\s+([A-F][+-]?)(?=[\s,;.!]|$)/i)))
+        courses.push(`${cap(m[1])} (${m[2].toUpperCase()})`);
+      else
+        for (const p of s.matchAll(/\b(?:(?:got|have|received|earned|get)|(?<=\band))\s+an?\s+([A-F][+-]?)\s+in\s+([\p{L}0-9][\p{L}0-9 ]*?)(?=\s+and\s+|[,;.!]|$)/giu))
+          courses.push(`${cap(p[2])} (${p[1].toUpperCase()})`);
+      if ((m = s.match(/\b(?:won|received|earned|got|took)\s+((?:first|second|third|1st|2nd|3rd)\s+place|an?\s+[\p{L} ]*?(?:award|prize|medal)|[\p{L} ]*?(?:award|prize|medal))(?:\s+(?:at|in|for)\s+(?:the\s+)?([\p{L}0-9 ]+?))?(?=[,;.!]|$)/iu)))
+        awards.push(m[2] ? `${cap(m[1].replace(/^an?\s+/i, ""))}, ${m[2].trim()}` : cap(m[1].replace(/^an?\s+/i, "")));
+      if ((m = s.match(/\bI\s+(?:play|do|am in|joined|belong to|am on|am a member of)\s+(?:the\s+)?([\p{L} ]+?)(?=[,;.!]|$)/iu)))
+        acts.push(cap(m[1]));
+    }
+  }
+  if (courses.length) v.courses ??= [...new Set(courses)].join(", ");
+  if (awards.length) v.awards ??= [...new Set(awards)].join("; ");
   if (acts.length && !v.activities) v.activities = [...new Set(acts)].join(", ");
   return v;
 }
@@ -110,7 +134,7 @@ function form(values, state) {
       const val = values[f] ?? "";
       const filledClass = val ? " filled" : "";
       return `<label class="field${filledClass}"><span>${esc(FIELD_INFO[f].label)}</span>
-<input type="text" value="${esc(val)}" ${disabled ? "disabled" : ""} placeholder="${state === "filled" ? "Not in your profile — type it" : "—"}">
+<input type="text" name="${f}" value="${esc(val)}" ${disabled ? "disabled" : "required"} placeholder="${state === "filled" ? "Not in your profile — type it" : "—"}">
 ${val ? `<small class="from">From your Keyring profile</small>` : ""}</label>`;
     })
     .join("\n");
