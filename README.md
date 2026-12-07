@@ -183,6 +183,10 @@ This is a general tool. It holds no one's keys, agents, accounts or infrastructu
   Test fixtures are made up and short (for example `did:webvh:Qmfake:localhost`).
 - An example Farm-hosted community may be named in [docs/FARM.md](docs/FARM.md); confirm with the Farm operators before joining any community you did not set up.
 
+## Contributing
+
+Sign off every commit with `git commit -s` (Developer Certificate of Origin). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 Apache-2.0. Adapted from the `buildathon-vta` kit in
