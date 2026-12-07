@@ -13,6 +13,8 @@
  * visit. It listens on 127.0.0.1 unless HCP_SITE_HOST says otherwise (a container sets 0.0.0.0).
  * One visit at a time: one CLI process connects as the site's HCP identity. Each visit gets a fresh home folder under
  * HCP_SITE_HOME, so no state carries over.
+ * With ANTHROPIC_API_KEY set, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the notes into the
+ * form, the rules as the fallback (model-fill.mjs); without it, the rules alone.
  *
  * @module examples/hcp-schools/hcp-site/server
  */
@@ -20,6 +22,7 @@ import { createServer as httpServer } from "node:http";
 import { mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { modelCaller } from "./model-fill.mjs";
 import { renderPage, SITE_NAME } from "./page.mjs";
 import { createSession, DEFAULT_QUESTIONS } from "./session.mjs";
 
@@ -170,9 +173,11 @@ function main() {
         ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
       }),
   });
-  httpServer(handler).listen(port, host, () =>
-    console.log(`hcp-site: http://${host}:${port}/ (demo only, made-up data)`),
-  );
+  const model = modelCaller()?.model;
+  httpServer(handler).listen(port, host, () => {
+    console.log(`hcp-site: http://${host}:${port}/ (demo only, made-up data)`);
+    console.log(`hcp-site: form filled by ${model ? `a Claude model (${model}), the rules as fallback` : "the rules (no ANTHROPIC_API_KEY)"}`);
+  });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

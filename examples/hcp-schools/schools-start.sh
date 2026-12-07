@@ -8,6 +8,14 @@ mkdir -p "$S/visits/lincoln" "$S/visits/riverside"
 M="${HCP_SITE_MEDIATOR_DID:-did:webvh:QmVeszezSFYBaALnaTpwAasz7C29Hgah7U6EeQWyazBUq5:dids.ic3.dev:ic3-mediator}"
 P="${HCP_SITE_PLUGIN:-$(command -v vta-agent-memory)}"
 [ -x "$P" ] || { echo "schools-start: set HCP_SITE_PLUGIN to vta-agent-memory (built with hcp)"; exit 2; }
+# With ANTHROPIC_API_KEY in the environment, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the
+# notes into each form; it needs the SDK (npm install here, once). Without it, the rules fill the form.
+if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+  [ -d "$S/node_modules/@anthropic-ai/sdk" ] || { echo "schools-start: ANTHROPIC_API_KEY is set: run npm install in $S first"; exit 2; }
+  echo "form fill: Claude model (${SCHOOL_FILL_MODEL:-claude-haiku-5-5}), the rules as fallback"
+else
+  echo "form fill: the rules (no ANTHROPIC_API_KEY)"
+fi
 SCHOOL_PURPOSE_TEXT="Transfer enrollment: your name, grade and courses" SCHOOL_EXPIRES=7200 HCP_SITE_PORT=8788 HCP_SITE_PLUGIN=$P HCP_SITE_HOME=$S/visits/lincoln HCP_SITE_MEDIATOR_DID=$M nohup node server.mjs > $S/visits/lincoln.log 2>&1 &
 SCHOOL_NAME="Riverside STEM Academy" SCHOOL_PROGRAM="Summer Robotics Program · June 2027" SCHOOL_INITIALS="RS" SCHOOL_COLOR="#1d3c78" SCHOOL_ACCENT="#7fd3f7" SCHOOL_TOWN="Riverside, Oregon" SCHOOL_FIELDS="name,grade,activities,awards" SCHOOL_PURPOSE_TEXT="Summer program application: your name, grade, activities and awards" SCHOOL_EXPIRES=7200 \
 HCP_SITE_PORT=8789 HCP_SITE_PLUGIN=$P HCP_SITE_HOME=$S/visits/riverside HCP_SITE_MEDIATOR_DID=$M nohup node server.mjs > $S/visits/riverside.log 2>&1 &

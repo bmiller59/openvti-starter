@@ -7,6 +7,8 @@
  *   FAKE_HCP_MODE=approve (default) | expire
  *   FAKE_HCP_APPROVE_MS / FAKE_HCP_EXPIRE_MS   how long before it approves / gives up (default 50 / 50)
  *   FAKE_HCP_REVOKE_AFTER=<n>                  revoke after n answers (default: never)
+ *   FAKE_HCP_TEXTS=<JSON array of arrays>      the entry texts of each answer in turn, the last repeating
+ *                                              (default: one entry, "Prefers a window seat")
  *
  * With `--await-vta --label <name> --mediator-did <did>` (one scan): it shows one code first, then the phone's
  * answer, by FAKE_VTA_ANSWER=yes (default) | no | none, after FAKE_VTA_ANSWER_MS (default 50). yes goes on as above,
@@ -131,10 +133,11 @@ function approval() {
     rl.on("line", (question) => {
       if (!approved) return;
       const useUntil = new Date(Date.now() + 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-      process.stdout.write(
-        `${JSON.stringify({ question, result: { entries: [{ categories: ["general_preferences"], text: "Prefers a window seat", useUntil }], isError: false } })}\n`,
-      );
-      event("asked", { entries: 1, grantId, isError: false });
+      const all = process.env.FAKE_HCP_TEXTS ? JSON.parse(process.env.FAKE_HCP_TEXTS) : [["Prefers a window seat"]];
+      const texts = all[Math.min(answered, all.length - 1)];
+      const entries = texts.map((text) => ({ categories: ["general_preferences"], text, useUntil }));
+      process.stdout.write(`${JSON.stringify({ question, result: { entries, isError: false } })}\n`);
+      event("asked", { entries: entries.length, grantId, isError: false });
       answered++;
       if (revokeAfter && answered >= revokeAfter) {
         event("revoked", { grantId });

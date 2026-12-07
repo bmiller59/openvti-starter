@@ -1,6 +1,7 @@
 .env
 .env.*
 visits/
+node_modules/
 hcp-site/hcp-site.test.mjs
 hcp-site/testing/
 hcp-site/README.md

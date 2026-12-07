@@ -25,7 +25,12 @@ binary. A JavaScript or TypeScript HCP client could replace the binary later.
 
 A visit, from the visitor's side: scan the code with Keyring. Your phone asks whether to tell the site which VTA to
 ask; Yes gives the site your VTA's address and nothing else. Type the number the page shows on your phone and
-approve. The form fills in. Revoke in Keyring and the page says access ended. [hcp-site/README.md](hcp-site/README.md)
+approve. The form fills in. Revoke in Keyring and the page says access ended.
+
+The form can be filled by a Claude model reading the notes the site may read: set `ANTHROPIC_API_KEY` (and optionally
+`SCHOOL_FILL_MODEL`, default `claude-haiku-5-5`). The model is asked only for the school's fields, and a value is kept
+only when the note it names is one the site read, word for word. Without a key, or on any error, a rule-based reader
+fills the form, and nothing is sent to a model. [hcp-site/README.md](hcp-site/README.md)
 has how the site reads the process's output.
 
 ## What you need
@@ -47,11 +52,14 @@ Then open http://localhost:8788/ and http://localhost:8789/. Both listen on 127.
 `docker compose down`; `docker compose down -v` also deletes the visits.
 
 Settings are in [.env.example](.env.example): `PLUGIN_VERSION` (the release tag the image downloads, a build arg),
-`HCP_SITE_MEDIATOR_DID` (the mediator for the one-scan code; by default a public one) and `SCHOOL_EXPIRES`. Each
+`HCP_SITE_MEDIATOR_DID` (the mediator for the one-scan code; by default a public one), `SCHOOL_EXPIRES`, and
+`ANTHROPIC_API_KEY` and `SCHOOL_FILL_MODEL` for the model fill (export the key in your shell before
+`docker compose up`; compose passes it through). Each
 school's name, colours, fields and purpose are in [docker-compose.yml](docker-compose.yml).
 
 Without Docker: Node 20+ and `vta-agent-memory` built with `hcp` on your PATH (or `HCP_SITE_PLUGIN=<its path>`),
-then `./schools-start.sh`. It keeps its visits and logs in `visits/`.
+then `./schools-start.sh`. It keeps its visits and logs in `visits/`. For the model fill, run `npm install` here once
+and export `ANTHROPIC_API_KEY` before `./schools-start.sh`.
 
 ## Keep the visit folders private
 
@@ -65,5 +73,5 @@ own keys, in plain files (`VTI_SECURE_STORE=file`, because a container has no ke
 node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
 ```
 
-They use a fake CLI ([hcp-site/testing/fake-cli.mjs](hcp-site/testing/fake-cli.mjs)) in a temporary folder, with no
-network and no packages beyond Node's own.
+They use a fake CLI ([hcp-site/testing/fake-cli.mjs](hcp-site/testing/fake-cli.mjs)) in a temporary folder and a
+fake model, with no network, no key and no packages beyond Node's own.

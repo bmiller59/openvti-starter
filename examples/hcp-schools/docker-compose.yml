@@ -5,6 +5,9 @@
 #   docker compose up --build
 #   open http://localhost:8788/ (Lincoln High School) and http://localhost:8789/ (Riverside STEM Academy)
 #
+# With ANTHROPIC_API_KEY set in your shell, a Claude model reads the notes each site may read into its form (the
+# rule-based reader stays as the fallback); without it, the rules alone fill the form and nothing goes to a model.
+#
 # Each site's visits (one home folder per visit, holding that visit's own keys) live on a volume of its own.
 # `docker compose down -v` deletes them. Never share or commit them.
 x-school: &school
@@ -19,6 +22,9 @@ x-school: &school
     # A container has no keychain: the CLI keeps each visit's keys in files in that visit's home folder.
     VTI_SECURE_STORE: file
     SCHOOL_EXPIRES: ${SCHOOL_EXPIRES:-7200}
+    # The form filled by a Claude model: on when ANTHROPIC_API_KEY is set (passed through from your shell), off when empty.
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    SCHOOL_FILL_MODEL: ${SCHOOL_FILL_MODEL:-claude-haiku-5-5}
 
 services:
   lincoln:
