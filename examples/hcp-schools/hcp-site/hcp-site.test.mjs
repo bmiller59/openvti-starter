@@ -2,7 +2,7 @@
 // The demo school site with a fake CLI (testing/fake-cli.mjs) in a temporary home folder: no network, no real state.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -11,7 +11,14 @@ import { fileURLToPath } from "node:url";
 import { esc, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
 import { createSite, isVtaAddress, requestAllowed, sweepVisits, VISIT_MARKER } from "./server.mjs";
-import { createSession, DEFAULT_QUESTIONS, EXIT_DECLINED, EXIT_NO_ANSWER, failureFrom } from "./session.mjs";
+import {
+  createSession,
+  DEFAULT_QUESTIONS,
+  EXIT_DECLINED,
+  EXIT_NO_ANSWER,
+  failureFrom,
+  pluginHasIdentityStore,
+} from "./session.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -585,4 +592,114 @@ test("sweepVisits: removes leftover marked visit folders and nothing else", () =
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
+});
+
+// --- a returning site keeps its key (HCP_SITE_IDENTITY) -----------------------------------------------------------------
+
+/** A visit's CLI is the fake; `before(home)` runs just before it starts (to stand in for what the real CLI writes). */
+function identityVisit(t, { identityDir, identityStoreFlag, vtaDid, seen = [], before }) {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  const run = (_cmd, args, opts) => {
+    seen.push(args);
+    before?.(home);
+    return spawn(process.execPath, [fake, ...args], opts);
+  };
+  const s = createSession({
+    plugin: "vta-agent-memory",
+    ...(vtaDid ? { vtaDid } : { mediatorDid: "did:example:mediator", label: SITE_NAME }),
+    home,
+    spawn: run,
+    pollMs: 20,
+    cleanHome: true,
+    identityDir,
+    identityStoreFlag,
+  });
+  t.after(() => s.stop());
+  return { s, home };
+}
+
+test("identity: with the CLI's --identity-store, the folder is passed on, for a typed address and for one scan", async (t) => {
+  schoolEnv(t);
+  const identityDir = path.join(mkdtempSync(path.join(os.tmpdir(), "hcp-site-id-")), "ids");
+  t.after(() => rmSync(path.dirname(identityDir), { recursive: true, force: true }));
+  for (const vtaDid of ["did:webvh:QmTyped:vta.example.invalid", undefined]) {
+    const seen = [];
+    const { s } = identityVisit(t, { identityDir, identityStoreFlag: true, vtaDid, seen });
+    s.start();
+    await until(s, (x) => x.phase === "waiting");
+    assert.equal(seen.length, 1);
+    const i = seen[0].indexOf("--identity-store");
+    assert.ok(i > 0, JSON.stringify(seen[0]));
+    assert.equal(seen[0][i + 1], identityDir);
+  }
+  assert.equal(statSync(identityDir).mode & 0o777, 0o700, "the folder is private to the site");
+});
+
+test("identity: without the flag, a typed address's key file is carried out of the visit and back in", async (t) => {
+  schoolEnv(t);
+  const identityDir = path.join(mkdtempSync(path.join(os.tmpdir(), "hcp-site-id-")), "ids");
+  t.after(() => rmSync(path.dirname(identityDir), { recursive: true, force: true }));
+  const typed = "did:webvh:QmTyped:vta.example.invalid";
+  // Visit 1: the CLI mints a key (stood in for by a file), which the site keeps once the visit ends.
+  const first = [];
+  const v1 = identityVisit(t, {
+    identityDir,
+    identityStoreFlag: false,
+    vtaDid: typed,
+    seen: first,
+    before: (home) => writeFileSync(path.join(home, ".config", "vta-agent-memory", "sessions.json"), '{"key":"one"}'),
+  });
+  v1.s.start();
+  await until(v1.s, (x) => x.phase === "waiting");
+  assert.ok(!first[0].includes("--identity-store"), "the flag is not passed to a CLI without it");
+  await v1.s.stopAndWait();
+  const kept = path.join(identityDir, "sessions.json");
+  assert.equal(readFileSync(kept, "utf8"), '{"key":"one"}');
+  assert.equal(statSync(kept).mode & 0o777, 0o600);
+  assert.ok(!existsSync(v1.home), "the visit's own home is still removed");
+  // Visit 2 starts with the same file in its home.
+  let seenInHome = null;
+  const v2 = identityVisit(t, {
+    identityDir,
+    identityStoreFlag: false,
+    vtaDid: typed,
+    before: (home) => {
+      seenInHome = readFileSync(path.join(home, ".config", "vta-agent-memory", "sessions.json"), "utf8");
+    },
+  });
+  v2.s.start();
+  await until(v2.s, (x) => x.phase === "waiting");
+  assert.equal(seenInHome, '{"key":"one"}');
+});
+
+test("identity: a one-scan visit on a CLI without the flag keeps nothing, and nothing is set without a folder", async (t) => {
+  schoolEnv(t);
+  const identityDir = path.join(mkdtempSync(path.join(os.tmpdir(), "hcp-site-id-")), "ids");
+  t.after(() => rmSync(path.dirname(identityDir), { recursive: true, force: true }));
+  const seen = [];
+  const { s } = identityVisit(t, {
+    identityDir,
+    identityStoreFlag: false,
+    seen,
+    before: (home) => writeFileSync(path.join(home, ".config", "vta-agent-memory", "sessions.json"), '{"key":"x"}'),
+  });
+  s.start();
+  await until(s, (x) => x.phase === "waiting");
+  await s.stopAndWait();
+  assert.ok(!existsSync(path.join(identityDir, "sessions.json")));
+  // No folder: exactly the arguments as before.
+  const plain = [];
+  const p = identityVisit(t, { vtaDid: "did:webvh:QmTyped:vta.example.invalid", seen: plain });
+  p.s.start();
+  await until(p.s, (x) => x.phase === "waiting");
+  assert.ok(!plain[0].includes("--identity-store"));
+});
+
+test("identity: the plugin's help says whether it has --identity-store", () => {
+  const help = (stdout, status = 0) => () => ({ status, stdout });
+  assert.equal(pluginHasIdentityStore("p", help("Options:\n      --identity-store <DIR>  Keep it\n")), true);
+  assert.equal(pluginHasIdentityStore("p", help("Options:\n      --label <NAME>\n")), false);
+  assert.equal(pluginHasIdentityStore("p", help("--identity-store", 2)), false);
+  assert.equal(pluginHasIdentityStore("p", () => { throw new Error("no such file"); }), false);
 });

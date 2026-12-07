@@ -68,6 +68,20 @@ Each visit gets its own home folder (a Docker volume per school, or `visits/` wi
 own keys, in plain files (`VTI_SECURE_STORE=file`, because a container has no keychain). Never share or commit it;
 `visits/` is git-ignored. Like the rest of this kit, it is for demos only.
 
+## A returning school keeps its key
+
+Each school also keeps its HCP identity key between visits (`HCP_SITE_IDENTITY`: a volume per school, or
+`visits/identity-*` without Docker), so a person's phone can recognise a school that comes back instead of treating it as
+a stranger each time. What is kept depends on the plugin release the image uses:
+
+- **Typed address:** the key is kept, one per VTA, with the plugin as pinned today.
+- **One scan:** the key is kept once the plugin has `hcp connect --identity-store <dir>` (a vta-agent-memory release after
+  `plugin.pin`'s). Until then each one-scan visit uses a new key, and the site says so in its log at start-up.
+- The one-scan fetch (`--await-fetch`) is not used here and always makes a new one-time address.
+
+The folder holds secret keys: private to the site, never in an image or in version control. `docker compose down -v`
+deletes it and the school is a stranger again.
+
 ## Tests
 
 ```sh
