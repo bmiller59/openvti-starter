@@ -39,6 +39,12 @@ It listens on `127.0.0.1:8787` (`HCP_SITE_PORT` changes the port, `HCP_SITE_HOST
 request come from `SCHOOL_NAME`, `SCHOOL_PROGRAM`, `SCHOOL_INITIALS`, `SCHOOL_COLOR`, `SCHOOL_ACCENT`, `SCHOOL_TOWN`,
 `SCHOOL_FIELDS`, `SCHOOL_PURPOSE_TEXT` and `SCHOOL_EXPIRES` (seconds).
 
+`HCP_SITE_IDENTITY=<a folder of its own, outside HCP_SITE_HOME>` (optional) keeps the site's HCP identity key between
+visits. With a plugin that has `hcp connect --identity-store` the site passes it the folder, and the key is the same on
+every visit (a typed address keeps one per VTA; one scan keeps one for the code). With a plugin without it, a typed
+address still keeps its key (the plugin's own key file is carried in and out of the visit's home), and a one-scan visit
+uses a new key each time; the site logs which at start-up. Not set: nothing is kept, as before.
+
 The site has no VTA of its own: each visit uses the address the phone names. Each visit gets a new home folder under
 `HCP_SITE_HOME`, which holds that visit's own keys. One visit runs at a time.
 

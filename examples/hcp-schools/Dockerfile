@@ -36,7 +36,8 @@ COPY lib/ lib/
 COPY hcp-site/server.mjs hcp-site/session.mjs hcp-site/page.mjs hcp-site/qr.mjs hcp-site/
 
 # /visits holds one home folder per visit, each with that visit's own keys. docker-compose.yml puts it on a volume.
-RUN mkdir -p /visits && chown node:node /visits
+# /identity keeps the site's HCP identity key between visits (a volume too); it is private to the site.
+RUN mkdir -p /visits /identity && chown node:node /visits /identity && chmod 700 /identity
 USER node
 
 ENV HCP_SITE_PLUGIN=/usr/local/bin/vta-agent-memory \

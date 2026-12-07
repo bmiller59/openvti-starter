@@ -8,6 +8,9 @@
 # Each site's visits (one home folder per visit, holding that visit's own keys) live on a volume of its own.
 # A visit's folder is removed when the visit ends and when the site stops; `docker compose down` stops both sites that
 # way, and `docker compose down -v` also deletes the volumes, so nothing is left. Never share or commit them.
+# Each site also keeps its own HCP identity key on a volume (/identity), so a returning school uses the same key and a
+# person's phone can recognise it. The key is used for the one-scan code only when the plugin has --identity-store
+# (see hcp-site/README.md); `down -v` deletes it too, and the school is then a stranger again.
 x-school: &school
   build:
     context: .
@@ -23,6 +26,7 @@ x-school: &school
     HCP_SITE_MEDIATOR_DID: ${HCP_SITE_MEDIATOR_DID:-did:webvh:QmVeszezSFYBaALnaTpwAasz7C29Hgah7U6EeQWyazBUq5:dids.ic3.dev:ic3-mediator}
     # A container has no keychain: the CLI keeps each visit's keys in files in that visit's home folder.
     VTI_SECURE_STORE: file
+    HCP_SITE_IDENTITY: /identity
     SCHOOL_EXPIRES: ${SCHOOL_EXPIRES:-7200}
     # Host names (no port) besides localhost that may use the site, comma-separated; empty: localhost only.
     HCP_SITE_ALLOWED_HOSTS: ${HCP_SITE_ALLOWED_HOSTS:-}
@@ -40,6 +44,7 @@ services:
       - "127.0.0.1:8788:8788"
     volumes:
       - lincoln-visits:/visits
+      - lincoln-identity:/identity
 
   riverside:
     <<: *school
@@ -58,7 +63,10 @@ services:
       - "127.0.0.1:8789:8789"
     volumes:
       - riverside-visits:/visits
+      - riverside-identity:/identity
 
 volumes:
   lincoln-visits:
   riverside-visits:
+  lincoln-identity:
+  riverside-identity:

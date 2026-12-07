@@ -17,6 +17,11 @@
  * at the next start. Requests must be addressed to localhost, 127.0.0.1 or [::1] (more names in HCP_SITE_ALLOWED_HOSTS,
  * comma-separated, host names without a port), and a POST from another web page is refused.
  *
+ * HCP_SITE_IDENTITY=<a folder of its own, outside HCP_SITE_HOME> (optional) keeps the site's HCP identity key between
+ * visits, so the person's phone can recognise a returning site: the CLI's `--identity-store` when it has one, else (typed
+ * addresses only) the CLI's own key file carried in and out of each visit's home. The folder holds secret keys: private
+ * to the site, never in an image or in version control.
+ *
  * @module examples/hcp-schools/hcp-site/server
  */
 import { createServer as httpServer } from "node:http";
@@ -24,7 +29,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderPage, SITE_NAME } from "./page.mjs";
-import { createSession, DEFAULT_QUESTIONS } from "./session.mjs";
+import { createSession, DEFAULT_QUESTIONS, pluginHasIdentityStore } from "./session.mjs";
 
 /**
  * True when `s` has the shape of a VTA's address: `did:webvh:<scid>:<host>` with an optional `:<path>`, as Keyring's
@@ -210,6 +215,19 @@ function main() {
   const host = process.env.HCP_SITE_HOST || "127.0.0.1";
   const mediatorDid = process.env.HCP_SITE_MEDIATOR_DID || undefined;
   const extraHosts = (process.env.HCP_SITE_ALLOWED_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  const identityDir = process.env.HCP_SITE_IDENTITY || undefined;
+  if (identityDir && path.resolve(identityDir).startsWith(path.resolve(homeBase) + path.sep)) {
+    console.error("hcp-site: HCP_SITE_IDENTITY must be outside HCP_SITE_HOME (the visit folders are removed)");
+    process.exit(2);
+  }
+  const identityStoreFlag = identityDir ? pluginHasIdentityStore(plugin) : false;
+  if (identityDir) {
+    console.log(
+      identityStoreFlag
+        ? "hcp-site: the site's HCP identity is kept between visits (the CLI's --identity-store)"
+        : "hcp-site: this CLI has no --identity-store: a typed address keeps its key between visits; a one-scan visit uses a new key each time",
+    );
+  }
   sweepVisits(homeBase); // leftovers of a visit that a crash or a kill -9 left behind
   const handler = createSite({
     allowedHosts: [...LOCAL_HOSTS, ...extraHosts],
@@ -219,6 +237,8 @@ function main() {
         plugin,
         home: newVisitHome(homeBase),
         cleanHome: true,
+        identityDir,
+        identityStoreFlag,
         ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
       }),
   });

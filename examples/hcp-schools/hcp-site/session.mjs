@@ -22,8 +22,8 @@
  *
  * @module examples/hcp-schools/hcp-site/session
  */
-import { spawn as nodeSpawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { answerTexts, plain, readHcpEvents, readHcpStdout } from "../lib/hcpCli.mjs";
 import { parseTerminalQr } from "./qr.mjs";
@@ -61,10 +61,27 @@ export function failureFrom(stderrText, exitCode, mode = "paste") {
 }
 
 /**
+ * True when the plugin's `hcp connect` has `--identity-store` (a vta-agent-memory release that keeps the HCP identity's
+ * key in a folder). Asked once, at start-up, from its own help text. `spawnSync` is for tests.
+ */
+export function pluginHasIdentityStore(plugin, spawnSync = nodeSpawnSync) {
+  try {
+    const r = spawnSync(plugin, ["hcp", "connect", "--help"], { encoding: "utf8", timeout: 10000 });
+    return r.status === 0 && /--identity-store\b/.test(`${r.stdout ?? ""}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * A visit. `plugin` is the CLI's path, `home` a folder of its own (never a real person's). Either `vtaDid`, the VTA
  * the person typed (the paste fallback), or `mediatorDid` and `label` for one scan: the mediator the CLI's one-time
  * address uses, and the site name the phone shows. `cleanHome` removes the home folder (it holds the visit's keys) once
- * the CLI has exited. `spawn`, `readFile` and `pollMs` are for tests.
+ * the CLI has exited. `identityDir` (optional) is a folder that outlives the visits, private to the site, where the
+ * CLI's HCP identity key is kept so a returning site uses the same key: through the CLI's `--identity-store` when
+ * `identityStoreFlag` says it has one; else, for a typed address only, by carrying the CLI's own key file in and out
+ * of the visit's home. With neither (a one-scan visit on a CLI without the flag) the key is new each visit. Without
+ * `identityDir` nothing is kept. `spawn`, `readFile` and `pollMs` are for tests.
  */
 export function createSession({
   plugin,
@@ -78,11 +95,28 @@ export function createSession({
   pollMs = 500,
   now = () => new Date(),
   cleanHome = false,
+  identityDir,
+  identityStoreFlag = false,
 }) {
   if (!plugin || !home || (!vtaDid && !(mediatorDid && label)))
     throw new Error("createSession needs plugin, home, and vtaDid or mediatorDid and label");
   const configDir = path.join(home, ".config", "vta-agent-memory");
   const eventsFile = path.join(configDir, "hcp-events.jsonl");
+  // Without the CLI's own flag, the typed-address visit's key file (the CLI keeps it in its config folder) is carried
+  // in and out of the visit's home. The one-scan code's key is never stored by a CLI without the flag.
+  const carryKeys = Boolean(identityDir && !identityStoreFlag && vtaDid);
+  const keptKeys = identityDir ? path.join(identityDir, "sessions.json") : null;
+  const homeKeys = path.join(configDir, "sessions.json");
+  const keepKeys = () => {
+    if (!carryKeys || !existsSync(homeKeys)) return;
+    try {
+      copyFileSync(homeKeys, `${keptKeys}.tmp`);
+      chmodSync(`${keptKeys}.tmp`, 0o600);
+      renameSync(`${keptKeys}.tmp`, keptKeys);
+    } catch {
+      // A key that could not be kept only means a new one next time.
+    }
+  };
   const state = {
     mode: vtaDid ? "paste" : "one-scan",
     phase: "idle",
@@ -186,6 +220,18 @@ export function createSession({
     start() {
       if (child) throw new Error("this visit has already started");
       mkdirSync(configDir, { recursive: true });
+      if (identityDir) {
+        mkdirSync(identityDir, { recursive: true, mode: 0o700 });
+        try {
+          chmodSync(identityDir, 0o700);
+          if (carryKeys && existsSync(keptKeys)) {
+            copyFileSync(keptKeys, homeKeys);
+            chmodSync(homeKeys, 0o600);
+          }
+        } catch {
+          // Without it the visit goes on with a new key.
+        }
+      }
       state.phase = "starting";
       state.startedAt = now().toISOString();
       queue = [...questions];
@@ -199,6 +245,7 @@ export function createSession({
       const extra = ["--from-site"];
       if (process.env.SCHOOL_PURPOSE_TEXT) extra.push("--purpose-description", process.env.SCHOOL_PURPOSE_TEXT);
       if (process.env.SCHOOL_EXPIRES) extra.push("--expires-in", process.env.SCHOOL_EXPIRES);
+      if (identityDir && identityStoreFlag) extra.push("--identity-store", identityDir);
       const args = vtaDid
         ? ["hcp", "connect", "--vta-did", vtaDid, ...extra]
         : ["hcp", "connect", "--await-vta", "--label", label, "--mediator-did", mediatorDid, ...extra];
@@ -221,6 +268,7 @@ export function createSession({
           state.ended = { reason: "stopped", at: now().toISOString() };
         }
         child = null;
+        keepKeys();
         if (cleanHome) rmSync(home, { recursive: true, force: true });
         for (const w of exitWaiters.splice(0)) w();
       });
