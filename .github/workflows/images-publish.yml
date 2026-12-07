@@ -1,0 +1,115 @@
+# After a pin change lands on main, start the image publish for every image that has no published image for its pin, so the
+# window in which the pins name an image nobody can pull is as short as the build. Its partner, images-record.yml, records
+# the digests when that publish finishes. Procedure: docs/IMAGES.md#when-pins-advance.
+#
+# What it does: `npm run images:after-bump -- plan` compares pins.json with the commit before the push. An image needs
+# publishing when images.<kind>.digest is null, or its pin (ref, version, features) moved while the digest stayed. For each
+# one it dispatches images.yml (push: true) on main, one run per image (`all` only when all three need it: rebuilding an
+# unchanged image would push a new digest under the same tag). A push that does not need a publish (for example the
+# follow-up that records the digests) dispatches nothing, so the two workflows do not loop.
+#
+# Dry run: run it by hand (Actions > images-publish > Run workflow); `dry_run` defaults to true and then it only prints the
+# plan and the `gh workflow run` commands. It never dispatches from a branch other than main, nor from a fork (the repository
+# must be pins.json images.verify.repo, the one whose images.yml signs the images).
+#
+# Why a dispatch and not a reusable workflow: images.yml's keyless signature and attestations name the workflow that ran;
+# `images:verify` expects images.yml itself. A dispatched run keeps that identity exactly as a manual run has it.
+# GITHUB_TOKEN may dispatch a workflow (workflow_dispatch is an exception to the rule that its events start no runs).
+#
+# Permissions: contents: read, plus actions: write on the one job (to dispatch). No secrets beyond GITHUB_TOKEN; nothing
+# from the token is printed. Every action is pinned to a full commit SHA, as in images.yml.
+# STATUS: written, statically checked (scripts/test/images-publish-workflow.test.ts) and the plan replayed against the past
+# bump commits (2ca1cd9: vta; abfad8b and 29ba0e0: all). NEVER RUN on GitHub: push and workflow_dispatch triggers only work
+# from the default branch, so the dispatch path is unproven until it is merged; try the manual dry run first.
+name: images-publish
+
+on:
+  push:
+    branches: [main]
+    paths: [pins.json]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the plan and the dispatch commands only (false = dispatch images.yml with push true; main only)
+        type: boolean
+        default: true
+      base:
+        description: Git revision to compare pins.json with (default the commit before the push, or HEAD^1)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-publish
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install (no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE_INPUT: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          base="${BASE_INPUT:-}"
+          if [ -z "$base" ]; then
+            base="HEAD^1"
+            if [ "$EVENT" = push ] && [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && ! [[ "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              base="$BEFORE"
+            fi
+          fi
+          npm run --silent images:after-bump -- plan --base "$base"
+          npm run --silent images:after-bump -- plan --base "$base" --json > plan.json
+
+      - name: Dispatch images.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DRY_INPUT: ${{ format('{0}', inputs.dry_run) }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          dry=true
+          if [ "$EVENT" = push ]; then dry=false; elif [ "$DRY_INPUT" = false ]; then dry=false; fi
+          if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ] && [ "$dry" = false ]; then
+            echo "::warning::not on $DEFAULT_BRANCH: dry run only"; dry=true
+          fi
+          repo=$(jq -r .repo plan.json)
+          if [ "${GITHUB_REPOSITORY,,}" != "${repo,,}" ] && [ "$dry" = false ]; then
+            echo "::warning::this repository is not pins.json images.verify.repo ($repo): dry run only"; dry=true
+          fi
+          {
+            echo "### images-publish"
+            echo
+            jq -r '"Compared with " + .baseNote + "."' plan.json
+            jq -r '.needs[] | "- needs publishing: " + .reason' plan.json
+          } >> "$GITHUB_STEP_SUMMARY"
+          n=0
+          for images in $(jq -r '.dispatch[]' plan.json); do
+            case "$images" in all|vta|vtc|mediator) ;; *) echo "::error::unexpected images value"; exit 1;; esac
+            n=$((n + 1))
+            if [ "$dry" = true ]; then
+              echo "dry run, would run: gh workflow run images.yml --ref $DEFAULT_BRANCH -f images=$images -f push=true" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              gh workflow run images.yml --ref "$DEFAULT_BRANCH" -f images="$images" -f push=true
+              echo "dispatched images.yml images=$images push=true; images-record.yml records the digest when it succeeds" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          [ "$n" -gt 0 ] || echo "nothing to publish" | tee -a "$GITHUB_STEP_SUMMARY"

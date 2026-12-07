@@ -10,6 +10,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # images-record.yml dispatches this on the pull request it opens: a pull request opened with GITHUB_TOKEN starts no
+  # pull_request runs, and `test` is a required check.
+  workflow_dispatch:
 
 permissions:
   contents: read

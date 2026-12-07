@@ -225,7 +225,35 @@ route is preferred because the images are then built from a clean checkout, labe
 
 ### When pins advance
 
-Advance a pin per [PINS.md](PINS.md), then re-run the workflow (tag `images-<date>`), record the new digests, and commit. The tags in the
+Advance a pin per [PINS.md](PINS.md). The publish and the digest record then run by themselves (2026-12-07; written and statically
+checked, not yet run on GitHub, see below):
+
+1. **The bump PR** sets the moved images' `images.<kind>.digest` to `null` and `images.available` to `false` (as the past bumps did), so
+   nobody pulls the old image under the new pin.
+2. **After it merges**, `.github/workflows/images-publish.yml` (on a push to `main` that changes `pins.json`) runs
+   `npm run images:after-bump -- plan` and dispatches `images.yml` (`push: true`) for each image whose digest is null or whose pin moved
+   while its digest stayed: one run per image, `all` only when all three moved.
+3. **When that publish succeeds**, `.github/workflows/images-record.yml` checks the run (this repository's `images.yml` on `main`), checks
+   each reported digest against the pin and against the registry (the tag must resolve to it), and opens a pull request that sets
+   `images.<kind>.digest`, `images.available` (`true` once all three digests are recorded) and `images.why`, with one
+   [PINS_LOG.md](../PINS_LOG.md) line per image. A second publish (the VTC after the VTA) adds to the same open pull request. It
+   dispatches the `test` and `pins-gate` checks on that branch (a pull request opened by the workflow token starts none by itself);
+   `pins-gate` pulls the new digests and runs `images:verify`. A person reviews and merges it.
+
+**Do not announce a pin bump until that record pull request has merged.** Until then the pins name an image that `IMAGES=auto` cannot
+pull, so everyone who runs `npm run up` builds it locally (about 2 hours and an 18g memory cap for the VTA 0.97.0).
+
+Both workflows have a manual dry run (Actions > the workflow > Run workflow, `dry_run` defaults to true): `images-publish` prints the plan
+and the `gh workflow run` commands it would use; `images-record` takes an `images.yml` run id, does every check and shows the change, and
+pushes nothing. Locally: `npm run images:after-bump -- plan --base <rev>` and
+`npm run images:after-bump -- record --digests images-digests.json --run <id> --run-pins <pins.json at that run's commit>` (add `--apply` to write).
+What is proven: the plan, replayed on the past bump commits, picks `vta` for `2ca1cd9` and `all` for `abfad8b` and `29ba0e0`; the
+record, replayed on the `images-digests` artifact of run 47728675080 against the pins of `2ca1cd9`, writes the same VTA digest that was
+recorded by hand. Not proven: the dispatch, the `workflow_run` trigger, the API commit and the dispatched checks satisfying the required
+checks, because these triggers only run from `main`; run each dry run once after merging.
+
+To publish by hand instead (a fork, or a rerun), run the workflow (Actions > images, or tag `images-<date>`); `images-record` records only
+`workflow_dispatch` runs on `main`, so record a tag-triggered run by hand. The tags in the
 registry change with the ref and version, so an old tag stays available for those who need it. The images are for development only: the mediator is
 open-ACL by design and the VTA stores a plaintext seed ([MODES.md](MODES.md), [SECURITY.md](SECURITY.md)).
 

@@ -1,0 +1,196 @@
+# When an images.yml publish on main succeeds, record its digests in pins.json (images.<kind>.digest, images.available once all
+# three are recorded, images.why) and PINS_LOG.md, in a pull request. Its partner, images-publish.yml, starts the publish after
+# a pin change. Procedure: docs/IMAGES.md#when-pins-advance.
+#
+# Steps:
+#   1. Check the run: it must be this repository's .github/workflows/images.yml, on the default branch, concluded success,
+#      started by workflow_dispatch (images-publish.yml or a person). A run with no images-digests artifact (a dry run,
+#      push: false) has nothing to record and ends here; any other images run (a tag push, another branch) is skipped.
+#   2. `npm run images:after-bump -- record` checks every entry of the artifact against the pin (image name, tag, digest
+#      format; the pin must not have moved since the run; an already-recorded digest is skipped). Any mismatch fails the job.
+#   3. Registry check: each <image>:<tag> must resolve to the reported digest now (`docker buildx imagetools inspect`,
+#      anonymous: the packages are public).
+#   4. Write the change on a branch pins/record-image-digests-<run id> (or on the open one, if an earlier record PR is still
+#      open, so a VTA and a VTC publish end in ONE pull request), open the pull request, and dispatch ci.yml and pins-gate.yml
+#      on that branch: a pull request opened with GITHUB_TOKEN starts no pull_request workflows, and `test` and `pins-gate`
+#      are required checks. The gate then pulls the new digests and runs images:verify, which proves the recorded digest.
+#   The commit is made with the GraphQL createCommitOnBranch API, so GitHub signs it (author github-actions[bot]); it is not
+#   pushed with git. Nothing merges by itself: a person reviews and merges the pull request.
+#
+# Dry run: run it by hand with a run id; `dry_run` defaults to true and then it does steps 1 to 3, writes the change in the
+# runner only and prints the diff. Nothing is pushed and no pull request is opened.
+#
+# Permissions: contents: write (the branch and commit), pull-requests: write (the pull request), actions: write (read the
+# run's artifact, dispatch the checks). No secret beyond GITHUB_TOKEN; it is never printed. The artifact is untrusted input:
+# it is validated by the script before any value reaches a command. Every action is pinned to a full commit SHA.
+# STATUS: written, statically checked (scripts/test/images-publish-workflow.test.ts); the record step was replayed locally on
+# the artifact of images.yml run 47728675080 and produced the same digest that was recorded by hand. NEVER RUN on GitHub:
+# workflow_run and workflow_dispatch only work from the default branch. Try the manual dry run first after merging.
+name: images-record
+
+on:
+  workflow_run:
+    workflows: [images]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The images.yml run whose digests to record (the number in its URL)
+        type: string
+        required: true
+      dry_run:
+        description: Check and show the change only (false = commit it on a branch and open the pull request)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install (no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check the run and fetch its digests
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_FROM_EVENT: ${{ github.event.workflow_run.id }}
+          RUN_INPUT: ${{ inputs.run_id }}
+          DRY_INPUT: ${{ format('{0}', inputs.dry_run) }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_run ]; then run="$RUN_FROM_EVENT"; dry=false; else run="$RUN_INPUT"; dry="$DRY_INPUT"; fi
+          [[ "$run" =~ ^[0-9]{1,20}$ ]] || { echo "::error::run id must be a number"; exit 1; }
+          case "$dry" in true|false) ;; *) echo "::error::dry_run must be true or false"; exit 1;; esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" \
+            --jq '{path, head_branch, head_sha, conclusion, event, repo: .head_repository.full_name}' > run.json
+          cat run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg branch "$DEFAULT_BRANCH" '
+            (.path | sub("@.*$"; "")) == ".github/workflows/images.yml" and .head_branch == $branch and .conclusion == "success"
+            and .event == "workflow_dispatch" and .repo == $repo' run.json >/dev/null || {
+            msg="run $run is not a successful workflow_dispatch run of images.yml on $DEFAULT_BRANCH in this repository: not recorded"
+            # After any images run (a tag push, another branch) this is expected: skip quietly. By hand it is a mistake.
+            if [ "$EVENT" = workflow_run ]; then echo "$msg" | tee -a "$GITHUB_STEP_SUMMARY"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            echo "::error::$msg"; exit 1
+          }
+          head_sha=$(jq -r .head_sha run.json)
+          [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad head sha"; exit 1; }
+          mkdir in
+          if [ -z "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "images-digests") | .id')" ]; then
+            echo "run $run has no images-digests artifact (a dry run, push: false): nothing to record" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh run download "$run" -n images-digests -D in
+          git show "$head_sha:pins.json" > in/run-pins.json
+          { echo "skip=false"; echo "run=$run"; echo "dry=$dry"; } >> "$GITHUB_OUTPUT"
+
+      - name: Pick the branch (an open record pull request, else the default branch)
+        id: branch
+        if: steps.run.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.run.outputs.run }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          open=$(gh pr list --state open --base "$DEFAULT_BRANCH" --json headRefName,number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not) | select(.headRefName | test("^pins/record-image-digests-[0-9]+$"))] | first // empty')
+          if [ -n "$open" ]; then
+            branch=$(jq -r .headRefName <<<"$open"); pr=$(jq -r .number <<<"$open")
+            git fetch -q origin "refs/heads/$branch"
+            git checkout -q FETCH_HEAD
+            echo "adding to the open pull request #$pr ($branch)"
+          else
+            branch="pins/record-image-digests-$RUN"; pr=""
+            git checkout -q "origin/$DEFAULT_BRANCH"
+          fi
+          { echo "name=$branch"; echo "pr=$pr"; echo "base_sha=$(git rev-parse HEAD)"; } >> "$GITHUB_OUTPUT"
+
+      - name: Check the digests against the pin and the registry
+        id: check
+        if: steps.run.outputs.skip == 'false'
+        env:
+          RUN: ${{ steps.run.outputs.run }}
+        run: |
+          set -euo pipefail
+          npm run --silent images:after-bump -- record --digests in/images-digests.json --run "$RUN" --run-pins in/run-pins.json
+          npm run --silent images:after-bump -- record --digests in/images-digests.json --run "$RUN" --run-pins in/run-pins.json --json > rec.json
+          # Values below passed the script's checks: image = <images.registry>/<name>, tag = 8 hex, digest = sha256:<64 hex>.
+          jq -c '.record[]' rec.json | while read -r r; do
+            image=$(jq -r .image <<<"$r"); tag=$(jq -r .tag <<<"$r"); want=$(jq -r .digest <<<"$r")
+            got=$(docker buildx imagetools inspect "$image:$tag" --format '{{json .Manifest}}' | jq -r .digest)
+            [ "$got" = "$want" ] || { echo "::error::$image:$tag resolves to $got, the run reported $want"; exit 1; }
+            echo "registry: $image:$tag = $want"
+          done
+          echo "count=$(jq '.record | length' rec.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Write the change
+        if: steps.run.outputs.skip == 'false' && steps.check.outputs.count != '0'
+        env:
+          RUN: ${{ steps.run.outputs.run }}
+        run: |
+          set -euo pipefail
+          npm run --silent images:after-bump -- record --digests in/images-digests.json --run "$RUN" --run-pins in/run-pins.json --apply
+          git --no-pager diff -- pins.json PINS_LOG.md | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit, open the pull request, start the checks
+        if: steps.run.outputs.skip == 'false' && steps.check.outputs.count != '0' && steps.run.outputs.dry == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.run.outputs.run }}
+          BRANCH: ${{ steps.branch.outputs.name }}
+          PR: ${{ steps.branch.outputs.pr }}
+          BASE_SHA: ${{ steps.branch.outputs.base_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$BRANCH" =~ ^pins/record-image-digests-[0-9]+$ ]] || { echo "::error::unexpected branch"; exit 1; }
+          if [ -z "$PR" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$BASE_SHA" >/dev/null
+          fi
+          what=$(jq -r '[.record[] | .kind + " " + .tag] | join(", ")' rec.json)
+          body=$(jq -r '.record[] | "- " + .image + ":" + .tag + " = " + .digest' rec.json)
+          jq -n --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg head "$BASE_SHA" \
+                --arg headline "Record the published image digests ($what)" \
+                --arg body "images.yml run $RUN published:"$'\n'"$body"$'\n\n'"Written by the images-record workflow; no pin advanced." \
+                --arg pins "$(base64 -w0 pins.json)" --arg log "$(base64 -w0 PINS_LOG.md)" '{
+              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }",
+              variables: { input: {
+                branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+                message: { headline: $headline, body: $body },
+                expectedHeadOid: $head,
+                fileChanges: { additions: [ { path: "pins.json", contents: $pins }, { path: "PINS_LOG.md", contents: $log } ] } } } }' > commit.json
+          gh api graphql --input commit.json --jq '.data.createCommitOnBranch.commit.url'
+          if [ -z "$PR" ]; then
+            gh pr create --base "$DEFAULT_BRANCH" --head "$BRANCH" --title "Record the published image digests ($what)" --body "$(printf '%s\n' \
+              "images.yml run $RUN ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN) published these images; each tag resolved to its digest in the registry when this was written:" \
+              "" "$body" "" \
+              "This sets images.<kind>.digest, images.available (true once all three digests are recorded) and images.why in pins.json, and adds a PINS_LOG.md line per image. No pin advanced." \
+              "" "The checks (test, pins-gate) were dispatched on this branch by the workflow: a pull request opened with GITHUB_TOKEN starts no pull_request runs. pins-gate pulls the new digests and runs images:verify." \
+              "" "Announce the pin bump only after this merges: until then the pins name an image that IMAGES=auto cannot pull by digest.")"
+          else
+            gh pr comment "$PR" --body "Added the digests published by images.yml run $RUN:"$'\n'"$body"
+          fi
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run pins-gate.yml --ref "$BRANCH"
+          echo "committed on $BRANCH; checks dispatched" >> "$GITHUB_STEP_SUMMARY"
