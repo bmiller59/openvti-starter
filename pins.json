@@ -45,8 +45,8 @@
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {
-    "available": false,
-    "why": "VTA 0.97.0 is not published yet, so this is false until its digest is recorded (the designed state between a pin bump and a publish). The VTC and mediator digests below are the 2026-12-04 publish and still match their pins. Earlier: published and attested on 2026-12-04 under the new names (vta, vtc, mediator): the 0.95/0.43 pin (commit 2c5ecbc1, mediator f00e34d5) from images.yml run 47422394331, public on GHCR, digests recorded here. Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).",
+    "available": true,
+    "why": "Published and attested on 2026-12-06 (VTA 0.97.0, commit 6d37d169, images.yml run 47728675080, digest recorded here); the VTC and mediator digests are the 2026-12-04 publish and still match their pins. Earlier: published and attested on 2026-12-04 under the new names (vta, vtc, mediator): the 0.95/0.43 pin (commit 2c5ecbc1, mediator f00e34d5) from images.yml run 47422394331, public on GHCR, digests recorded here. Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).",
     "registry": "ghcr.io/bmiller59",
     "platforms": [
       "linux/amd64",
@@ -60,7 +60,7 @@
       "note": "Who must have built and signed the published images: this repository's images workflow, via GitHub OIDC. `npm run images:verify` checks exactly this (GitHub attestation and cosign signature). A fork that publishes its own images sets IMAGE_REGISTRY and VERIFY_REPO. The workflow's first real runs were on 2026-11-20 (PINS_LOG.md); what images:verify reported is recorded in docs/VERIFY.md."
     },
     "vta": {
-      "digest": null
+      "digest": "sha256:9dcf5af78291858f48b58d250924467572ad0f9b2fbfa85164de17e22ae9b0cd"
     },
     "vtc": {
       "digest": "sha256:241a6e6f14309edf71f3e3c5ed32418685210639a58819586bb80388e4b47a73"
