@@ -32,7 +32,8 @@ test("permissions: read-only by default; only the one job each gets what it need
     assert.equal(Object.keys(wf.jobs).length, 1);
   }
   assert.deepEqual(pub.wf.jobs.dispatch!.permissions, { contents: "read", actions: "write" });
-  assert.deepEqual(rec.wf.jobs.record!.permissions, { contents: "write", "pull-requests": "write", actions: "write" });
+  // The record job cannot write code: it opens an issue, and a maintainer commits with their own sign-off.
+  assert.deepEqual(rec.wf.jobs.record!.permissions, { contents: "read", actions: "read", issues: "write" });
   for (const { raw } of [pub, rec]) assert.ok(!/(write-all|id-token|packages:\s*write|secrets\.)/.test(code(raw)), "no OIDC, no packages, no secrets");
 });
 
@@ -67,27 +68,29 @@ test("publish: dispatches images.yml with push=true only off a dry run, only on 
   assert.match(plan.run!, /images:after-bump -- plan --base "\$base" --json/);
 });
 
-test("record: checks the run, the pin and the registry before writing; commits through the API; nothing in dry run", () => {
+test("record: checks the run, the pin and the registry before writing; never commits; an issue only off a dry run", () => {
   const steps = rec.wf.jobs.record!.steps;
   const run = steps.find((s) => s.id === "run")!.run!;
   assert.match(run, /\.github\/workflows\/images\.yml/);
   assert.match(run, /\.conclusion == "success"/);
   assert.match(run, /\.head_branch == \$branch/);
   const check = steps.find((s) => s.id === "check")!.run!;
+  assert.match(check, /git checkout -q "origin\/\$DEFAULT_BRANCH"/);
   assert.match(check, /images:after-bump -- record .* --json/);
   assert.match(check, /docker buildx imagetools inspect "\$image:\$tag"/);
-  const commit = steps.find((s) => s.name?.startsWith("Commit"))!;
-  assert.match(commit.if!, /steps\.run\.outputs\.dry == 'false'/);
-  assert.match(commit.run!, /createCommitOnBranch/);
-  assert.ok(!/git push/.test(code(rec.raw)), "no git push: the API commit is signed by GitHub");
-  assert.match(commit.run!, /gh workflow run ci\.yml --ref "\$BRANCH"/);
-  assert.match(commit.run!, /gh workflow run pins-gate\.yml --ref "\$BRANCH"/);
-  assert.ok(!/gh pr merge/.test(code(rec.raw)), "never merges");
-});
-
-test("the checks it dispatches can be dispatched", () => {
-  for (const f of ["ci.yml", "pins-gate.yml"]) {
-    const wf = parse(readFileSync(new URL(`../../.github/workflows/${f}`, import.meta.url), "utf8")) as Wf;
-    assert.ok("workflow_dispatch" in wf.on, `${f} needs workflow_dispatch`);
+  // No bot-authored commit anywhere: a commit needs a human Signed-off-by (DCO).
+  // (The echo lines are the maintainer's instructions in the issue body, not commands the workflow runs.)
+  const executed = code(rec.raw).replace(/^\s*echo .*$/gm, "");
+  for (const bad of [/createCommitOnBranch/, /\bgit (commit|push)\b/, /git\/refs/, /\bgh pr /, /gh workflow run/, /contents:\s*write/]) {
+    assert.ok(!bad.test(executed), `must not match ${bad}`);
   }
+  const issue = steps.find((s) => s.name?.startsWith("Open or update the issue"))!;
+  assert.match(issue.if!, /steps\.run\.outputs\.dry == 'false'/);
+  assert.match(issue.run!, /gh issue create/);
+  assert.match(issue.run!, /gh issue comment "\$open"/);
+  // The maintainer's instructions: apply with the script, commit with their own sign-off.
+  assert.match(issue.run!, /images:after-bump -- record .* --apply/);
+  assert.match(issue.run!, /git commit -s /);
+  const upload = steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"))!;
+  assert.equal(upload.with?.name, "record-${{ steps.run.outputs.run }}");
 });

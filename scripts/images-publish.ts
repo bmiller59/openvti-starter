@@ -7,7 +7,8 @@
 //       <file> is the images-digests.json artifact of an images.yml run, --run-pins pins.json at the commit that run built.
 //       Checks each entry against the current pin and prints what it would write; --apply writes images.<kind>.digest,
 //       images.available (true once all three are recorded) and images.why in pins.json, plus one PINS_LOG.md line per
-//       image. Does not check the registry: images-record.yml does that (the tag must resolve to the digest) before --apply.
+//       image. Does not check the registry: images-record.yml does that (the tag must resolve to the digest) and then opens an
+//       issue with the exact --apply command; a maintainer runs it and commits with `git commit -s` (no bot commits).
 // Exit codes: 0 ok (including nothing to do), 1 a problem in the input, 2 bad arguments. docs/IMAGES.md#when-pins-advance.
 import "./lib/cli.js";
 import { execFileSync } from "node:child_process";

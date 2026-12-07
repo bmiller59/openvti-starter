@@ -117,7 +117,7 @@ export function applyRecord(text: string, rec: Published[], runId: string, today
   const all = KINDS.every((k) => after.images[k]?.digest);
   if (all && after.images.available !== true) t = setInImages(t, null, "available", "true");
   const what = rec.map((r) => `${r.kind} ${r.tag}`).join(", ");
-  const why = `Published by images.yml run ${runId} (${what}) and recorded by the images-record workflow on ${today}. ` +
+  const why = `Published by images.yml run ${runId} (${what}), checked by the images-record workflow and recorded on ${today}. ` +
     (all ? "All three digests are recorded. " : "Not every image has a digest yet, so available stays as it was. ") +
     "Set false to make IMAGES=auto build locally and never pull (docs/IMAGES.md).";
   t = setInImages(t, null, "why", JSON.stringify(why));
@@ -136,5 +136,5 @@ export function applyRecord(text: string, rec: Published[], runId: string, today
 /** One PINS_LOG.md entry per recorded image. */
 export const recordLogEntries = (rec: Published[], runId: string, today: string, availableNow: boolean): string[] =>
   rec.map((r) => `- **${today}** · Published: \`images.yml\` run ${runId} pushed \`${r.image}:${r.tag}\`, index digest \`${r.digest}\`. ` +
-    `Recorded in \`pins.json\` \`images.${r.kind}.digest\` by the images-record workflow; ` +
+    `Checked by the images-record workflow and recorded in \`pins.json\` \`images.${r.kind}.digest\`; ` +
     `\`images.available\` is ${availableNow ? "`true`" : "unchanged (not every image has a digest yet)"}. No pin advanced.`);
