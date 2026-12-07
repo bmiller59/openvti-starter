@@ -6,14 +6,14 @@ import { pins } from "../pins.js";
 // The 0.72 -> 0.83 / 0.20 -> 0.31 bump: the mechanical fixes and the recorded (not guessed) wire-protocol risks.
 const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
 
-test("the pin is a matched VTA/VTC pair from one commit", () => {
+test("the pin is a VTA/VTC pair, each tag with its own 40-hex ref (one commit is not required: see PINS_LOG 2026-12-06)", () => {
   const { vta, vtc } = pins().vti;
   assert.match(vta.version, /^\d+\.\d+\.\d+$/);
   assert.match(vtc.version, /^\d+\.\d+\.\d+$/);
   assert.equal(vta.tag, `vta-service-v${vta.version}`);
   assert.equal(vtc.tag, `vtc-service-v${vtc.version}`);
   assert.match(vta.ref, /^[0-9a-f]{40}$/);
-  assert.equal(vta.ref, vtc.ref);
+  assert.match(vtc.ref, /^[0-9a-f]{40}$/);
 });
 
 test("the VTC Dockerfile builds with the Rust the pinned release's rust-toolchain.toml names (1.100.0)", () => {
