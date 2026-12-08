@@ -74,8 +74,10 @@ and export `ANTHROPIC_API_KEY` before `./schools-start.sh`. Stop it with `./scho
 
 For an audience that is not technical, each site can show a **What is happening** sidebar: a running log of the
 visit, one line per step as it happens, newest highlighted, with the time. Each line names who is talking to whom
-(Website, Keyring on your phone, your vault) in plain words; **Show technical names** adds the trust task or plugin
-command behind it, where the code names one. Steps between the phone and the vault, which the site cannot see, appear
+(Website, Keyring on your phone, your vault) in plain words. It is sized for a projected screen (640 px wide). The
+technical line under each step is shown by default, with a blue label: **Trust Task:** for a real trust task type,
+**Command:** for the plugin's command, and "Code flow" or "Keyring message" for the two names that are not trust tasks.
+Steps with no confirmed name have no technical line. **Hide technical names** turns the lines off. Steps between the phone and the vault, which the site cannot see, appear
 only once the next thing the site sees implies them, marked "reported by your phone". The sidebar collapses to a thin
 rail with progress dots, remembers that and the technical toggle in the browser, and sits under the page on a phone.
 

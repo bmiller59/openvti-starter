@@ -26,7 +26,7 @@ The site also takes a typed VTA address (a POST of `vta=did:webvh:…` to `/star
 With `SCHOOL_TRACE=1` the page also has a **What is happening** sidebar ([trace.mjs](trace.mjs)): a running log of
 the steps this site sees (the code shown, the number shown, the grant with its expiry and the fields asked for, each
 question and its answer count, the form filled, Revoke, the end), with steps between the phone and the vault inferred
-from the next one and marked "reported by your phone". It is served at `/trace.json`. Off by default.
+from the next one and marked "reported by your phone". It is sized for a projector, shows each step's technical name (labelled Trust Task or Command) unless hidden, and is served at `/trace.json`. Off by default.
 
 ## Run it
 
