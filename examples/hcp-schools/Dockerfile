@@ -32,8 +32,12 @@ RUN set -eu; \
     vta-agent-memory --version
 
 WORKDIR /app
+# One dependency: the Anthropic SDK, for the form filled by a Claude model (hcp-site/model-fill.mjs), pinned by the
+# lockfile. It is used only when ANTHROPIC_API_KEY is set at run time; the image holds no key.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY lib/ lib/
-COPY hcp-site/server.mjs hcp-site/session.mjs hcp-site/page.mjs hcp-site/qr.mjs hcp-site/
+COPY hcp-site/server.mjs hcp-site/session.mjs hcp-site/page.mjs hcp-site/qr.mjs hcp-site/model-fill.mjs hcp-site/
 
 # /visits holds one home folder per visit, each with that visit's own keys. docker-compose.yml puts it on a volume.
 # /identity keeps the site's HCP identity key between visits (a volume too); it is private to the site.

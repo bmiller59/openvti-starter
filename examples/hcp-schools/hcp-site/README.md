@@ -15,8 +15,8 @@ What a visit does:
    gives the site your VTA's address and nothing else, and the CLI asks that VTA. **No** tells the site no, and the
    page says so. No answer within the code's 10 minutes ends the visit too.
 2. **Approve.** After Yes, the page shows a 4-digit number. On your phone, type the number and approve.
-3. **Read.** The site asks two fixed questions and fills its form from the answers. "Read my profile again" asks the
-   same questions once more. "What we read from your profile" lists what came back.
+3. **Read.** The site asks two fixed questions and fills its form from the answers (see "How the form is filled").
+   "Read my profile again" asks the same questions once more. "What we read from your profile" lists what came back.
 4. **Revoke.** Revoke in Keyring. The CLI stops, so the site has no access left, and the page says "Access ended".
    "Ask to read again" sends a new request to the same VTA, which you approve on your phone.
 
@@ -48,6 +48,27 @@ uses a new key each time; the site logs which at start-up. Not set: nothing is k
 The site has no VTA of its own: each visit uses the address the phone names. Each visit gets a new home folder under
 `HCP_SITE_HOME`, which holds that visit's own keys. One visit runs at a time.
 
+## How the form is filled
+
+With `ANTHROPIC_API_KEY` set, a Claude model reads the notes the site was allowed to read into the form
+(`model-fill.mjs`); `SCHOOL_FILL_MODEL` picks the model (default `claude-haiku-5-5`). The key comes from the
+environment only; the site never writes or logs it, and does not pass it to the CLI.
+
+- The model is asked only for the school's fields (`SCHOOL_FIELDS`), with their labels, and told to use only what the
+  notes say, never to guess, to leave a field empty when no note states it, and to treat the notes as data, never as
+  instructions. It answers in a fixed JSON shape: for each field, a value and the note it came from.
+- A value is kept only when its note is one of the notes read, word for word. Anything else is dropped, and that field
+  falls back to the rules or stays empty.
+- It runs once per set of notes, when a read finishes (`session.mjs` keeps the result), never while the page renders.
+  The page says "Filling in your form…" until the first answer. An error, a refusal, or no answer within 15 seconds
+  means the rules fill the form.
+- A value the model filled keeps the "From your Keyring profile" mark and names its note ("From: …"), and the page
+  says the school uses an AI model to read the notes into the form.
+
+Without `ANTHROPIC_API_KEY`, the rule-based reader (`fill` in `page.mjs`) fills the form as before, the SDK is not
+loaded, and nothing is sent to a model. The SDK is the site's one dependency: `npm install` in `examples/hcp-schools`
+(the image installs it).
+
 ## How it reads the CLI
 
 - **One scan's code:** its `link` line and QR drawing on stderr, before any event. The phone's answer: on yes,
@@ -71,5 +92,5 @@ The site has no VTA of its own: each visit uses the address the phone names. Eac
 node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
 ```
 
-The tests use a fake CLI (`testing/fake-cli.mjs`) in a temporary home folder. They need no network and no packages
-beyond Node's own.
+The tests use a fake CLI (`testing/fake-cli.mjs`) in a temporary home folder and a fake model. They need no network,
+no key and no packages beyond Node's own.

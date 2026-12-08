@@ -20,12 +20,18 @@
  * approved (reading, then answered) → ended (revoked) or failed (no grant: said no, no answer, expired, refused, or
  * the CLI stopped).
  *
+ * The form: when the notes read change, the session fills the form once from them (model-fill.mjs: a Claude model when
+ * ANTHROPIC_API_KEY is set, else the rules) and keeps the result in `state.extracted` (`{ key, values, sources, by }`),
+ * so a page render never calls the model. While that runs, `state.pendingKey` holds the notes' key.
+ *
  * @module examples/hcp-schools/hcp-site/session
  */
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { answerTexts, plain, readHcpEvents, readHcpStdout } from "../lib/hcpCli.mjs";
+import { DEFAULT_TIMEOUT_MS, extractFields, modelCaller, notesKey } from "./model-fill.mjs";
+import { readTexts } from "./page.mjs";
 import { parseTerminalQr } from "./qr.mjs";
 
 /** The fixed questions the site asks once it has a grant (made-up demo questions). */
@@ -81,7 +87,9 @@ export function pluginHasIdentityStore(plugin, spawnSync = nodeSpawnSync) {
  * CLI's HCP identity key is kept so a returning site uses the same key: through the CLI's `--identity-store` when
  * `identityStoreFlag` says it has one; else, for a typed address only, by carrying the CLI's own key file in and out
  * of the visit's home. With neither (a one-scan visit on a CLI without the flag) the key is new each visit. Without
- * `identityDir` nothing is kept. `spawn`, `readFile` and `pollMs` are for tests.
+ * `identityDir` nothing is kept. `callModel` reads the notes into the form (default: the Claude
+ * model when ANTHROPIC_API_KEY is set, else none, and the rules fill it); `spawn`, `readFile`, `pollMs`, `callModel`
+ * and `fillTimeoutMs` are for tests.
  */
 export function createSession({
   plugin,
@@ -97,6 +105,8 @@ export function createSession({
   cleanHome = false,
   identityDir,
   identityStoreFlag = false,
+  callModel = modelCaller(),
+  fillTimeoutMs = DEFAULT_TIMEOUT_MS,
 }) {
   if (!plugin || !home || (!vtaDid && !(mediatorDid && label)))
     throw new Error("createSession needs plugin, home, and vtaDid or mediatorDid and label");
@@ -132,6 +142,10 @@ export function createSession({
     failure: null,
     refused: [],
     startedAt: null,
+    // The form, filled once per set of notes read (see the module's comment). `ai`: a model reads the notes.
+    extracted: null,
+    pendingKey: null,
+    ai: Boolean(callModel),
   };
   let child = null;
   let stderr = "";
@@ -150,6 +164,21 @@ export function createSession({
     }
   };
   let vta = vtaDid ?? null; // the VTA this visit asked, kept in memory only (the home folder may be gone by then)
+
+  /** Fill the form from the notes read now, once per distinct set of notes. */
+  const extract = () => {
+    if (state.answers.length === 0) return;
+    const notes = readTexts(state);
+    const key = notesKey(notes);
+    if (state.extracted?.key === key || state.pendingKey === key) return;
+    state.pendingKey = key;
+    extractFields(notes, { callModel, timeoutMs: fillTimeoutMs }).then((r) => {
+      if (state.pendingKey !== key) return; // newer notes arrived meanwhile: theirs wins
+      if (r.error) console.error(`hcp-site: the model could not fill the form (${r.error}); the rules filled it`);
+      state.extracted = { key, values: r.values, sources: r.sources, by: r.by };
+      state.pendingKey = null;
+    });
+  };
 
   const askNext = () => {
     if (state.phase !== "approved" || state.asking || queue.length === 0 || !child) return;
@@ -199,10 +228,11 @@ export function createSession({
         });
       }
       state.asking = null;
-      // A read is the fixed questions asked once; it is done when the last one is answered.
+      // A read is the fixed questions asked once; it is done when the last one is answered. The form is filled then.
       if (queue.length === 0) {
         state.reads += 1;
         state.lastReadAt = now().toISOString();
+        extract();
       }
     }
     const revoked = events.some((e) => e.kind === "revoked") || out.stopped?.stopped === "revoked";
@@ -237,6 +267,8 @@ export function createSession({
       queue = [...questions];
       const env = {
         ...process.env,
+        // The CLI never needs the site's model key.
+        ANTHROPIC_API_KEY: undefined,
         HOME: home,
         XDG_CONFIG_HOME: path.join(home, ".config"),
         VTI_SECURE_STORE: "file",
