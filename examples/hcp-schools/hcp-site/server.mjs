@@ -21,6 +21,8 @@
  * visits, so the person's phone can recognise a returning site: the CLI's `--identity-store` when it has one, else (typed
  * addresses only) the CLI's own key file carried in and out of each visit's home. The folder holds secret keys: private
  * to the site, never in an image or in version control.
+ * With ANTHROPIC_API_KEY set, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the notes into the
+ * form, the rules as the fallback (model-fill.mjs); without it, the rules alone.
  *
  * @module examples/hcp-schools/hcp-site/server
  */
@@ -28,6 +30,7 @@ import { createServer as httpServer } from "node:http";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { modelCaller } from "./model-fill.mjs";
 import { renderPage, SITE_NAME } from "./page.mjs";
 import { createSession, DEFAULT_QUESTIONS, pluginHasIdentityStore } from "./session.mjs";
 
@@ -122,6 +125,8 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
           answers: (s.answers ?? []).length,
           qr: s.qr ? `${s.qr.length} rows` : null,
           matchNumber: s.matchNumber ?? null,
+          // A model is reading the notes into the form: the page reloads when it is done.
+          filling: Boolean(s.pendingKey),
         }),
       );
     }
@@ -242,8 +247,12 @@ function main() {
         ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
       }),
   });
+  const model = modelCaller()?.model;
   const server = httpServer(handler);
-  server.listen(port, host, () => console.log(`hcp-site: http://${host}:${port}/ (demo only, made-up data)`));
+  server.listen(port, host, () => {
+    console.log(`hcp-site: http://${host}:${port}/ (demo only, made-up data)`);
+    console.log(`hcp-site: form filled by ${model ? `a Claude model (${model}), the rules as fallback` : "the rules (no ANTHROPIC_API_KEY)"}`);
+  });
   // SIGTERM (docker stop) and SIGINT (Ctrl-C): stop the CLI and its children, remove the visit folders, exit 0.
   let closing = false;
   const close = async (sig) => {

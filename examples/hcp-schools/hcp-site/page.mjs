@@ -3,7 +3,8 @@
  * through Keyring, to read their profile, and fills its enrollment form from what it may read.
  *
  * Settings (environment): SCHOOL_NAME, SCHOOL_PROGRAM, SCHOOL_INITIALS, SCHOOL_COLOR, SCHOOL_ACCENT, SCHOOL_FIELDS
- * (comma list from: name, grade, courses, activities, awards), SCHOOL_TOWN.
+ * (comma list from: name, grade, courses, activities, awards), SCHOOL_TOWN. The form is filled by a Claude model when
+ * ANTHROPIC_API_KEY is set (model-fill.mjs, run by session.mjs), else by `fill` below.
  *
  * @module examples/hcp-schools/hcp-site/page
  */
@@ -16,10 +17,10 @@ const INITIALS = env("SCHOOL_INITIALS", "LH");
 const COLOR = env("SCHOOL_COLOR", "#0b3d2e");
 const ACCENT = env("SCHOOL_ACCENT", "#f5c542");
 const TOWN = env("SCHOOL_TOWN", "Lincoln, Massachusetts");
-const FIELDS = env("SCHOOL_FIELDS", "name,grade,courses").split(",").map((f) => f.trim());
+export const FIELDS = env("SCHOOL_FIELDS", "name,grade,courses").split(",").map((f) => f.trim());
 export const OPERATOR = `${SITE_NAME} (fictional)`;
 
-const FIELD_INFO = {
+export const FIELD_INFO = {
   name: { label: "Student's full name", match: /^(name|student|full name)\s*:\s*(.+)$/i },
   grade: { label: "Grade entering", match: /^(grade|grade level|year)\s*:\s*(.+)$/i },
   courses: { label: "Courses completed (with grades)", match: /^(courses?|completed courses|transcript)\s*:\s*(.+)$/i },
@@ -36,7 +37,7 @@ export const esc = (s) =>
 const hhmm = (iso) => (iso ? `${new Date(iso).toISOString().slice(11, 16)} UTC` : "unknown");
 
 /** Every text the school may read now, newest answer per question, no repeats. */
-function readTexts(s) {
+export function readTexts(s) {
   const latest = new Map();
   for (const a of s.answers ?? []) latest.set(a.question, a);
   const out = [];
@@ -53,7 +54,20 @@ const LABELS = {
   activities: ["activities", "activity", "clubs", "sports"],
   awards: ["awards", "award", "honors", "honours"],
 };
-function fill(texts) {
+/** Label words that count only before a colon: alone at the start of a note they are as likely to begin a sentence. */
+const COLON_ONLY = ["student", "year"];
+/** A grade said in words: the school year's name, or the ordinal before "grade". */
+const GRADE_WORDS = {
+  freshman: "9",
+  sophomore: "10",
+  junior: "11",
+  senior: "12",
+  ninth: "9",
+  tenth: "10",
+  eleventh: "11",
+  twelfth: "12",
+};
+export function fill(texts) {
   const all = Object.entries(LABELS).flatMap(([field, words]) => words.map((w) => ({ field, w })));
   all.sort((a, b) => b.w.length - a.w.length);
   const alt = all.map((x) => x.w.replace(/ /g, "\\s+")).join("|");
@@ -63,8 +77,11 @@ function fill(texts) {
     const text = ` ${String(t).trim()}`;
     // Without a colon a label counts only at the start of a line ("Activities robotics club"),
     // so a sentence such as "has won awards in it" is not read as an "Awards" label.
+    // "Student" and "Year" are labels only with a colon: "Student council treasurer" is an activity, not a name.
     const hits = [...text.matchAll(re)].filter(
-      (m) => m[0].includes(":") || m.index === 0 || text[m.index] === "\n",
+      (m) =>
+        m[0].includes(":") ||
+        (!COLON_ONLY.includes(m[1].toLowerCase()) && (m.index === 0 || text[m.index] === "\n")),
     );
     hits.forEach((m, i) => {
       const word = m[1].toLowerCase().replace(/\\s+/g, " ");
@@ -99,19 +116,58 @@ function fill(texts) {
       v.awards ??= field ? `${cap(field)} awards` : "Awards (see profile)";
     }
   }
+  // First-person notes, as a person or an agent writes them in a profile: "My name is Sam.",
+  // "I take Biology and I got a B.", "I got an A in Algebra 2.", "I'm in 10th grade.",
+  // "I won first place at the regional science fair.", "I play soccer." Also only where nothing above filled a field.
+  const courses = [];
+  const awards = [];
+  for (const t of texts) {
+    for (const raw of String(t).split(/(?<=[.!?])\s+|\n+/)) {
+      const s = raw.trim();
+      let m;
+      if ((m = s.match(/\b[Mm]y name is\s+([A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+)*)/u))) v.name ??= m[1];
+      if ((m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)[-\s]?grade(?:r)?\b/i) ?? s.match(/\bgrade\s+(\d{1,2})\b/i))) v.grade ??= m[1];
+      // "I'm a sophomore.", "I am in tenth grade."
+      if ((m = s.match(/\ban?\s+(freshman|sophomore|junior|senior)\b/i) ?? s.match(/\b(ninth|tenth|eleventh|twelfth)[-\s]grade(?:r)?\b/i)))
+        v.grade ??= GRADE_WORDS[m[1].toLowerCase()];
+      // "Biology: B+", a course and its letter grade as a label line of its own.
+      if ((m = s.match(/^([\p{Lu}][\p{L}0-9 &]*?)\s*:\s*([A-F][+-]?)\.?$/u)) && !Object.values(LABELS).flat().includes(m[1].toLowerCase()))
+        courses.push(`${cap(m[1])} (${m[2].toUpperCase()})`);
+      if ((m = s.match(/\bI\s+(?:take|took|am taking|have taken|completed|finished)\s+(.+?)\s+and\s+(?:I\s+)?(?:got|have|received|earned|get)\s+an?\s+([A-F][+-]?)(?=[\s,;.!]|$)/i)))
+        courses.push(`${cap(m[1])} (${m[2].toUpperCase()})`);
+      else
+        for (const p of s.matchAll(/\b(?:(?:got|have|received|earned|get)|(?<=\band))\s+an?\s+([A-F][+-]?)\s+in\s+([\p{L}0-9][\p{L}0-9 ]*?)(?=\s+and\s+|[,;.!]|$)/giu))
+          courses.push(`${cap(p[2])} (${p[1].toUpperCase()})`);
+      if ((m = s.match(/\b(?:won|received|earned|got|took)\s+((?:first|second|third|1st|2nd|3rd)\s+place|an?\s+[\p{L} ]*?(?:award|prize|medal)|[\p{L} ]*?(?:award|prize|medal))(?:\s+(?:at|in|for)\s+(?:the\s+)?([\p{L}0-9 ]+?))?(?=[,;.!]|$)/iu)))
+        awards.push(m[2] ? `${cap(m[1].replace(/^an?\s+/i, ""))}, ${m[2].trim()}` : cap(m[1].replace(/^an?\s+/i, "")));
+      if ((m = s.match(/\bI\s+(?:play|do|am in|joined|belong to|am on|am a member of)\s+(?:the\s+)?([\p{L} ]+?)(?=[,;.!]|$)/iu)) && !/\bgrade\b/i.test(m[1]))
+        acts.push(cap(m[1]));
+    }
+  }
+  if (courses.length) v.courses ??= [...new Set(courses)].join(", ");
+  if (awards.length) v.awards ??= [...new Set(awards)].join("; ");
   if (acts.length && !v.activities) v.activities = [...new Set(acts)].join(", ");
   return v;
 }
 
-function form(values, state) {
+/** A note shown on one line: whitespace folded, cut at `n` characters. */
+const short = (t, n = 140) => {
+  const one = String(t).replace(/\s+/g, " ").trim();
+  return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+};
+
+function form(values, state, sources = {}) {
   const disabled = state !== "filled";
   const rows = FIELDS.filter((f) => FIELD_INFO[f])
     .map((f) => {
       const val = values[f] ?? "";
       const filledClass = val ? " filled" : "";
+      // A value the model read keeps the profile mark and names the note it came from.
+      const note = val && sources[f] ? sources[f] : null;
+      const title = note ? ` title="${esc(`From: ${note}`)}"` : "";
       return `<label class="field${filledClass}"><span>${esc(FIELD_INFO[f].label)}</span>
-<input type="text" value="${esc(val)}" ${disabled ? "disabled" : ""} placeholder="${state === "filled" ? "Not in your profile — type it" : "—"}">
-${val ? `<small class="from">From your Keyring profile</small>` : ""}</label>`;
+<input type="text" name="${f}" value="${esc(val)}"${title} ${disabled ? "disabled" : "required"} placeholder="${state === "filled" ? "Not in your profile — type it" : "—"}">
+${val ? `<small class="from">From your Keyring profile</small>` : ""}${note ? `\n<small class="note">From: “${esc(short(note))}”</small>` : ""}</label>`;
     })
     .join("\n");
   return `<form class="app" onsubmit="event.preventDefault();try{sessionStorage.setItem('submitted','1')}catch(e){};document.getElementById('done').hidden=false;this.hidden=true;">
@@ -178,14 +234,18 @@ ${s.mode === "one-scan" ? `<p>If it asks for a number, type:</p><p class="number
 ${form({}, "empty")}`;
     case "approved": {
       const texts = readTexts(s);
-      const values = fill(texts);
-      const reading = (s.answers ?? []).length === 0;
+      // The session's extraction for these notes (model-fill.mjs), else the rules while it runs or when it is not there.
+      const done = s.extracted && s.extracted.key === JSON.stringify(texts) ? s.extracted : null;
+      const values = done ? done.values : fill(texts);
+      const sources = done?.sources ?? {};
+      // "Filling in your form…" until the first answers, and, with a model, until it has read them the first time.
+      const reading = (s.answers ?? []).length === 0 || (Boolean(s.ai) && !s.extracted);
       return `${steps(reading ? 2 : 3)}
 <section class="card">
 <p class="badge ok">✓ Access granted until ${esc(hhmm(s.grant?.until))}</p>
 <h2>${reading ? "Filling in your form…" : "Check your details"}</h2>
-${form(values, reading ? "empty" : "filled")}
-<details class="receipt"><summary>What we read from your profile${s.reads ? ` (${s.reads} ${s.reads === 1 ? "read" : "reads"}, last at ${esc(hhmm(s.lastReadAt))})` : ""}</summary>
+${form(values, reading ? "empty" : "filled", sources)}
+${s.ai ? `<p class="muted ai">This school uses an AI model to read the notes you share into this form; check each answer before you submit.</p>\n` : ""}<details class="receipt"><summary>What we read from your profile${s.reads ? ` (${s.reads} ${s.reads === 1 ? "read" : "reads"}, last at ${esc(hhmm(s.lastReadAt))})` : ""}</summary>
 <ul>${texts.map((t) => `<li>${esc(t)}</li>`).join("") || "<li class=muted>Nothing yet.</li>"}</ul>
 <p class="muted">We read only while your approval lasts. You can see the same list in Keyring, and end our access there at any time.</p>
 <form method="post" action="/read-again"><button type="submit" class="link">Read my profile again</button></form>
@@ -211,7 +271,7 @@ ${form(values, reading ? "empty" : "filled")}
 }
 
 export function renderPage(s) {
-  const watch = JSON.stringify({ phase: s.phase, reads: s.reads ?? 0, answers: (s.answers ?? []).length, qr: s.qr ? `${s.qr.length} rows` : null, n: s.matchNumber ?? null }).replace(/</g, "\\u003c");
+  const watch = JSON.stringify({ phase: s.phase, reads: s.reads ?? 0, answers: (s.answers ?? []).length, qr: s.qr ? `${s.qr.length} rows` : null, n: s.matchNumber ?? null, p: Boolean(s.pendingKey) }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(SITE_NAME)} · Enroll</title>
@@ -248,6 +308,8 @@ main{max-width:62rem;margin:0 auto;padding:1.2rem max(16px,env(safe-area-inset-l
 .field input{font:inherit;padding:.6rem .7rem;border:1px solid var(--line);border-radius:8px;background:#fafbfc}
 .field.filled input{background:#eef7f1;border-color:#9cc9ad}
 .from{color:#2f7a4e;font-size:.78rem}
+.note{color:var(--muted);font-size:.76rem;overflow-wrap:anywhere}
+.ai{font-size:.85rem;margin:.2rem 0 .6rem}
 button{font:inherit;cursor:pointer}
 .primary{background:var(--c);color:#fff;border:0;border-radius:8px;padding:.7rem 1.2rem;font-weight:600}
 .primary.big{font-size:1.05rem;padding:.85rem 1.4rem}
@@ -279,7 +341,7 @@ ${body(s)}
 try{if(sessionStorage.getItem('submitted')==='1'&&now.phase==='approved'){var f=document.querySelector('form.app');var d=document.getElementById('done');if(f&&d){f.hidden=true;d.hidden=false}}}catch(e){}
 if(now.phase==='ended'||now.phase==='idle'){try{sessionStorage.removeItem('submitted')}catch(e){}}
 setInterval(function(){fetch('/state.json').then(function(r){return r.json()}).then(function(n){
-var a=n.answers||0;if(n.phase!==now.phase||(n.reads||0)!==now.reads||a!==now.answers||(n.qr||null)!==now.qr||(n.matchNumber||null)!==now.n)location.reload();}).catch(function(){});},2000);})();
+var a=n.answers||0;if(n.phase!==now.phase||(n.reads||0)!==now.reads||a!==now.answers||(n.qr||null)!==now.qr||(n.matchNumber||null)!==now.n||Boolean(n.filling)!==now.p)location.reload();}).catch(function(){});},2000);})();
 </script>
 </body></html>`;
 }

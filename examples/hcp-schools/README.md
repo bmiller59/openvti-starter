@@ -25,7 +25,12 @@ binary. A JavaScript or TypeScript HCP client could replace the binary later.
 
 A visit, from the visitor's side: scan the code with Keyring. Your phone asks whether to tell the site which VTA to
 ask; Yes gives the site your VTA's address and nothing else. Type the number the page shows on your phone and
-approve. The form fills in. Revoke in Keyring and the page says access ended. [hcp-site/README.md](hcp-site/README.md)
+approve. The form fills in. Revoke in Keyring and the page says access ended.
+
+The form can be filled by a Claude model reading the notes the site may read: set `ANTHROPIC_API_KEY` (and optionally
+`SCHOOL_FILL_MODEL`, default `claude-haiku-5-5`). The model is asked only for the school's fields, and a value is kept
+only when the note it names is one the site read, word for word. Without a key, or on any error, a rule-based reader
+fills the form, and nothing is sent to a model. [hcp-site/README.md](hcp-site/README.md)
 has how the site reads the process's output.
 
 ## What you need
@@ -56,11 +61,14 @@ stop. A visit's folder is also removed when the visit ends, and any left by a cr
 
 Settings are in [.env.example](.env.example): `PLUGIN_VERSION` (optional: build another release than the one in
 plugin.pin; its sum is then read from that release's SHA256SUMS),
-`HCP_SITE_MEDIATOR_DID` (the mediator for the one-scan code; by default a public one) and `SCHOOL_EXPIRES`. Each
+`HCP_SITE_MEDIATOR_DID` (the mediator for the one-scan code; by default a public one), `SCHOOL_EXPIRES`, and
+`ANTHROPIC_API_KEY` and `SCHOOL_FILL_MODEL` for the model fill (export the key in your shell before
+`docker compose up`; compose passes it through). Each
 school's name, colours, fields and purpose are in [docker-compose.yml](docker-compose.yml).
 
 Without Docker: Node 20+ and `vta-agent-memory` built with `hcp` on your PATH (or `HCP_SITE_PLUGIN=<its path>`),
-then `./schools-start.sh`. It keeps its visits and logs in `visits/`. Stop it with `./schools-stop.sh`.
+then `./schools-start.sh`. It keeps its visits and logs in `visits/`. For the model fill, run `npm install` here once
+and export `ANTHROPIC_API_KEY` before `./schools-start.sh`. Stop it with `./schools-stop.sh`.
 
 ## Keep the visit folders private
 
@@ -91,5 +99,5 @@ node --test examples/hcp-schools/hcp-site/*.test.mjs
 `npm test` at the repo root runs them too.
 
 They cover the site, stopping it (no leftover CLI process or visit folder after SIGTERM or SIGINT) and plugin.pin's
-sha256 check. They use a fake CLI ([hcp-site/testing/fake-cli.mjs](hcp-site/testing/fake-cli.mjs)) in a temporary folder, with no
-network and no packages beyond Node's own.
+sha256 check. They use a fake CLI ([hcp-site/testing/fake-cli.mjs](hcp-site/testing/fake-cli.mjs)) in a temporary folder and a
+fake model, with no network, no key and no packages beyond Node's own.

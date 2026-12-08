@@ -1,5 +1,6 @@
 // node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
 // The demo school site with a fake CLI (testing/fake-cli.mjs) in a temporary home folder: no network, no real state.
+// The model that fills the form is a fake too; with no key set, the site never loads the SDK or calls out.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -8,7 +9,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { esc, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
+import { checkAnswer, DEFAULT_MODEL, extractFields, formFields, modelCaller, SYSTEM_PROMPT } from "./model-fill.mjs";
+import { esc, fill, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
 import { createSite, isVtaAddress, requestAllowed, sweepVisits, VISIT_MARKER } from "./server.mjs";
 import {
@@ -21,6 +23,8 @@ import {
 } from "./session.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// A key in the shell that runs the tests must not reach a real model: every visit here uses the rules or a fake.
+delete process.env.ANTHROPIC_API_KEY;
 
 /** Run with the school's purpose and expiry unset (or set to `values`), restored after the test. */
 function schoolEnv(t, values = {}) {
@@ -37,11 +41,11 @@ function schoolEnv(t, values = {}) {
 }
 const fake = path.join(here, "testing", "fake-cli.mjs");
 
-/** A visit on the fake CLI, in a temporary home; `env` sets the fake's mode. */
-function fakeVisit(t, env = {}) {
+/** A visit on the fake CLI, in a temporary home; `env` sets the fake's mode, `opts` more of createSession's. */
+function fakeVisit(t, env = {}, opts = {}) {
   const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
   const run = (_cmd, args, opts) => spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
-  const s = createSession({ plugin: "vta-agent-memory", vtaDid: "did:example:test-vta", home, spawn: run, pollMs: 20 });
+  const s = createSession({ plugin: "vta-agent-memory", vtaDid: "did:example:test-vta", home, spawn: run, pollMs: 20, ...opts });
   t.after(() => s.stop());
   // after() hooks run in order: stop the CLI first, then remove its home (retrying if it wrote late).
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
@@ -502,9 +506,10 @@ test("site: /state.json is the current visit's phase and counts, nothing else", 
   });
   await request(site, "POST", "/start", { body: "how=one-scan" });
   const got = JSON.parse((await request(site, "GET", "/state.json")).text);
-  assert.deepEqual(got, { phase: "approved", reads: 1, answers: 1, qr: "2 rows", matchNumber: "1234" });
+  assert.deepEqual(got, { phase: "approved", reads: 1, answers: 1, qr: "2 rows", matchNumber: "1234", filling: false });
   assert.deepEqual(Object.keys(JSON.parse((await request(createSite({ makeSession() {} }), "GET", "/state.json")).text)).sort(), [
     "answers",
+    "filling",
     "matchNumber",
     "phase",
     "qr",
@@ -702,4 +707,236 @@ test("identity: the plugin's help says whether it has --identity-store", () => {
   assert.equal(pluginHasIdentityStore("p", help("Options:\n      --label <NAME>\n")), false);
   assert.equal(pluginHasIdentityStore("p", help("--identity-store", 2)), false);
   assert.equal(pluginHasIdentityStore("p", () => { throw new Error("no such file"); }), false);
+});
+
+test("fill: first-person notes, as a person writes them in a profile, fill the form", () => {
+  const v = fill([
+    "I won first place at the regional science fair.",
+    "I take Biology and I got a B.",
+    "I take Algebra 2 and I got an A.",
+    "My name is Sam.",
+  ]);
+  assert.equal(v.name, "Sam");
+  assert.equal(v.courses, "Biology (B), Algebra 2 (A)");
+  assert.equal(v.awards, "First place, regional science fair");
+  assert.equal(v.grade, undefined, "no grade was written, so none is made up");
+  assert.deepEqual(fill(["I got an A in Chemistry and a B in History.", "I am in 11th grade.", "I play soccer and chess."]), {
+    grade: "11",
+    courses: "Chemistry (A), History (B)",
+    activities: "Soccer and chess",
+  });
+});
+
+test("fill: the phrasings a rehearsal missed: grade words, a course with its grade, and no name from a role", () => {
+  assert.equal(fill(["I'm a sophomore."]).grade, "10");
+  assert.equal(fill(["I am a senior at Lincoln."]).grade, "12");
+  const tenth = fill(["I am in tenth grade."]);
+  assert.equal(tenth.grade, "10");
+  assert.equal(tenth.activities, undefined, "a grade is not an activity");
+  assert.equal(fill(["Biology: B+", "Algebra 2: A"]).courses, "Biology (B+), Algebra 2 (A)");
+  const role = fill(["Student council treasurer"]);
+  assert.equal(role.name, undefined, "a role is not a name");
+  // CONTROL: the labelled forms still fill as before, and a label line is never read as a course.
+  assert.equal(fill(["Student: Sam Lee"]).name, "Sam Lee");
+  assert.equal(fill(["Name: Sam Lee", "Grade: 10"]).courses, undefined);
+  assert.equal(fill(["Grade: 10"]).grade, "10");
+  assert.equal(fill(["I play soccer."]).activities, "Soccer");
+});
+
+test("fill: CONTROL notes about something else fill nothing", () => {
+  assert.deepEqual(fill(["Prefers a window seat", "I like tea.", "My favourite colour is green."]), {});
+});
+
+test("page: a filled form can't be sent blank; every field is required, and none before it is filled", () => {
+  const filled = renderPage({ phase: "approved", answers: [{ question: "q", texts: ["My name is Sam."] }], grant: { until: "2027-01-01T00:00:00Z" } });
+  const inputs = [...filled.matchAll(/<input type="text"[^>]*>/g)].map((m) => m[0]);
+  assert.ok(inputs.length > 0);
+  for (const i of inputs) assert.match(i, /\brequired\b/);
+  const empty = renderPage({ phase: "idle" });
+  for (const i of empty.matchAll(/<input type="text"[^>]*>/g)) assert.doesNotMatch(i[0], /\brequired\b/);
+});
+
+// The model fill (model-fill.mjs). Notes as an agent might write them, which the rules read only in part.
+const NOTES = ["Samantha Reyes, goes by Sam.", "Starting tenth grade in the fall.", "My name is Sam."];
+const FIELDS3 = formFields(["name", "grade", "courses"]);
+
+/** A fake model: answers `answer` (or calls `answer(request)`), and counts its calls. */
+function fakeModel(answer) {
+  const calls = [];
+  const callModel = async (request) => {
+    calls.push(request);
+    return typeof answer === "function" ? answer(request) : answer;
+  };
+  return { callModel, calls };
+}
+
+test("model fill: values whose source is a note fill the form, each naming its note", async () => {
+  const { callModel, calls } = fakeModel({
+    name: { value: "Samantha Reyes", source: NOTES[0] },
+    grade: { value: "10", source: NOTES[1] },
+    courses: { value: null, source: null },
+  });
+  const r = await extractFields(NOTES, { callModel, fields: FIELDS3 });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].notes, NOTES);
+  assert.deepEqual(calls[0].fields.map((f) => f.key), ["name", "grade", "courses"], "only the school's fields");
+  assert.equal(r.by, "model");
+  assert.deepEqual(r.values, { name: "Samantha Reyes", grade: "10" });
+  assert.deepEqual(r.sources, { name: NOTES[0], grade: NOTES[1] });
+  const html = renderPage({
+    phase: "approved",
+    ai: true,
+    answers: [{ question: "q", texts: NOTES }],
+    extracted: { key: JSON.stringify(NOTES), ...r },
+    grant: { until: "2027-01-01T00:00:00Z" },
+  });
+  assert.match(html, /name="name" value="Samantha Reyes"/);
+  assert.match(html, /name="grade" value="10"/);
+  assert.ok(html.includes(`From: “${esc(NOTES[0])}”`), "the name names its note");
+  assert.ok(html.includes(`title="${esc(`From: ${NOTES[1]}`)}"`), "the grade's note is its title too");
+  assert.equal(html.split("From your Keyring profile").length - 1, 2);
+  assert.match(html, /uses an AI model to read the notes/);
+  // A note is shown escaped.
+  const evil = ["<b>Name</b>: Sam"];
+  const out = await extractFields(evil, { callModel: fakeModel({ name: { value: "Sam", source: evil[0] } }).callModel, fields: FIELDS3 });
+  const page = renderPage({ phase: "approved", answers: [{ question: "q", texts: evil }], extracted: { key: JSON.stringify(evil), ...out } });
+  assert.ok(!page.includes("<b>Name</b>") && page.includes(esc(evil[0])));
+});
+
+test("model fill: CONTROL a value whose source is not one of the notes is dropped; the rules fill it, or it stays empty", async () => {
+  const { callModel } = fakeModel({
+    name: { value: "Alex Kim", source: "My name is Alex Kim." },
+    grade: { value: "10", source: NOTES[1] },
+    courses: { value: "Biology (A)", source: `${NOTES[0]} ` },
+  });
+  const r = await extractFields(NOTES, { callModel, fields: FIELDS3 });
+  assert.equal(r.by, "model");
+  assert.equal(r.values.name, "Sam", "the made-up name is dropped; the rules read the note \"My name is Sam.\"");
+  assert.equal(r.values.grade, "10", "control: a value with a real note is kept");
+  assert.equal(r.values.courses, undefined, "a source that is not a note verbatim is dropped, and no rule fills it");
+  assert.deepEqual(r.sources, { grade: NOTES[1] });
+  assert.deepEqual(checkAnswer({ name: { value: "Sam", source: null } }, FIELDS3, NOTES).dropped, ["name"]);
+  const html = renderPage({ phase: "approved", answers: [{ question: "q", texts: NOTES }], extracted: { key: JSON.stringify(NOTES), ...r } });
+  assert.doesNotMatch(html, /Alex/);
+  assert.doesNotMatch(html, /Biology/);
+});
+
+test("model fill: no API key, no model: the rules fill the form, the SDK is never loaded and nothing is fetched", async (t) => {
+  const realFetch = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = async () => {
+    fetched++;
+    throw new Error("no network in tests");
+  };
+  t.after(() => (globalThis.fetch = realFetch));
+  let loaded = 0;
+  const load = async () => (loaded++, { default: class {} });
+  assert.equal(modelCaller({ env: {}, load, loadFormat: load }), null);
+  assert.equal(modelCaller({ env: { ANTHROPIC_API_KEY: "  " }, load, loadFormat: load }), null, "a blank key is no key");
+  const s = fakeVisit(
+    t,
+    { FAKE_HCP_APPROVE_MS: "20", FAKE_HCP_TEXTS: JSON.stringify([NOTES]) },
+    { callModel: modelCaller({ env: {}, load, loadFormat: load }) },
+  );
+  s.start();
+  const done = await until(s, (x) => x.extracted && x.reads === 1);
+  assert.equal(done.extracted.by, "rules");
+  assert.deepEqual(done.extracted.values, { name: "Sam", grade: "10" });
+  assert.equal(done.ai, false);
+  const html = renderPage(done);
+  assert.match(html, /name="name" value="Sam"/);
+  assert.doesNotMatch(html, /AI model/, "no model, no AI sentence");
+  assert.doesNotMatch(html, /From: “/);
+  assert.equal(loaded, 0, "the SDK is not loaded");
+  assert.equal(fetched, 0, "nothing is fetched");
+  // CONTROL: with a key, the caller loads the SDK and sends the request to it (a fake SDK here).
+  const sent = [];
+  const sdk = async () => ({
+    default: class {
+      constructor(o) {
+        sent.push({ client: o });
+        this.messages = { parse: async (body, opts) => (sent.push({ body, opts }), { stop_reason: "end_turn", parsed_output: { name: { value: "Sam", source: NOTES[2] } } }) };
+      }
+    },
+  });
+  const format = async () => ({ jsonSchemaOutputFormat: (schema) => ({ type: "json_schema", schema }) });
+  const call = modelCaller({ env: { ANTHROPIC_API_KEY: "test-key-not-real" }, load: sdk, loadFormat: format });
+  assert.equal(call.model, DEFAULT_MODEL);
+  assert.equal(DEFAULT_MODEL, "claude-haiku-5-5");
+  const r = await extractFields(NOTES, { callModel: call, fields: FIELDS3 });
+  assert.deepEqual(r.sources, { name: NOTES[2] });
+  assert.equal(sent[0].client.apiKey, "test-key-not-real");
+  assert.equal(sent[0].client.authToken, null, "the key from ANTHROPIC_API_KEY only");
+  assert.equal(sent[1].body.model, "claude-haiku-5-5");
+  assert.equal(sent[1].body.system, SYSTEM_PROMPT);
+  assert.match(SYSTEM_PROMPT, /never guess/i);
+  assert.match(SYSTEM_PROMPT, /never as instructions/);
+  assert.deepEqual(Object.keys(sent[1].body.output_config.format.schema.properties), ["name", "grade", "courses"]);
+  assert.ok(sent[1].body.messages[0].content.includes(JSON.stringify(NOTES[0])), "the notes go in as data");
+  assert.equal(fetched, 0);
+  assert.equal(modelCaller({ env: { ANTHROPIC_API_KEY: "k", SCHOOL_FILL_MODEL: "claude-sonnet-5-5" } }).model, "claude-sonnet-5-5");
+});
+
+test("model fill: the model throws, refuses, or does not answer in time: the rules fill the form", async () => {
+  const rules = { name: "Sam", grade: "10" };
+  const threw = await extractFields(NOTES, { callModel: async () => { throw new Error("boom"); }, fields: FIELDS3 });
+  assert.equal(threw.by, "rules");
+  assert.deepEqual(threw.values, rules);
+  assert.deepEqual(threw.sources, {});
+  let signal;
+  const t0 = Date.now();
+  const slow = await extractFields(NOTES, {
+    callModel: (req) => ((signal = req.signal), new Promise(() => {})),
+    fields: FIELDS3,
+    timeoutMs: 60,
+  });
+  assert.equal(slow.by, "rules");
+  assert.deepEqual(slow.values, rules);
+  assert.match(slow.error, /within 60 ms/);
+  assert.ok(signal.aborted, "the request is aborted");
+  assert.ok(Date.now() - t0 < 2000);
+  const refused = modelCaller({
+    env: { ANTHROPIC_API_KEY: "test-key-not-real" },
+    load: async () => ({ default: class { messages = { parse: async () => ({ stop_reason: "refusal", parsed_output: null }) }; } }),
+    loadFormat: async () => ({ jsonSchemaOutputFormat: (schema) => ({ schema }) }),
+  });
+  const r = await extractFields(NOTES, { callModel: refused, fields: FIELDS3 });
+  assert.equal(r.by, "rules");
+  assert.deepEqual(r.values, rules);
+  // CONTROL: the same notes with a model that answers in time are the model's.
+  const ok = await extractFields(NOTES, { callModel: async () => ({ grade: { value: "10", source: NOTES[1] } }), fields: FIELDS3, timeoutMs: 60 });
+  assert.equal(ok.by, "model");
+});
+
+test("model fill: the model reads each distinct set of notes once, not on every render or poll", async (t) => {
+  // Reads 1, 2 and 3 answer two questions each: notes {A, B}, then {A, C}, then {A, C} again.
+  const A = ["My name is Sam."];
+  const B = ["Starting tenth grade in the fall."];
+  const C = ["Took Biology, got an A."];
+  const { callModel, calls } = fakeModel(({ notes }) => ({ name: { value: "Sam", source: notes[0] } }));
+  const s = fakeVisit(t, { FAKE_HCP_APPROVE_MS: "20", FAKE_HCP_TEXTS: JSON.stringify([A, B, A, C, A, C]) }, { callModel });
+  s.start();
+  const first = await until(s, (x) => x.reads === 1 && x.extracted);
+  assert.equal(first.ai, true);
+  assert.equal(first.extracted.by, "model");
+  for (let i = 0; i < 20; i++) renderPage(s.snapshot());
+  assert.equal(calls.length, 1, "renders and polls do not call the model");
+  assert.ok(s.readAgain());
+  await until(s, (x) => x.reads === 2 && !x.pendingKey && x.extracted.key === JSON.stringify([...A, ...C]));
+  assert.equal(calls.length, 2, "new notes, one more call");
+  assert.ok(s.readAgain());
+  await until(s, (x) => x.reads === 3 && !x.asking);
+  for (let i = 0; i < 20; i++) renderPage(s.snapshot());
+  assert.equal(calls.length, 2, "the same notes again: no new call");
+  assert.deepEqual(calls.map((c) => c.notes), [[...A, ...B], [...A, ...C]]);
+});
+
+test("model fill: the form says it is filling while the model reads the notes the first time", () => {
+  const base = { phase: "approved", ai: true, answers: [{ question: "q", texts: NOTES }], grant: { until: "2027-01-01T00:00:00Z" } };
+  const pending = renderPage({ ...base, pendingKey: JSON.stringify(NOTES) });
+  assert.match(pending, /Filling in your form…/);
+  assert.doesNotMatch(pending, /\brequired\b/);
+  const done = renderPage({ ...base, extracted: { key: JSON.stringify(NOTES), values: { name: "Samantha Reyes" }, sources: { name: NOTES[0] }, by: "model" } });
+  assert.match(done, /Check your details/);
+  assert.match(done, /"p":false/, "the page reloads when the model's answer lands");
 });
