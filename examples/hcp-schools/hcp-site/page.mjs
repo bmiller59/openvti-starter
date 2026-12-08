@@ -9,6 +9,7 @@
  * @module examples/hcp-schools/hcp-site/page
  */
 import { qrSvg } from "./qr.mjs";
+import { traceSidebar } from "./trace.mjs";
 
 const env = (k, d) => (process.env[k] && process.env[k].trim()) || d;
 export const SITE_NAME = env("SCHOOL_NAME", "Round Rock High School");
@@ -270,7 +271,12 @@ ${s.ai ? `<p class="muted ai">This school uses an AI model to read the notes you
   }
 }
 
-export function renderPage(s) {
+/**
+ * The page for state `s`. `trace`, when given (the site runs with SCHOOL_TRACE=1), is the visit's log of steps, shown
+ * in the "What is happening" sidebar (trace.mjs); without it the page has no sidebar and no trace script.
+ */
+export function renderPage(s, { trace } = {}) {
+  const side = Array.isArray(trace) ? traceSidebar(trace) : null;
   const watch = JSON.stringify({ phase: s.phase, reads: s.reads ?? 0, answers: (s.answers ?? []).length, qr: s.qr ? `${s.qr.length} rows` : null, n: s.matchNumber ?? null, p: Boolean(s.pendingKey) }).replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -326,16 +332,16 @@ button{font:inherit;cursor:pointer}
 .done{background:#e6f4ea;border:1px solid #9cc9ad;border-radius:8px;padding:.8rem 1rem}
 textarea{width:100%;font:.75rem ui-monospace,Menlo,monospace}
 footer{color:var(--muted);font-size:.8rem;text-align:center;padding:1.5rem 1rem}
-</style></head>
+${side ? side.css : ""}</style></head>
 <body>
 <div class="demo">Demo school, made-up data only · ${esc(OPERATOR)} · runs on this computer</div>
 <header><div class="bar"><div class="crest">${esc(INITIALS)}</div><div><div class="name">${esc(SITE_NAME)}</div><div class="town">${esc(TOWN)}</div></div>
 <nav><span>About</span><span>Academics</span><span>Athletics</span><span><b>Admissions</b></span></nav></div></header>
 <div class="hero"><div class="in"><h1>${esc(PROGRAM.split("·")[0].trim())}</h1><p>${esc(PROGRAM)} · Office of Admissions</p></div></div>
-<main>
+${side ? `<div class="tw">` : ""}<main>
 ${body(s)}
 </main>
-<footer>${esc(SITE_NAME)} is a made-up school for a Keyring demo. Your profile stays on your own VTA; this page can only read what you approve.</footer>
+${side ? `${side.html}</div>\n` : ""}<footer>${esc(SITE_NAME)} is a made-up school for a Keyring demo. Your profile stays on your own VTA; this page can only read what you approve.</footer>
 <script>
 (function(){var now=${watch};
 try{if(sessionStorage.getItem('submitted')==='1'&&now.phase==='approved'){var f=document.querySelector('form.app');var d=document.getElementById('done');if(f&&d){f.hidden=true;d.hidden=false}}}catch(e){}
@@ -343,5 +349,5 @@ if(now.phase==='ended'||now.phase==='idle'){try{sessionStorage.removeItem('submi
 setInterval(function(){fetch('/state.json').then(function(r){return r.json()}).then(function(n){
 var a=n.answers||0;if(n.phase!==now.phase||(n.reads||0)!==now.reads||a!==now.answers||(n.qr||null)!==now.qr||(n.matchNumber||null)!==now.n||Boolean(n.filling)!==now.p)location.reload();}).catch(function(){});},2000);})();
 </script>
-</body></html>`;
+${side ? `${side.script}\n` : ""}</body></html>`;
 }

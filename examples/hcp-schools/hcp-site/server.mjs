@@ -24,6 +24,10 @@
  * With ANTHROPIC_API_KEY set, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the notes into the
  * form, the rules as the fallback (model-fill.mjs); without it, the rules alone.
  *
+ * SCHOOL_TRACE=1 (optional, off by default) adds the "What is happening" sidebar (trace.mjs): a running log of the
+ * visit's steps in plain words, from what this site sees, served at /trace.json (at most 100 lines; no values, notes,
+ * DIDs or links). Unset, nothing is recorded, /trace.json is not found, and the page is as without it.
+ *
  * @module examples/hcp-schools/hcp-site/server
  */
 import { createServer as httpServer } from "node:http";
@@ -33,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { modelCaller } from "./model-fill.mjs";
 import { renderPage, SITE_NAME } from "./page.mjs";
 import { createSession, DEFAULT_QUESTIONS, pluginHasIdentityStore } from "./session.mjs";
+import { createTraceLog, STEP } from "./trace.mjs";
 
 /**
  * True when `s` has the shape of a VTA's address: `did:webvh:<scid>:<host>` with an optional `:<path>`, as Keyring's
@@ -93,9 +98,13 @@ function readBody(req) {
 
 /**
  * The site as a request handler, for the server and for tests. `makeSession(vtaDid)` builds one visit: with an
- * address, the paste fallback; with none, one scan, offered only when `oneScan` is true.
+ * address, the paste fallback; with none, one scan, offered only when `oneScan` is true. With `trace` true the site
+ * keeps the visit's log (trace.mjs) and hands it to `makeSession` as its second argument; a new visitor (Fill with
+ * Keyring, a typed address, Start a new application) starts a new log, and Ask to read again continues it.
  */
-export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_HOSTS }) {
+export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_HOSTS, trace = false }) {
+  const log = trace ? createTraceLog() : null;
+  const newSession = (vta) => makeSession(vta, log ?? undefined);
   let session = null;
   let error = null;
   let stopping = null; // a visit being stopped by shutdown()
@@ -112,7 +121,7 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
     }
     if (req.method === "GET" && url.pathname === "/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      return res.end(renderPage(snapshot()));
+      return res.end(log ? renderPage(snapshot(), { trace: log.list() }) : renderPage(snapshot()));
     }
     if (req.method === "GET" && url.pathname === "/state.json") {
       // Only what the page needs to tell that something changed: the current visit's phase and counts.
@@ -130,6 +139,10 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
         }),
       );
     }
+    if (log && req.method === "GET" && url.pathname === "/trace.json") {
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      return res.end(JSON.stringify({ lines: log.list() }));
+    }
     if (req.method === "POST" && url.pathname === "/start") {
       if (session && !["failed", "ended"].includes(session.snapshot().phase)) return redirect(res);
       let form = new URLSearchParams();
@@ -146,7 +159,8 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
           return redirect(res);
         }
         error = null;
-        session = makeSession(undefined);
+        log?.clear();
+        session = newSession(undefined);
         session.start();
         return redirect(res);
       }
@@ -159,7 +173,8 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
       }
       error = null;
       session?.stop();
-      session = makeSession(vta);
+      log?.clear();
+      session = newSession(vta);
       session.start();
       return redirect(res);
     }
@@ -180,13 +195,15 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
       }
       session?.stop();
       error = null;
-      session = makeSession(vta);
+      log?.add(STEP.askAgain());
+      session = newSession(vta);
       session.start();
       return redirect(res);
     }
     if (req.method === "POST" && url.pathname === "/reset") {
       session?.stop();
       session = null;
+      log?.clear();
       error = null;
       return redirect(res);
     }
@@ -237,13 +254,15 @@ function main() {
   const handler = createSite({
     allowedHosts: [...LOCAL_HOSTS, ...extraHosts],
     oneScan: Boolean(mediatorDid),
-    makeSession: (vtaDid) =>
+    trace: process.env.SCHOOL_TRACE === "1",
+    makeSession: (vtaDid, trace) =>
       createSession({
         plugin,
         home: newVisitHome(homeBase),
         cleanHome: true,
         identityDir,
         identityStoreFlag,
+        trace,
         ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
       }),
   });
@@ -251,6 +270,7 @@ function main() {
   const server = httpServer(handler);
   server.listen(port, host, () => {
     console.log(`hcp-site: http://${host}:${port}/ (demo only, made-up data)`);
+    if (process.env.SCHOOL_TRACE === "1") console.log("hcp-site: the \"What is happening\" sidebar is on (SCHOOL_TRACE=1)");
     console.log(`hcp-site: form filled by ${model ? `a Claude model (${model}), the rules as fallback` : "the rules (no ANTHROPIC_API_KEY)"}`);
   });
   // SIGTERM (docker stop) and SIGINT (Ctrl-C): stop the CLI and its children, remove the visit folders, exit 0.

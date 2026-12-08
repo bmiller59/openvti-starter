@@ -31,8 +31,9 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSyn
 import path from "node:path";
 import { answerTexts, plain, readHcpEvents, readHcpStdout } from "../lib/hcpCli.mjs";
 import { DEFAULT_TIMEOUT_MS, extractFields, modelCaller, notesKey } from "./model-fill.mjs";
-import { readTexts } from "./page.mjs";
+import { FIELD_INFO, FIELDS, readTexts } from "./page.mjs";
 import { parseTerminalQr } from "./qr.mjs";
+import { STEP } from "./trace.mjs";
 
 /** The fixed questions the site asks once it has a grant (made-up demo questions). */
 export const DEFAULT_QUESTIONS = Object.freeze([
@@ -89,7 +90,8 @@ export function pluginHasIdentityStore(plugin, spawnSync = nodeSpawnSync) {
  * of the visit's home. With neither (a one-scan visit on a CLI without the flag) the key is new each visit. Without
  * `identityDir` nothing is kept. `callModel` reads the notes into the form (default: the Claude
  * model when ANTHROPIC_API_KEY is set, else none, and the rules fill it); `spawn`, `readFile`, `pollMs`, `callModel`
- * and `fillTimeoutMs` are for tests.
+ * and `fillTimeoutMs` are for tests. `trace` (optional, trace.mjs's log) gets one line per step this visit sees, for the
+ * "What is happening" sidebar: plain words, counts and field names, never a value, a note, a DID or a link.
  */
 export function createSession({
   plugin,
@@ -107,6 +109,7 @@ export function createSession({
   identityStoreFlag = false,
   callModel = modelCaller(),
   fillTimeoutMs = DEFAULT_TIMEOUT_MS,
+  trace,
 }) {
   if (!plugin || !home || (!vtaDid && !(mediatorDid && label)))
     throw new Error("createSession needs plugin, home, and vtaDid or mediatorDid and label");
@@ -164,6 +167,12 @@ export function createSession({
     }
   };
   let vta = vtaDid ?? null; // the VTA this visit asked, kept in memory only (the home folder may be gone by then)
+  let heldNoted = false;
+  let stopped = false; // once the site stops this visit, the log belongs to the next one
+  /** One line for the sidebar's log, when the site keeps one. */
+  const note = (line) => {
+    if (!stopped) trace?.add(line);
+  };
 
   /** Fill the form from the notes read now, once per distinct set of notes. */
   const extract = () => {
@@ -177,6 +186,9 @@ export function createSession({
       if (r.error) console.error(`hcp-site: the model could not fill the form (${r.error}); the rules filled it`);
       state.extracted = { key, values: r.values, sources: r.sources, by: r.by };
       state.pendingKey = null;
+      const fields = FIELDS.filter((f) => FIELD_INFO[f]);
+      const filled = fields.filter((f) => r.values?.[f]).map((f) => FIELD_INFO[f].label);
+      note(STEP.formFilled({ filled, total: fields.length, by: r.by }));
     });
   };
 
@@ -184,6 +196,7 @@ export function createSession({
     if (state.phase !== "approved" || state.asking || queue.length === 0 || !child) return;
     state.asking = queue.shift();
     child.stdin.write(`${state.asking}\n`);
+    note(STEP.asked({ question: state.asking }));
   };
 
   const update = () => {
@@ -201,6 +214,7 @@ export function createSession({
       if (code) {
         state.link = code[1];
         state.phase = "asking";
+        note(STEP.codeShown());
       }
     }
     const shown = events.filter((e) => e.kind === "link-shown").pop();
@@ -208,13 +222,21 @@ export function createSession({
       // On one scan the event has no link (the phone already has it): the code shown stays.
       state.link = shown.detail.link ?? state.link;
       state.matchNumber = shown.detail.matchNumber ?? null;
+      if (state.phase === "asking") note(STEP.phoneSaidYes());
       state.phase = "waiting";
+      note(STEP.requestSent({ mode: state.mode, digits: state.matchNumber ? String(state.matchNumber).length : 0 }));
     }
     if (!state.qr) state.qr = parseTerminalQr(stderr);
+    if (!heldNoted && state.phase === "waiting" && !state.grant && events.some((e) => e.kind === "held")) {
+      heldNoted = true;
+      note(STEP.held());
+    }
     const granted = events.filter((e) => e.kind === "granted").pop();
     if (granted?.detail && !state.grant) {
       state.grant = { id: granted.detail.grantId ?? null, until: granted.detail.expiresAt ?? null };
       if (state.phase === "waiting" || state.phase === "starting") state.phase = "approved";
+      note(STEP.approvedOnPhone());
+      note(STEP.granted({ until: state.grant.until, fields: FIELDS.filter((f) => FIELD_INFO[f]).map((f) => FIELD_INFO[f].label) }));
     }
     const out = readHcpStdout(stdout);
     if (out.answers.length > state.answers.length) {
@@ -226,6 +248,7 @@ export function createSession({
           useUntil: entries.map((e) => e?.useUntil).filter(Boolean)[0] ?? null,
           isError: Boolean(a?.result?.isError),
         });
+        note(STEP.answered({ count: answerTexts(a).length, isError: Boolean(a?.result?.isError) }));
       }
       state.asking = null;
       // A read is the fixed questions asked once; it is done when the last one is answered. The form is filled then.
@@ -239,6 +262,8 @@ export function createSession({
     if (revoked && state.phase !== "ended") {
       state.phase = "ended";
       state.ended = { reason: "revoked", at: now().toISOString() };
+      note(STEP.revokedOnPhone());
+      note(STEP.revoked());
       state.asking = null;
       queue = [];
     }
@@ -264,6 +289,7 @@ export function createSession({
       }
       state.phase = "starting";
       state.startedAt = now().toISOString();
+      note(STEP.start({ mode: state.mode, label }));
       queue = [...questions];
       const env = {
         ...process.env,
@@ -295,9 +321,11 @@ export function createSession({
         if (state.phase !== "ended" && !state.grant) {
           state.phase = "failed";
           state.failure = failureFrom(stderr, code, state.mode);
+          note(STEP.failed({ words: state.failure.words }));
         } else if (state.phase === "approved" && !state.ended) {
           state.phase = "ended";
           state.ended = { reason: "stopped", at: now().toISOString() };
+          note(STEP.stopped());
         }
         child = null;
         keepKeys();
@@ -311,6 +339,7 @@ export function createSession({
     readAgain() {
       if (state.phase !== "approved" || !child || state.asking || queue.length) return false;
       queue = [...questions];
+      note(STEP.readAgain());
       askNext();
       return true;
     },
@@ -321,6 +350,7 @@ export function createSession({
      */
     askAfterEnd(question) {
       if (state.phase !== "ended") return false;
+      note(STEP.notAsked());
       state.refused.push({
         question,
         at: now().toISOString(),
@@ -339,6 +369,7 @@ export function createSession({
     vta: () => vta,
     /** Stop the CLI and its process group (closing the site, or a new visit). */
     stop() {
+      stopped = true;
       clearInterval(timer);
       signal("SIGTERM");
     },

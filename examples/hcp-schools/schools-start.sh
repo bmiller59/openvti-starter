@@ -4,6 +4,7 @@
 # Stop them with ./schools-stop.sh (the sites stop their CLI and remove the visit folders).
 # Each visit's home folder holds that visit's own keys, and visits/identity-* keep each school's HCP identity key between
 # visits: visits/ is git-ignored. Never share or commit it.
+# SCHOOL_TRACE=1 ./schools-start.sh adds the "What is happening" sidebar to both schools' pages (off by default; README).
 S="$(cd "$(dirname "$0")" && pwd)"
 cd "$S/hcp-site"
 mkdir -p "$S/visits/roundrock" "$S/visits/riverside" "$S/visits/identity-roundrock" "$S/visits/identity-riverside"

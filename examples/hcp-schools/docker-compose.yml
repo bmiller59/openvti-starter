@@ -36,6 +36,8 @@ x-school: &school
     # The form filled by a Claude model: on when ANTHROPIC_API_KEY is set (passed through from your shell), off when empty.
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     SCHOOL_FILL_MODEL: ${SCHOOL_FILL_MODEL:-claude-haiku-5-5}
+    # The "What is happening" sidebar (README, "Show what is happening"): 1 turns it on for both schools; empty: off.
+    SCHOOL_TRACE: ${SCHOOL_TRACE:-}
 
 services:
   roundrock:

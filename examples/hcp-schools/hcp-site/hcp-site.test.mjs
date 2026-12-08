@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { checkAnswer, DEFAULT_MODEL, extractFields, formFields, modelCaller, SYSTEM_PROMPT } from "./model-fill.mjs";
 import { esc, fill, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
+import { clean, createTraceLog, STEP, TRACE_CAP } from "./trace.mjs";
 import { createSite, isVtaAddress, requestAllowed, sweepVisits, VISIT_MARKER } from "./server.mjs";
 import {
   createSession,
@@ -939,4 +940,181 @@ test("model fill: the form says it is filling while the model reads the notes th
   const done = renderPage({ ...base, extracted: { key: JSON.stringify(NOTES), values: { name: "Samantha Reyes" }, sources: { name: NOTES[0] }, by: "model" } });
   assert.match(done, /Check your details/);
   assert.match(done, /"p":false/, "the page reloads when the model's answer lands");
+});
+
+// The "What is happening" sidebar (trace.mjs): off unless SCHOOL_TRACE=1; a running log of what the site sees.
+
+/** Every value the fake CLI or the fake model writes that the log must never hold. */
+const NEVER_IN_LOG = [
+  "did:",
+  "link.example.invalid",
+  "_from=",
+  "urn:uuid",
+  "0000000000aa", // the grant id
+  "1234", // the match number's digits
+  "Maya Alvarez",
+  "Plays cello in the youth orchestra",
+  "z6Mk",
+];
+
+test("trace: a one-scan visit logs each step it sees, in order, from the code to Revoke, and nothing secret", async (t) => {
+  schoolEnv(t);
+  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
+  const texts = [["My name is Maya Alvarez."], ["Plays cello in the youth orchestra."]];
+  const env = { FAKE_VTA_ANSWER_MS: "100", FAKE_HCP_APPROVE_MS: "150", FAKE_HCP_REVOKE_AFTER: "2", FAKE_HCP_TEXTS: JSON.stringify(texts) };
+  const run = (_cmd, args, opts) => spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
+  const { callModel } = fakeModel(({ notes }) => ({ name: { value: "Maya Alvarez", source: notes[0] } }));
+  const log = createTraceLog();
+  const s = createSession({
+    plugin: "vta-agent-memory",
+    mediatorDid: "did:example:test-mediator",
+    label: SITE_NAME,
+    home,
+    spawn: run,
+    pollMs: 20,
+    callModel,
+    trace: log,
+  });
+  t.after(() => s.stop());
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  s.start();
+  await until(s, (x) => x.phase === "ended" && x.extracted);
+  const lines = log.list();
+  const steps = lines.filter((l) => !/filled/.test(l.say));
+  assert.deepEqual(
+    steps.map((l) => [l.from, l.to, Boolean(l.reported)]),
+    [
+      ["site", "site", false], // Fill with Keyring
+      ["site", "phone", false], // the code
+      ["phone", "site", true], // the phone said which vault: reported
+      ["site", "vta", false], // the request, the number on the page
+      ["vta", "phone", false], // held while the person decides
+      ["phone", "vta", true], // approved on the phone: reported
+      ["vta", "site", false], // the grant
+      ["site", "vta", false], // question 1
+      ["vta", "site", false], // answer 1
+      ["site", "vta", false], // question 2
+      ["vta", "site", false], // answer 2
+      ["phone", "vta", true], // Revoke on the phone: reported
+      ["vta", "site", false], // the revocation notice
+    ],
+  );
+  assert.match(steps[0].tech, new RegExp(`hcp connect --await-vta --label "${SITE_NAME}"`));
+  assert.equal(steps[1].tech, "/vti/flow/vta-ask/0.1");
+  assert.match(steps[3].say, /4-digit number/);
+  assert.equal(steps[3].tech, "hcp/grants/request/0.1");
+  assert.match(steps[6].say, /access until \d\d:\d\d UTC, for what it asked to read: Student's full name, Grade entering/);
+  assert.match(steps[7].say, new RegExp(DEFAULT_QUESTIONS[0].replace(/[?]/g, "\\?")));
+  assert.equal(steps[7].tech, "hcp/entries/query/0.1");
+  assert.match(steps[8].say, /answered with 1 note from your profile/);
+  assert.equal(steps.at(-1).tech, "hcp/grants/revoked/0.1");
+  const filled = lines.filter((l) => /filled/.test(l.say));
+  assert.equal(filled.length, 1, "the form is filled once, and logged once");
+  assert.match(filled[0].say, /filled 1 of 3 fields from your notes with an AI model: Student's full name\./);
+  for (const l of lines) {
+    assert.match(l.at, /^\d{4}-\d\d-\d\dT/);
+    assert.ok(Number.isInteger(l.seq));
+  }
+  const all = JSON.stringify(lines);
+  for (const secret of NEVER_IN_LOG) assert.ok(!all.includes(secret), `the log holds ${secret}`);
+});
+
+test("trace: a typed-address visit that is never approved logs the request and the failure, in plain words", async (t) => {
+  schoolEnv(t);
+  const log = createTraceLog();
+  const s = fakeVisit(t, { FAKE_HCP_MODE: "expire" }, { trace: log });
+  s.start();
+  await until(s, (x) => x.phase === "failed");
+  await new Promise((r) => setTimeout(r, 50));
+  const says = log.list().map((l) => l.say);
+  assert.match(says[0], /starts a new request to your vault/);
+  assert.match(says[1], /passes it to your phone\. No scan needed\./);
+  assert.match(says.at(-1), /^Not connected\. The phone did not approve/);
+  assert.ok(!JSON.stringify(log.list()).includes("did:"), "the typed address is not in the log");
+  assert.match(log.list()[0].tech, /--vta-did <your vault's address>/);
+});
+
+test("trace: the log keeps the newest lines up to its cap; only its own fields; DIDs and links blanked", () => {
+  let n = 0;
+  const log = createTraceLog({ now: () => new Date(Date.UTC(2026, 11, 8, 12, 0, n++)) });
+  for (let i = 0; i < TRACE_CAP + 50; i++) log.add({ from: "site", say: `step ${i}` });
+  const lines = log.list();
+  assert.equal(TRACE_CAP, 100);
+  assert.equal(lines.length, TRACE_CAP);
+  assert.equal(lines[0].say, "step 50");
+  assert.equal(lines[0].seq, 51);
+  assert.equal(lines.at(-1).say, `step ${TRACE_CAP + 49}`);
+  log.clear();
+  assert.deepEqual(log.list(), []);
+  assert.deepEqual(
+    clean({ from: "phone", to: "mallory", say: "ask did:webvh:QmX:host.example at https://x.example/t#_from=1", value: "Maya", reported: 1 }),
+    { from: "phone", to: "site", say: "ask [address] at [link]", reported: true },
+  );
+  assert.equal(clean({ say: "x".repeat(1000) }).say.length, 300);
+  // The words for each step take counts and field names, never a value.
+  assert.equal(STEP.answered({ count: 0 }).say, "Your vault had nothing to share for this question.");
+  assert.equal(STEP.answered({ count: 2 }).say, "Your vault answered with 2 notes from your profile.");
+  assert.equal(STEP.answered({ count: 1, isError: true }).say, "Your vault refused this question.");
+});
+
+test("trace: off by default, the site keeps no log, serves no /trace.json and draws no sidebar", async () => {
+  const given = [];
+  const fakeSession = (vta, trace) => {
+    given.push(trace);
+    return { start() {}, stop() {}, vta: () => "did:example:test-vta", snapshot: () => ({ phase: "ended", answers: [], refused: [], ended: { reason: "revoked" } }) };
+  };
+  const off = createSite({ oneScan: true, makeSession: fakeSession });
+  await request(off, "POST", "/start", { body: "how=one-scan" });
+  const page = (await request(off, "GET", "/")).text;
+  assert.doesNotMatch(page, /What is happening|id="trace"|trace\.json|class="tw"|localStorage/);
+  assert.equal((await request(off, "GET", "/trace.json")).status, 404);
+  assert.deepEqual(given, [undefined], "the visit gets no log");
+  const s = { phase: "idle", answers: [], refused: [] };
+  assert.equal(renderPage(s), renderPage(s, {}), "no trace option, the same page");
+});
+
+test("trace: on, the page has the sidebar and /trace.json the visit's lines; a new visitor starts a new log", async () => {
+  const sessions = [];
+  const site = createSite({
+    oneScan: true,
+    trace: true,
+    makeSession: (vta, trace) => {
+      const v = {
+        trace,
+        start() {
+          trace.add({ from: "site", say: vta ? "typed" : "one scan" });
+        },
+        stop() {},
+        vta: () => "did:example:test-vta",
+        snapshot: () => ({ phase: "ended", answers: [], refused: [], ended: { reason: "revoked" } }),
+      };
+      sessions.push(v);
+      return v;
+    },
+  });
+  assert.deepEqual(JSON.parse((await request(site, "GET", "/trace.json")).text), { lines: [] });
+  await request(site, "POST", "/start", { body: "how=one-scan" });
+  await request(site, "POST", "/ask-again-phone");
+  let lines = JSON.parse((await request(site, "GET", "/trace.json")).text).lines;
+  assert.deepEqual(lines.map((l) => l.say), ["one scan", STEP.askAgain().say, "typed"], "Ask to read again continues the log");
+  assert.ok(sessions[0].trace === sessions[1].trace);
+  const page = (await request(site, "GET", "/")).text;
+  assert.match(page, /<aside class="trace" id="trace"/);
+  assert.match(page, /What is happening/);
+  assert.match(page, /Show technical names/);
+  assert.match(page, /Keyring \(your phone\)/);
+  assert.match(page, /Your vault \(VTA\)/);
+  assert.match(page, /localStorage/);
+  assert.doesNotMatch(page, /did:example/, "the VTA's address is never on the page");
+  await request(site, "POST", "/reset");
+  lines = JSON.parse((await request(site, "GET", "/trace.json")).text).lines;
+  assert.deepEqual(lines, [], "Start a new application clears the log");
+});
+
+test("trace: a line with markup cannot close the sidebar's script; lines are drawn as text", () => {
+  const evil = "</script><img src=x onerror=alert(1)>";
+  const page = renderPage({ phase: "idle", answers: [], refused: [] }, { trace: [{ seq: 1, at: "2026-12-08T12:00:00.000Z", from: "site", to: "site", say: evil }] });
+  assert.ok(!page.includes(evil));
+  assert.match(page, /\\u003c\/script>\\u003cimg/);
+  assert.doesNotMatch(page, /innerHTML/, "the sidebar never parses a line as HTML");
 });
