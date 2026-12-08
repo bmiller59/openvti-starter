@@ -2,7 +2,8 @@
 # Stop the sites schools-start.sh started: SIGTERM, so each stops its CLI and removes its visit folders. Safe to run twice.
 # A pid file is only trusted when the process is a hcp-site server.mjs on that school's port; otherwise nothing is killed.
 S="$(cd "$(dirname "$0")" && pwd)"
-declare -A PORT=([lincoln]=8788 [riverside]=8789)
+# lincoln: the first school's name before it became Round Rock, so a site started under that name still stops.
+declare -A PORT=([roundrock]=8788 [lincoln]=8788 [riverside]=8789)
 
 # Succeeds when $1 is a running `node server.mjs` for port $2.
 is_site() {
@@ -18,7 +19,7 @@ is_site() {
   ps -p "$pid" -o command= 2>/dev/null | grep -q 'server\.mjs' # macOS and others: the command line only
 }
 
-for n in lincoln riverside; do
+for n in roundrock lincoln riverside; do
   f="$S/visits/$n.pid"
   [ -f "$f" ] || continue
   pid="$(cat "$f")"

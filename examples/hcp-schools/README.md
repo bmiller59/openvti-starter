@@ -5,7 +5,7 @@ VTA, through your phone (Keyring), to read part of your profile, and fills its f
 
 | Site | URL | Asks to read |
 |---|---|---|
-| Lincoln High School, transfer enrollment | http://localhost:8788/ | name, grade, courses |
+| Round Rock High School, transfer enrollment | http://localhost:8788/ | name, grade, courses |
 | Riverside STEM Academy, Summer Robotics Program | http://localhost:8789/ | name, grade, activities, awards |
 
 Each one asks for 2 hours (7200 s) and says why ("Transfer enrollment: your name, grade and courses", "Summer
@@ -62,13 +62,32 @@ stop. A visit's folder is also removed when the visit ends, and any left by a cr
 Settings are in [.env.example](.env.example): `PLUGIN_VERSION` (optional: build another release than the one in
 plugin.pin; its sum is then read from that release's SHA256SUMS),
 `HCP_SITE_MEDIATOR_DID` (the mediator for the one-scan code; by default a public one), `SCHOOL_EXPIRES`, and
-`ANTHROPIC_API_KEY` and `SCHOOL_FILL_MODEL` for the model fill (export the key in your shell before
+`SCHOOL_TRACE` (the sidebar above), `ANTHROPIC_API_KEY` and `SCHOOL_FILL_MODEL` for the model fill (export the key in your shell before
 `docker compose up`; compose passes it through). Each
 school's name, colours, fields and purpose are in [docker-compose.yml](docker-compose.yml).
 
 Without Docker: Node 20+ and `vta-agent-memory` built with `hcp` on your PATH (or `HCP_SITE_PLUGIN=<its path>`),
 then `./schools-start.sh`. It keeps its visits and logs in `visits/`. For the model fill, run `npm install` here once
 and export `ANTHROPIC_API_KEY` before `./schools-start.sh`. Stop it with `./schools-stop.sh`.
+
+## Show what is happening (optional, off by default)
+
+For an audience that is not technical, each site can show a **What is happening** sidebar: a running log of the
+visit, one line per step as it happens, newest highlighted, with the time. Each line names who is talking to whom
+(Website, Keyring on your phone, your vault) in plain words; **Show technical names** adds the trust task or plugin
+command behind it, where the code names one. Steps between the phone and the vault, which the site cannot see, appear
+only once the next thing the site sees implies them, marked "reported by your phone". The sidebar collapses to a thin
+rail with progress dots, remembers that and the technical toggle in the browser, and sits under the page on a phone.
+
+It is off unless the site runs with `SCHOOL_TRACE=1`:
+
+- Docker: `SCHOOL_TRACE=1 docker compose up` (or `SCHOOL_TRACE=1` in `.env`); it applies to both schools.
+- Without Docker: `SCHOOL_TRACE=1 ./schools-start.sh`.
+
+Off, the site records nothing, `/trace.json` is not found, and the pages are as before. On, the log is kept in memory
+for the current visitor only (at most 100 lines, cleared by a new **Fill with Keyring** or **Start a new application**)
+and served at `/trace.json` under the same localhost rules as the page. It holds field names and counts, never a
+profile value, the notes' text, a DID, a link or the match number's digits.
 
 ## Keep the visit folders private
 
