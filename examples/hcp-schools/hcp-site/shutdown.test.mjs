@@ -199,7 +199,7 @@ test("schools-stop.sh and schools-start.sh: only a site on the right port is sto
     kids.push(k);
     return k;
   };
-  const pidfile = path.join(dir, "visits", "lincoln.pid");
+  const pidfile = path.join(dir, "visits", "roundrock.pid");
   const stop = () => spawnSync("bash", [path.join(dir, "schools-stop.sh")], { encoding: "utf8" });
   const other = spawn("sleep", ["300"], { stdio: "ignore" });
   kids.push(other);
@@ -223,6 +223,6 @@ test("schools-stop.sh and schools-start.sh: only a site on the right port is sto
   asyncStop.stdout.on("data", (d) => (stdout += d));
   await new Promise((r2) => asyncStop.on("close", r2));
   await exited;
-  assert.match(stdout, /lincoln stopped/);
+  assert.match(stdout, /roundrock stopped/);
   assert.ok(!existsSync(pidfile));
 });

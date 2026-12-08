@@ -729,7 +729,7 @@ test("fill: first-person notes, as a person writes them in a profile, fill the f
 
 test("fill: the phrasings a rehearsal missed: grade words, a course with its grade, and no name from a role", () => {
   assert.equal(fill(["I'm a sophomore."]).grade, "10");
-  assert.equal(fill(["I am a senior at Lincoln."]).grade, "12");
+  assert.equal(fill(["I am a senior at Round Rock."]).grade, "12");
   const tenth = fill(["I am in tenth grade."]);
   assert.equal(tenth.grade, "10");
   assert.equal(tenth.activities, undefined, "a grade is not an activity");

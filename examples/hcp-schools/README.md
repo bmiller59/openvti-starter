@@ -5,7 +5,7 @@ VTA, through your phone (Keyring), to read part of your profile, and fills its f
 
 | Site | URL | Asks to read |
 |---|---|---|
-| Lincoln High School, transfer enrollment | http://localhost:8788/ | name, grade, courses |
+| Round Rock High School, transfer enrollment | http://localhost:8788/ | name, grade, courses |
 | Riverside STEM Academy, Summer Robotics Program | http://localhost:8789/ | name, grade, activities, awards |
 
 Each one asks for 2 hours (7200 s) and says why ("Transfer enrollment: your name, grade and courses", "Summer

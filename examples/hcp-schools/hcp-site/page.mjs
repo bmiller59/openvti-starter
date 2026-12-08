@@ -11,12 +11,12 @@
 import { qrSvg } from "./qr.mjs";
 
 const env = (k, d) => (process.env[k] && process.env[k].trim()) || d;
-export const SITE_NAME = env("SCHOOL_NAME", "Lincoln High School");
+export const SITE_NAME = env("SCHOOL_NAME", "Round Rock High School");
 const PROGRAM = env("SCHOOL_PROGRAM", "Transfer enrollment · Fall 2027");
-const INITIALS = env("SCHOOL_INITIALS", "LH");
+const INITIALS = env("SCHOOL_INITIALS", "RR");
 const COLOR = env("SCHOOL_COLOR", "#0b3d2e");
 const ACCENT = env("SCHOOL_ACCENT", "#f5c542");
-const TOWN = env("SCHOOL_TOWN", "Lincoln, Massachusetts");
+const TOWN = env("SCHOOL_TOWN", "Round Rock, Texas");
 export const FIELDS = env("SCHOOL_FIELDS", "name,grade,courses").split(",").map((f) => f.trim());
 export const OPERATOR = `${SITE_NAME} (fictional)`;
 
