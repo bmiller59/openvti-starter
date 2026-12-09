@@ -99,3 +99,7 @@ node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
 
 The tests use a fake CLI (`testing/fake-cli.mjs`) in a temporary home folder and a fake model. They need no network,
 no key and no packages beyond Node's own.
+
+An optional browser check of the "What is happening" sidebar (size, wrapping, collapse, the technical-names toggle) runs
+the real `server.mjs` with the fake CLI in Chromium. It is not part of `npm test` or CI, and it skips itself when
+`playwright-core` or a browser is missing. How to install and run it: [../README.md](../README.md).

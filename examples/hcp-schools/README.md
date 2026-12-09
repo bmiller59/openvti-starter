@@ -122,3 +122,13 @@ node --test examples/hcp-schools/hcp-site/*.test.mjs
 They cover the site, stopping it (no leftover CLI process or visit folder after SIGTERM or SIGINT) and plugin.pin's
 sha256 check. They use a fake CLI ([hcp-site/testing/fake-cli.mjs](hcp-site/testing/fake-cli.mjs)) in a temporary folder and a
 fake model, with no network, no key and no packages beyond Node's own.
+
+An optional browser check of the "What is happening" sidebar (size, wrapping, collapse, the technical-names toggle and
+that both survive a reload, at 1920, 1280 and 700 px) runs the real `server.mjs` with the fake CLI in Chromium. It is not
+part of `npm test` or CI, and it skips itself when `playwright-core` or a browser is missing:
+```sh
+cd examples/hcp-schools
+npm install --no-save playwright-core && npx playwright-core install chromium   # once
+npm run test:browser
+BROWSER_PATH=/usr/bin/google-chrome npm run test:browser                           # use an installed Chrome instead
+```
