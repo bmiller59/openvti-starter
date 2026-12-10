@@ -15,6 +15,8 @@ npm run images:verify [-- vta|vtc|mediator|all]   # is it the pinned, signed ima
 npm run pins:check [-- --strict]     # report drift; changes nothing
 ```
 
+**Since 2026-12-09 the 0.100.0 / 0.47.0 pin is not published yet: `images.available` is `false` and the VTA and VTC digests are `null`, so `IMAGES=auto` builds locally (VTA about 50 minutes warm, up to 2 hours cold, 18g) until `images.yml` has run and the digests are recorded; the paragraph below describes the published state.**
+
 **Pull first; build locally as the fallback.** `pins.json` `images.available` is `true`: the VTA 0.97.0 image was published by `images.yml` run 47728675080 (2026-12-06) and its digest is recorded, as are the VTC and mediator digests, so `npm run up` pulls the pinned images by digest when none is present. (A cold local VTA 0.97.0 build needs an 18g memory cap and `CARGO_BUILD_JOBS=1`, about 2 hours; `images:build` defaults to that on a host with 20 GB or more, see [IMAGES.md](IMAGES.md#build-requirements).) The 0.95/0.43 pin was published earlier: it was gated in MODE=local and MODE=tunnel (2026-12-04), published and attested by `images.yml` run 47422394331, and the digests are recorded in `pins.json`, so `npm run up` pulls the pinned image by digest when no image is present; `npm run images:pull` fetches them ahead of time (the earlier 0.83/0.31 images were published and attested 2026-11-20; [IMAGES.md](IMAGES.md)).
 The tags come from the pin: `<ref8>` (the first 8 characters of the pinned ref) and `<version>-<ref8>`; a bump changes both ([IMAGES.md](IMAGES.md#image-names-and-tags)). Building locally (the commands below) remains supported, for an unsupported CPU architecture, no network, or a pin that has not been published yet.
 
@@ -53,12 +55,12 @@ with `npm run images:export` / `images:import` (`docker save` / `docker load`; [
 
 ## What is pinned now
 
-Two refs since 2026-12-06: the VTA is `vta-service-v0.97.0` (`6d37d169`) and the VTC stays at `vtc-service-v0.43.0` (`2c5ecbc1`), because no `vtc-service` release tag exists at `6d37d169` (`vtc-service-v0.45.0` is `8f27425a`) and `pins:update` refuses to pin a VTA and a VTC that resolve to different commits, so the VTA fields were edited by hand. The 0.95.0 VTA and the 0.43.0 VTC shared the commit `2c5ecbc1`:
+One ref since 2026-12-09: the VTA is `vta-service-v0.100.0` and the VTC is `vtc-service-v0.47.0`, both cut from commit `0faeda7d` (between 2026-12-06 and 2026-12-09 the VTA was at 0.97.0 `6d37d169` and the VTC at 0.43.0 `2c5ecbc1`, two refs, so the VTA fields had been edited by hand):
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.97.0` | `6d37d169` | Advanced from 0.95.0 on 2026-12-06 (hand edit, see above). Unverified until `pins:verify` passes; see PINS_LOG.md. From 0.97.0 the Management Client is managed through the `hcp/management-client/*` tasks, and a `[hcp] management_client` config line (which 0.95.0 needs) would fix it and make every set action fail with `fixedByProvider`; this kit writes no `[hcp]` section (checked: no `management_client` or `[hcp]` anywhere in the repo), so nothing here changes. The 0.95.0 pin (`2c5ecbc1`) was verified 2026-12-04 in MODE=local only (`pins:verify`; not MODE=tunnel, not `farm:*`). The earlier 0.83.0 pin (`3ee07a12`) was verified 2026-11-20 after the `acl/grant/0.3` client change (see below). Not what the Farm ran when last observed (0.65.0). |
-| `vtc` | `vtc-service-v0.43.0` | `2c5ecbc1` | The VTC cut from the same release commit as the VTA (was 0.31.0). Gated in MODE=local only. |
+| `vta` | `vta-service-v0.100.0` | `0faeda7d` | Advanced from 0.97.0 on 2026-12-09 with `pins:update`. Verified: `pins:verify` passed in MODE=local on locally built images (PINS_LOG.md); not MODE=tunnel, not `farm:*`, no phone. From 0.98.0 the store is always encrypted and a plaintext or inlined seed is refused at setup and boot unless `VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1` (VTI-OPR-011), so `docker-compose.yml` sets it for the lab VTA (dev only). Every task version this kit and the agent plugin use is still served (`hcp/entries/*`, `hcp/export/*`, `hcp/management-client/*`, `rooms/records/*`, `rooms/keys/*`); `rooms/keys/present/0.3` is not in this release. Not published yet: `images.available` is `false` until `images.yml` runs for this pin. |
+| `vtc` | `vtc-service-v0.47.0` | `0faeda7d` | The VTC cut from the same release commit as the VTA (was 0.43.0). Gated in MODE=local only. |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:
 
