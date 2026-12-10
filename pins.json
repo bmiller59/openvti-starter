@@ -20,7 +20,7 @@
       "service": "vtc-service"
     },
     "pinnedOn": "2026-12-09",
-    "why": "Advanced to vta-service-v0.100.0 and vtc-service-v0.47.0 (one commit, 0faeda7d) by npm run pins:update. Verified 2026-12-09 by npm run pins:verify in MODE=local on locally built images (PINS_LOG.md). The VTA now always encrypts its store and refuses a plaintext seed unless VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1 (set in docker-compose.yml, dev only). Not published yet.",
+    "why": "Advanced to vta-service-v0.100.0 and vtc-service-v0.47.0 (one commit, 0faeda7d) by npm run pins:update. Verified 2026-12-09 by npm run pins:verify in MODE=local on locally built images (PINS_LOG.md). The VTA now always encrypts its store and refuses a plaintext seed unless VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1 (set in docker-compose.yml, dev only). Published 2026-12-10 (images.yml runs 48458278386 and 48458282472).",
     "note": "The VTA and VTC are on one ref again (0faeda7d). The gate passed in MODE=local only (not MODE=tunnel, not farm:*, no phone). Every task version the starter and the agent plugin use is still served (checked against the dispatch tables at 6d37d169 and 0faeda7d: no version dropped); see docs/PINS.md."
   },
   "messaging": {
@@ -45,8 +45,8 @@
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {
-    "available": false,
-    "why": "Set to false on 2026-12-09 with the 0.100.0/0.47.0 pin advance: the VTA and VTC digests are null (not published yet; the 0.97.0 and 0.43.0 images stay on GHCR by digest). The mediator digest is unchanged (f00e34d5). Run images.yml (docs/IMAGES.md), record the new digests and set this back to true. Before: published and attested on 2026-12-06 (VTA 0.97.0, run 47728675080).",
+    "available": true,
+    "why": "Published and attested on 2026-12-10 (VTA 0.100.0 and VTC 0.47.0 at 0faeda7d, images.yml runs 48458278386 and 48458282472); the digests are recorded. The mediator 0.57.0 digest is unchanged (f00e34d5, published 2026-12-04).",
     "registry": "ghcr.io/bmiller59",
     "platforms": [
       "linux/amd64",
@@ -60,10 +60,10 @@
       "note": "Who must have built and signed the published images: this repository's images workflow, via GitHub OIDC. `npm run images:verify` checks exactly this (GitHub attestation and cosign signature). A fork that publishes its own images sets IMAGE_REGISTRY and VERIFY_REPO. The workflow's first real runs were on 2026-11-20 (PINS_LOG.md); what images:verify reported is recorded in docs/VERIFY.md."
     },
     "vta": {
-      "digest": null
+      "digest": "sha256:516776c92e3937881d4c338ab295b0da051e2fe2812870159908686b87f0cdd9"
     },
     "vtc": {
-      "digest": null
+      "digest": "sha256:ce67384a0e1b8cd8e544c6d162743a40d04e35b636efdc4d7d664ae03b6e783c"
     },
     "mediator": {
       "digest": "sha256:e5cda0400eed461cc91fa487aed609b10abc28575974e764bc094766a0c22e14"
