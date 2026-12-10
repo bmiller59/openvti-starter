@@ -147,7 +147,7 @@ Then, by hand:
 1. `npm test` and `npm run typecheck`; fix whatever broke (this is where the starter's scripts and docs change), and update the verified/unverified notes in [VTC.md](VTC.md) and [STATUS.md](STATUS.md).
 2. `npm run farm:probe` and read the [farm note](FARM.md#farm-versions-observed).
 3. Review the diff, commit (pin change, log line and doc changes together).
-4. Rebuild and republish the images: run the `images` workflow and record the new digests in `pins.json` ([IMAGES.md](IMAGES.md), [EVENT.md](EVENT.md)). Until a digest is recorded, `pins:check` says so.
+4. In the bump PR, set the moved images' `images.<kind>.digest` to `null` and `images.available` to `false`. After it merges, the `images-publish` workflow publishes them and `images-record` checks the digests and opens an issue; a maintainer applies the change from it with `npm run images:after-bump -- record ... --apply`, commits it with `git commit -s` and opens the record pull request ([IMAGES.md](IMAGES.md#when-pins-advance), [EVENT.md](EVENT.md)). Until a digest is recorded, `pins:check` says so. **Do not announce the bump until that record pull request has merged**: until then everyone builds the new image locally.
 
 ## Reclaiming disk after a bump
 

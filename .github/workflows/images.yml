@@ -31,6 +31,8 @@
 #   Manual inputs: images (all|vta|vtc|mediator), push (false = build and smoke-test only, push nothing),
 #   registry (default: pins.json images.registry; must be under ghcr.io/ because the login uses GITHUB_TOKEN).
 #   There is no pull_request trigger, on purpose: a pull request must not be able to publish.
+#   After a pin change on main, images-publish.yml dispatches this workflow, and images-record.yml checks the digests of a
+#   successful dispatched push run on main and opens an issue a maintainer records them from (docs/IMAGES.md#when-pins-advance).
 #
 # Permissions are least privilege: the workflow default is contents: read; build and merge get packages: write.
 # attest and sign are the only jobs with id-token: write (the OIDC token Sigstore needs) and attestations: write, and
