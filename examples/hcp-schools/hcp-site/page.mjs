@@ -4,7 +4,7 @@
  *
  * Settings (environment): SCHOOL_NAME, SCHOOL_PROGRAM, SCHOOL_INITIALS, SCHOOL_COLOR, SCHOOL_ACCENT, SCHOOL_FIELDS
  * (comma list from: name, grade, courses, activities, awards), SCHOOL_TOWN. The form is filled by a Claude model when
- * ANTHROPIC_API_KEY is set (model-fill.mjs, run by session.mjs), else by `fill` below.
+ * ANTHROPIC_API_KEY is set (model-fill.mjs, run by native-session.mjs), else by `fill` below.
  *
  * @module examples/hcp-schools/hcp-site/page
  */
@@ -203,8 +203,14 @@ function body(s) {
 <h2>Enroll with Keyring</h2>
 <p>No typing, no account. Scan once with Keyring and we fill in this form from your own profile, only after you approve.</p>
 ${form({}, "empty")}
-<form method="post" action="/start"><input type="hidden" name="how" value="one-scan">
+${
+  s.oneScan
+    ? `<form method="post" action="/start"><input type="hidden" name="how" value="one-scan">
+<button class="primary big" type="submit">Fill with Keyring</button></form>`
+    : `<form method="post" action="/start"><label>Your VTA's address<input name="vta" type="text" required maxlength="512" placeholder="did:webvh:…" autocomplete="off"></label>
 <button class="primary big" type="submit">Fill with Keyring</button></form>
+<p class="muted">Keyring then shows our request in its Requests list: approve it there.</p>`
+}
 ${error}
 <p class="privacy">🔒 You decide. We can read only what you approve, for a limited time, and you can take it back whenever you like.</p>
 </section>`;
@@ -233,6 +239,19 @@ ${s.mode === "one-scan" ? `<p>If it asks for a number, type:</p><p class="number
 <p class="muted">Waiting for your approval…</p>
 </section>
 ${form({}, "empty")}`;
+    case "arrived": {
+      const texts = readTexts(s);
+      return `${steps(2)}
+<section class="card">
+<p class="badge ok">✓ Access granted until ${esc(hhmm(s.grant?.until))}</p>
+<h2>Is this yours? Check what arrived</h2>
+<p>This is what your VTA sent ${esc(SITE_NAME)}. <b>We have not used it.</b> Nothing is filled in until you confirm.</p>
+<ul class="arrived">${texts.map((t) => `<li>${esc(t)}</li>`).join("") || "<li class=muted>Nothing was sent.</li>"}</ul>
+<form method="post" action="/confirm" class="inline"><button class="primary big" type="submit">Yes, this is mine: confirm</button></form>
+<form method="post" action="/decline" class="inline"><button type="submit" class="link">No, give the access back</button></form>
+</section>
+${form({}, "empty")}`;
+    }
     case "approved": {
       const texts = readTexts(s);
       // The session's extraction for these notes (model-fill.mjs), else the rules while it runs or when it is not there.
@@ -256,7 +275,7 @@ ${s.ai ? `<p class="muted ai">This school uses an AI model to read the notes you
     case "ended":
       return `<section class="card">
 <p class="badge stop">Access ended ${esc(hhmm(s.ended?.at))}</p>
-<h2>${s.ended?.reason === "revoked" ? `You ended ${esc(SITE_NAME)}'s access` : "Our connection to your profile stopped"}</h2>
+<h2>${s.ended?.reason === "revoked" ? `You ended ${esc(SITE_NAME)}'s access` : s.ended?.reason === "relinquished" ? `You gave the access back` : s.ended?.reason === "expired" ? `The access you gave ${esc(SITE_NAME)} has run out` : "Our connection to your profile stopped"}</h2>
 <p><b>${esc(SITE_NAME)} can no longer read your profile.</b> To read it again we would have to ask you, and you would have to approve.</p>
 <p class="muted">What you already submitted in your application stays with our Admissions Office, like any form you hand in.</p>
 <form method="post" action="/ask-again-phone"><button type="submit" class="primary">Ask to read again</button></form>
@@ -332,7 +351,8 @@ button{font:inherit;cursor:pointer}
 .done{background:#e6f4ea;border:1px solid #9cc9ad;border-radius:8px;padding:.8rem 1rem}
 textarea{width:100%;font:.75rem ui-monospace,Menlo,monospace}
 footer{color:var(--muted);font-size:.8rem;text-align:center;padding:1.5rem 1rem}
-${side ? side.css : ""}</style></head>
+${side ? side.css : ""}form.inline{display:inline-block;margin:.4rem .8rem .2rem 0}ul.arrived{background:#fff;border:1px solid var(--line);border-radius:8px;padding:.7rem 1.6rem}
+</style></head>
 <body>
 <div class="demo">Demo school, made-up data only · ${esc(OPERATOR)} · runs on this computer</div>
 <header><div class="bar"><div class="crest">${esc(INITIALS)}</div><div><div class="name">${esc(SITE_NAME)}</div><div class="town">${esc(TOWN)}</div></div>

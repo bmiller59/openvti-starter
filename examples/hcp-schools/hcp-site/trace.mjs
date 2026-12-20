@@ -76,18 +76,8 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const STEP = {
   start: ({ mode }) =>
     mode === "one-scan"
-      ? {
-          from: "site",
-          say: "You pressed Fill with Keyring. The website gets a one-time code ready.",
-          label: "Command",
-          tech: "hcp connect --await-vta",
-        }
-      : {
-          from: "site",
-          say: "The website starts a new request to your vault.",
-          label: "Command",
-          tech: "hcp connect --vta-did <your vault's address>",
-        },
+      ? { from: "site", say: "You pressed Fill with Keyring. The website gets a one-time code ready." }
+      : { from: "site", say: "The website starts a new request to your vault." },
   codeShown: () => ({
     from: "site",
     to: "phone",
@@ -165,6 +155,18 @@ export const STEP = {
       (by === "model" ? " with an AI model" : " with its own rules") +
       (filled.length ? `: ${filled.join(", ")}.` : "."),
     more: "Check each answer before you submit.",
+  }),
+  confirmed: () => ({
+    from: "site",
+    say: "You checked what arrived and pressed Confirm. Only now may the website use it.",
+    more: "Until then the website only shows what arrived; it fills in nothing and writes nothing.",
+  }),
+  declinedNotes: () => ({
+    from: "site",
+    to: "vta",
+    say: "You said this was not right and gave the access back. The website kept nothing it read.",
+    label: "Trust Task",
+    tech: "hcp/grants/relinquish/0.1",
   }),
   readAgain: () => ({ from: "site", say: "You pressed Read my profile again. The website asks the same questions." }),
   revokedOnPhone: () => ({

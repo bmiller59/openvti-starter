@@ -1,5 +1,5 @@
 /**
- * The QR code the agent's CLI draws in the terminal (`vta-agent-memory hcp connect` without `--no-qr`), turned into an
+ * A QR drawing (rows of squares) as an
  * SVG the site can show. No QR library: the CLI has already encoded the link; this only redraws its picture.
  *
  * The CLI draws for a dark terminal by default: a full block is two LIGHT squares (top and bottom), a space is two
