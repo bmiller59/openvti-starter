@@ -1,7 +1,7 @@
 /**
  * A demo school page with one sign-in button. It shows the whole app side of a wallet sign-in in about 150 lines:
  *
- *   GET  /            the page; a "Sign in with your wallet" button (a link to /login)
+ *   GET  /            the page; a "Sign in with your VTA" button (a link to /login)
  *   GET  /login       starts the OIDC code + PKCE flow and sends the browser to the provider
  *   GET  /callback    the provider sends the browser back here with a code; the site checks it and reads the ID token
  *   GET  /signed-in   shows the ID token's claims (sub is the person's pairwise subject for THIS app)
@@ -16,8 +16,8 @@ import { createServer } from "node:http";
 import crypto from "node:crypto";
 import { OidcError, OidcRp } from "./oidc-rp.mjs";
 
-/** The button's words. The design note (oidc-provider.md) calls the feature "sign in with your wallet". */
-export const DEFAULT_BUTTON_LABEL = "Sign in with your wallet";
+/** The button's words. Decided by the user: the VTA is an important concept, so the button names it. */
+export const DEFAULT_BUTTON_LABEL = "Sign in with your VTA";
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -104,7 +104,7 @@ export function createSite(cfg) {
       page(
         school,
         `${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-<p>Apply to ${esc(school)}, or look at your application. Sign in with the wallet that holds your VTA identity: you approve on your phone, and this site never sees a password or your identifier.</p>
+<p>Apply to ${esc(school)}, or look at your application. Sign in with your VTA: you approve on your phone, and this site never sees a password or your identifier.</p>
 <p><a class="button" href="/login">${esc(label)}</a></p>`,
         "Sign in",
       ),

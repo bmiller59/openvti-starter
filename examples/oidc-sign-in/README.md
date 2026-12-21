@@ -1,4 +1,4 @@
-# oidc-sign-in: a "Sign in with your wallet" button on a demo school page
+# oidc-sign-in: a "Sign in with your VTA" button on a demo school page
 
 The app side of a wallet sign-in in three small files, with no dependencies (Node 20 or later):
 

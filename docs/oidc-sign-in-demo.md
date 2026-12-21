@@ -1,9 +1,9 @@
-# Run-book: "Sign in with your wallet" on a demo school page
+# Run-book: "Sign in with your VTA" on a demo school page
 
 Back to the [docs index](README.md). Code: [`examples/oidc-sign-in`](../examples/oidc-sign-in/README.md). Decisions and
 fallbacks: the assumptions file dated 2026-12-21 in this folder (`oidc-demo-assumptions`, listed by date).
 
-The demo is a school page with a **Sign in with your wallet** button. It does a standard OIDC code + PKCE login against the
+The demo is a school page with a **Sign in with your VTA** button. It does a standard OIDC code + PKCE login against the
 VTA's OIDC provider, shows the ID token's claims (`sub`, the pairwise subject, `iss`, `aud`, times) on a signed-in page, and
 has a logout.
 
@@ -124,7 +124,7 @@ Run on 2026-12-21, one Linux host, local only.
 The six steps of `real-run.mjs`, as printed:
 
 ```text
-ok   home page has the sign-in button: Sign in with your wallet
+ok   home page has the sign-in button: Sign in with your VTA
 ok   /login redirects to the provider's /authorize: /authorize, code_challenge_method=S256
 ok   provider page + stand-in wallet: claim:200 prove:200 respond:200
 ok   provider redirects back to the registered redirect_uri: https://app-1.oidc-lab.test/callback?code=...&state=...

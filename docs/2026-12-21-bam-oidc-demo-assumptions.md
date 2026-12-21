@@ -25,12 +25,13 @@ Scope: `examples/oidc-sign-in` and [oidc-sign-in-demo.md](oidc-sign-in-demo.md) 
 
 ## Assumptions
 
-**A1. The button says "Sign in with your wallet".** Reason: the design note (`oidc-provider.md`, line 16) names the feature
-"sign in with your wallet", and the provider's own page that the person lands on says "Signing in with your wallet" and "Scan
-this code with your wallet". No document fixes a button label or uses "VTA" for it, so the nearest design wording wins over the
-brief's fallback "Sign in with your VTA". The person's wallet (Keyring) is what they touch; the VTA is behind it. The label is
-`DEFAULT_BUTTON_LABEL` in `site.mjs` and `OIDC_BUTTON_LABEL` in `server.mjs`. **Fallback (same tier):** "Sign in with your VTA"
-by setting `OIDC_BUTTON_LABEL`, or changing one constant.
+**A1. The button says "Sign in with your VTA".** This is the user's decision, not an assumption: the VTA is an important concept,
+so the button names it rather than the app that holds it. The label is `DEFAULT_BUTTON_LABEL` in `site.mjs`; `OIDC_BUTTON_LABEL`
+in `server.mjs` still overrides it. The provider's own page (VTI's wording, "Signing in with your wallet") is deliberately
+unchanged. **Superseded alternative:** "Sign in with your wallet", chosen earlier because the design note (`oidc-provider.md`,
+line 16) names the feature "sign in with your wallet", the provider's page says "Scan this code with your wallet", no document
+fixed a button label, and the wallet (Keyring) is what the person touches while the VTA is behind it. It stays available by
+setting `OIDC_BUTTON_LABEL`.
 
 **A2. A separate example directory, not a change to `examples/hcp-schools`.** The step-5 branch rewrites that directory's
 server and page (the fork binary goes away); editing it from `origin/main` would conflict. The demo is a small school page of
@@ -90,7 +91,7 @@ JWKS), which is unlikely to move. **Fallback:** re-run `real-run.mjs` after a re
 
 | Choice | Chosen | Fallback |
 |---|---|---|
-| Button copy | "Sign in with your wallet" | "Sign in with your VTA" (one setting) |
+| Button copy | "Sign in with your VTA" (the user's decision) | "Sign in with your wallet" (one setting) |
 | Where it lives | own example directory | mount in the step-5 site |
 | How the provider runs | host binaries from the VTI branch | starter container, once a pin serves 0.5 |
 | Real-run wallet and browser | the VTI lab stand-ins | a phone, and a TLS front |

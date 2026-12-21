@@ -105,7 +105,8 @@ async function setup(opts) {
   return { prov, site, origin, jar, get, browse, close: () => (server.close(), prov.close()) };
 }
 
-test("the button says what the design says and links to /login", async () => {
+test("the button says \"Sign in with your VTA\" and links to /login", async () => {
+  assert.equal(DEFAULT_BUTTON_LABEL, "Sign in with your VTA");
   const t = await setup();
   const { text } = await t.browse(`${t.origin}/`);
   assert.match(text, new RegExp(`<a class="button" href="/login">${DEFAULT_BUTTON_LABEL}</a>`));

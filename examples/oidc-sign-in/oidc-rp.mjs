@@ -1,5 +1,5 @@
 /**
- * A small OpenID Connect relying party: the part of "Sign in with your wallet" that is the app's own work. Code flow
+ * A small OpenID Connect relying party: the part of "Sign in with your VTA" that is the app's own work. Code flow
  * with PKCE (S256), `client_secret_basic`, and the checks a relying party must make on the ID token. No dependencies
  * (node:crypto and fetch only).
  *
