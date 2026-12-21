@@ -1,0 +1,98 @@
+# OIDC sign-in demo: assumptions, 2026-12-21
+
+Scope: `examples/oidc-sign-in` and [oidc-sign-in-demo.md](oidc-sign-in-demo.md) on branch `feat/oidc-sign-in-demo`
+(local only, off `origin/main` `e44e374`; nothing pushed). The provider is `vti-oidc-provider` from VTI draft PR #3449
+(`feat/oidc-provider`, head `a49511d28`).
+
+## Status, plainly
+
+- **Built and tested headless:** the relying party, the demo page and 13 tests against a mock provider on localhost.
+- **Real run: PASSED** against the real `vti-oidc-provider` and a `vta` built from `a49511d28` (host processes), with the VTI
+  lab's stand-in wallet and browser: button, `/login`, provider page, approval, callback, claims page, logout. Details and
+  what was not run: "Results of the run" in the run-book.
+- **Not run, ever, in this work:** a real wallet, phone or browser; TLS or a DNS name; the starter's `npm run up` stack with
+  the provider (impossible today, assumption A3); a pinned image with the provider (none exists).
+
+## Investigated (read, not assumed)
+
+- The provider's sign-in page, README, discovery document (`src/op/discovery.rs`) and operator guide; the design note
+  `oidc-provider.md`, the app-naming breakdown `oidc-provider-app-naming.md`, the lab (`lab/RUNBOOK.md`, `lab.sh`,
+  `lab/node/*`) and the lab results note, in the `oidc-pr` worktree.
+- That the provider has no container, no Dockerfile and no image; that `setup --from` fails against `vta:0.100.0-0faeda7d`
+  (`provision/integration` 0.3 against 0.5): from the lab results note (finding F2) and `lab.sh`.
+- That discovery has no `end_session_endpoint` (only back-channel logout is advertised).
+- The step-5 branch's layout, run-book and assumptions format (`feat/hcp-step5-native-sites`, `d6951d5`).
+
+## Assumptions
+
+**A1. The button says "Sign in with your wallet".** Reason: the design note (`oidc-provider.md`, line 16) names the feature
+"sign in with your wallet", and the provider's own page that the person lands on says "Signing in with your wallet" and "Scan
+this code with your wallet". No document fixes a button label or uses "VTA" for it, so the nearest design wording wins over the
+brief's fallback "Sign in with your VTA". The person's wallet (Keyring) is what they touch; the VTA is behind it. The label is
+`DEFAULT_BUTTON_LABEL` in `site.mjs` and `OIDC_BUTTON_LABEL` in `server.mjs`. **Fallback (same tier):** "Sign in with your VTA"
+by setting `OIDC_BUTTON_LABEL`, or changing one constant.
+
+**A2. A separate example directory, not a change to `examples/hcp-schools`.** The step-5 branch rewrites that directory's
+server and page (the fork binary goes away); editing it from `origin/main` would conflict. The demo is a small school page of
+its own that can be mounted in a school site later. Reason: "link to it instead" of duplicating the step-5 branch. **Fallback:**
+once step 5 is merged, mount `createSite(...).handler` in `hcp-site/server.mjs` and drop this page.
+
+**A3. The provider runs as host binaries built from the VTI branch, not in the starter's Docker stack.** Reason: no provider
+image exists and the pinned VTA image cannot provision it (F2). The starter's rule "never build vta/vtc/mediator images" is
+kept: no image is built. Binaries are built with cargo in a task directory. **Fallback:** when a pinned VTA serves
+`provision/integration` 0.5, run the lab's VTA step in the starter's container (`lab.sh up` without `VTA_BIN`); and when a
+provider image exists, run it beside the stack. Pins are never edited by hand.
+
+**A4. The real run uses the VTI lab's stand-in wallet and browser.** `real-run.mjs` imports the lab's `http.mjs` and `oob.mjs`
+by path (`VTI_OIDC_LAB`) rather than copying them: they are the VTI repository's code, they are 300 lines of wallet protocol,
+and copying would fork them. Reason: "reuse the lab driver rather than inventing". **Fallback:** a copy under a pinned VTI
+commit if the lab files move.
+
+**A5. Logout ends only the site's session.** The provider advertises no `end_session_endpoint` (RP-initiated logout) and the
+demo does not receive back-channel logout (the provider supports it for clients configured with `backchannel_logout_uri`).
+So after logout the person is signed out of the school page but not of the provider; pressing the button again asks the wallet
+again (the provider keeps no browser session beyond the login). **Fallback:** add a back-channel receiver (`POST
+/backchannel-logout`, verify the logout token, drop sessions by `sid`) when the school page needs the provider's end-of-session.
+
+**A6. State in memory, one process.** Sessions and pending logins live in a `Map`; a restart signs everyone out. Reason: a
+demo, and the point is the protocol. The `oidc_txn` cookie (10 minutes) binds a login to the browser that started it; a
+callback is single use. **Fallback:** a signed cookie session or a database.
+
+**A7. Redirect URIs are `https`.** The provider refuses anything else in `redirect_uris`. The lab registers
+`https://app-1.oidc-lab.test/callback`, which no browser reaches; `real-run.mjs` delivers the callback to the demo by path.
+`OIDC_SECURE_COOKIES=1` is for a real https front. **Fallback:** none: an `http://localhost` redirect cannot be registered.
+
+**A8. The relying party is written here, from the lab's client.** `oidc-rp.mjs` follows `lab/node/oidc-client.mjs` (PKCE,
+`client_secret_basic`, ID-token verification) and adds state and nonce handling, the RFC 9207 `iss` check, the algorithm
+allow-list (ES256, EdDSA; RS256 refused as the provider never offers it) and error codes. Reason: the lab client is a test
+tool without state handling, and it lives in another repository. **Fallback:** a certified library (`openid-client`) once the
+demo may take a dependency; the page and tests stay.
+
+**A9. The claims page shows every claim.** It prints each claim with a one-line meaning for the ones the provider sends (`iss`,
+`sub`, `aud`, `exp`, `iat`, `auth_time`, `nonce`, `sid`, `groups`, `email`), plus the header and the raw token. The notes are
+reading aids written from the design note, not from the provider's code (the exact claim set depends on the client's
+configuration; the real run returned `aud, auth_time, exp, iat, iss, nonce, sid, sub`, and the note on `auth_time` is a reading
+of the name, not checked in the provider's code). **Fallback:** show the raw claims only.
+
+**A10. The kit's other pieces are linked, not run.** HCP connect lives on the step-5 branch; the kit's `vta-kit-signin` is a
+different login (the kit's own flow, not OIDC) and the demo does not use it. Reason: step 5 is where the kit is a dependency
+here; the sign-in crate has no JavaScript surface. **Fallback:** a second page that uses the kit's sign-in, once the kit
+publishes one for Node.
+
+**A11. Node 20 for the site, 22 for the lab run.** The site needs only `fetch` and `node:crypto`; the lab's page script needs
+WebCrypto Ed25519 (Node 22). The headless tests run on 20 or later.
+
+**A12. The provider branch is on an older `main`.** `feat/oidc-provider` has merge-base `233a095` and may need a rebase before
+review (the published note of 2026-12-20). The demo uses only the standard OIDC surface (discovery, `/authorize`, `/token`,
+JWKS), which is unlikely to move. **Fallback:** re-run `real-run.mjs` after a rebase.
+
+## Same-tier summary
+
+| Choice | Chosen | Fallback |
+|---|---|---|
+| Button copy | "Sign in with your wallet" | "Sign in with your VTA" (one setting) |
+| Where it lives | own example directory | mount in the step-5 site |
+| How the provider runs | host binaries from the VTI branch | starter container, once a pin serves 0.5 |
+| Real-run wallet and browser | the VTI lab stand-ins | a phone, and a TLS front |
+| Logout | the site's session only | back-channel logout receiver |
+| OIDC library | about 130 lines here | `openid-client` |
