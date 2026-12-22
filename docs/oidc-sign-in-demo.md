@@ -46,7 +46,11 @@ node --test examples/oidc-sign-in/*.test.mjs        # also part of `npm test`
 
 A mock provider on localhost signs real ES256 ID tokens and checks PKCE and the client secret. The tests cover the round trip
 and the claims page, logout (and a logout from another origin refused), cookie flags, and refusals: wrong state, a replayed
-callback, a bad signature, a wrong nonce, an expired token, RS256, a person who declines, an unreachable provider.
+callback, a bad signature, a wrong nonce, an expired token, RS256, an unreachable provider, and the provider's three
+`access_denied` descriptions (declined, did not complete, not on the list) each with its own plain message, an unknown error
+with the generic one (provider text is never echoed), the page copy, and the referrer policy (`same-origin`: under
+`no-referrer` Chrome sends `Origin: null` on the logout post and the check refuses it with 403; found in a by-hand Chrome run).
+Log out ends only the school session; the provider's own session stays until the person chooses Not me on its page.
 
 ## B. Against the real provider (the lab run)
 
@@ -91,8 +95,9 @@ OIDC_REDIRECT_URI=https://school.example.org/callback OIDC_SECURE_COOKIES=1 node
 ```
 
 Open the school's address, press the button, scan the code with the wallet, enter the number it shows, approve, press Continue.
-Expect the signed-in page. The person's DID must also be on the provider's allow list (`allow.toml`), or the page says the wallet
-declined or the identity is not on the list.
+Expect the signed-in page. The person's DID must also be on the provider's allow list (`allow.toml`), or the page says
+"Your VTA is not on the list for this site". A decline says "You declined this sign-in"; an expired code or a second tab says
+the sign-in was not approved in time; anything else says "Sign-in did not complete. Start again." Each has a Start again button.
 
 ## C. The other kit pieces
 

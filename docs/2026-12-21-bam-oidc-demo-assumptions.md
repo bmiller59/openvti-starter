@@ -6,7 +6,7 @@ Scope: `examples/oidc-sign-in` and [oidc-sign-in-demo.md](oidc-sign-in-demo.md) 
 
 ## Status, plainly
 
-- **Built and tested headless:** the relying party, the demo page and 13 tests against a mock provider on localhost.
+- **Built and tested headless:** the relying party, the demo page and 20 tests against a mock provider on localhost.
 - **Real run: PASSED** against the real `vti-oidc-provider` and a `vta` built from `a49511d28` (host processes), with the VTI
   lab's stand-in wallet and browser: button, `/login`, provider page, approval, callback, claims page, logout. Details and
   what was not run: "Results of the run" in the run-book.
@@ -86,6 +86,30 @@ WebCrypto Ed25519 (Node 22). The headless tests run on 20 or later.
 **A12. The provider branch is on an older `main`.** `feat/oidc-provider` has merge-base `233a095` and may need a rebase before
 review (the published note of 2026-12-20). The demo uses only the standard OIDC surface (discovery, `/authorize`, `/token`,
 JWKS), which is unlikely to move. **Fallback:** re-run `real-run.mjs` after a rebase.
+
+## Polish after the by-hand Chrome run
+
+**A13. Referrer policy `same-origin`.** The page's meta referrer was `no-referrer`, under which Chrome sends `Origin: null` on
+the logout form post, so the check (which refuses a literal `null`) gave 403. Same-origin makes Chrome send the real Origin.
+The check still refuses `null` and foreign origins. The headless tests set Origin by hand, so a test asserts the policy itself.
+**Fallback:** also accept `null` only when `Sec-Fetch-Site: same-origin` is present.
+
+**A14. Errors are mapped from the provider's `error_description`, not only `error`.** The provider sends `access_denied` for
+three different things and tells them apart only by description (read in `op/authorize.rs`: "the person declined this
+sign-in", "the sign-in did not complete", "this account is not allowed to sign in"). The demo matches those exact strings;
+anything else gets "Sign-in did not complete. Start again." and provider text is never echoed. If the provider rewords them
+the demo degrades to the generic message. "Did not complete" covers code expiry and the two-tab case alike (the provider
+cannot tell them apart). **Fallback:** match on `error` alone and show the generic message.
+
+**A15. Wording.** Identity is "your VTA"; the phone step is explained once ("approve on your phone in your wallet app (it holds
+your VTA sign-in)"); "wallet" appears only as "wallet app". The provider's own pages are not changed here.
+
+**A16. Error pages.** The demo's own error pages (refused callback, 403, 404, 421, 502) share one styled, viewport-aware page
+with a Start again link to `/`. The provider's own "not started in this browser" page (reached with Back) is the provider's and
+is not changed by this demo. **Fallback:** a provider-side link, in the VTI branch.
+
+**A17. Log out copy.** The signed-in page says Log out only ends the school session. The provider has no end-session endpoint
+(A5), so its session stays until Not me.
 
 ## Same-tier summary
 
