@@ -346,3 +346,15 @@ test("Continue after Back, while still signed in, goes to the signed-in page; a 
   assert.equal(stranger.status, 400);
   t.close();
 });
+
+test("inline code wraps on a phone: the stylesheet breaks long values in every page, not only table cells", async () => {
+  const t = await setup();
+  const home = await t.browse(`${t.origin}/`);
+  const signed = await t.browse(`${t.origin}/login`);
+  const nf = await t.browse(`${t.origin}/nope`);
+  for (const { text } of [home, signed, nf]) {
+    const css = text.match(/<style>([\s\S]*?)<\/style>/)[1];
+    assert.match(css, /(^|[};,\n])code\{[^}]*(word-break:break-all|overflow-wrap:anywhere)/, "code wraps");
+  }
+  t.close();
+});

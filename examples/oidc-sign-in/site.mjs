@@ -79,7 +79,7 @@ function page(school, body, title) {
 header{border-bottom:3px solid #7a1f2b;margin-bottom:1.5rem}h1{color:#7a1f2b;margin:.2rem 0}
 a.button,button{display:inline-block;background:#7a1f2b;color:#fff;border:0;border-radius:6px;padding:.7rem 1.1rem;font:inherit;text-decoration:none;cursor:pointer}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;border-bottom:1px solid #ddd;padding:.4rem .5rem;vertical-align:top}
-td code{word-break:break-all}.note{color:#555;font-size:.9rem}.err{border-left:4px solid #b00020;padding:.5rem 1rem;background:#fdecee}</style></head>
+code{word-break:break-all}.note{color:#555;font-size:.9rem}.err{border-left:4px solid #b00020;padding:.5rem 1rem;background:#fdecee}</style></head>
 <body><header><h1>${esc(school)}</h1></header><main>${body}</main></body></html>`;
 }
 
