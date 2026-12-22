@@ -308,3 +308,23 @@ test("a person not on the allow list (provider: did not complete) is told the li
   assert.match(text, /<a class="button" href="\/">Start again<\/a>/);
   t.close();
 });
+
+test("the signed-in page and the callback are never cached, and Back after Log out cannot show the old page", async () => {
+  const t = await setup();
+  let res = await t.get(`${t.origin}/login`);
+  res = await t.get(res.headers.get("location")); // provider -> callback URL
+  const cb = await t.get(res.headers.get("location"));
+  assert.equal(cb.status, 302);
+  for (const [name, r] of [["callback", cb], ["signed-in", await t.get(`${t.origin}/signed-in`)]]) {
+    assert.match(r.headers.get("cache-control"), /no-store/, `${name}: no-store`);
+    assert.equal(r.headers.get("pragma"), "no-cache", `${name}: pragma`);
+    assert.match(r.headers.get("vary") ?? "", /cookie/i, `${name}: vary cookie`);
+  }
+  // Chrome may restore a page from its back/forward cache even under no-store: a restored page reloads itself, and the
+  // reload (no session after Log out) goes to the home page.
+  const page = await (await t.get(`${t.origin}/signed-in`)).text();
+  assert.match(page, /pageshow/);
+  assert.match(page, /persisted/);
+  assert.match(page, /location\.reload\(\)/);
+  t.close();
+});

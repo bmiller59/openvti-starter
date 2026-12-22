@@ -96,12 +96,15 @@ export function createSite(cfg) {
   const sessions = new Map(); // sid -> { claims, header, idToken, exp }
 
   const cookie = (name, value, maxAge) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  // Nothing here may be cached or shared between people: pages depend on the session cookie, and Back after Log out must not
+  // show the old page. no-store, Pragma (old proxies) and Vary: Cookie say so on every response.
+  const NO_CACHE = { "cache-control": "no-store", pragma: "no-cache", vary: "Cookie" };
   const send = (res, status, body, headers = {}) => {
-    res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers });
+    res.writeHead(status, { "content-type": "text/html; charset=utf-8", ...NO_CACHE, "x-content-type-options": "nosniff", ...headers });
     res.end(body);
   };
   const redirect = (res, to, setCookies = []) => {
-    res.writeHead(302, { location: to, "cache-control": "no-store", ...(setCookies.length ? { "set-cookie": setCookies } : {}) });
+    res.writeHead(302, { location: to, ...NO_CACHE, ...(setCookies.length ? { "set-cookie": setCookies } : {}) });
     res.end();
   };
   const sessionOf = (req) => {
@@ -147,6 +150,7 @@ export function createSite(cfg) {
 <h3>ID token claims</h3><table data-claims>${rows}</table>
 <details><summary>Header and raw token</summary><pre>${esc(JSON.stringify(s.header, null, 2))}</pre><pre style="white-space:pre-wrap;word-break:break-all">${esc(s.idToken)}</pre></details>
 <form method="post" action="/logout"><p><button type="submit">Log out</button></p></form>
+<script>addEventListener("pageshow",function(e){if(e.persisted)location.reload()})</script>
 <p class="note">Log out only ends the school session. Your VTA's sign-in provider keeps its own session until you choose Not me on its page.</p>`,
         "Signed in",
       ),
