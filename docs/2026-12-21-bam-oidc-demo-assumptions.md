@@ -6,7 +6,7 @@ Scope: `examples/oidc-sign-in` and [oidc-sign-in-demo.md](oidc-sign-in-demo.md) 
 
 ## Status, plainly
 
-- **Built and tested headless:** the relying party, the demo page and 20 tests against a mock provider on localhost.
+- **Built and tested headless:** the relying party, the demo page and 24 tests against a mock provider on localhost.
 - **Real run: PASSED** against the real `vti-oidc-provider` and a `vta` built from `a49511d28` (host processes), with the VTI
   lab's stand-in wallet and browser: button, `/login`, provider page, approval, callback, claims page, logout. Details and
   what was not run: "Results of the run" in the run-book.
@@ -110,6 +110,33 @@ is not changed by this demo. **Fallback:** a provider-side link, in the VTI bran
 
 **A17. Log out copy.** The signed-in page says Log out only ends the school session. The provider has no end-session endpoint
 (A5), so its session stays until Not me.
+
+## Polish 2 after the real-Chrome re-check (D6)
+
+**A18. "Did not complete" also names the allow list.** A VTA that is not on the list is refused by the provider at `prove`, so
+the request is never approved and the resume answers "the sign-in did not complete"; the site's "not on the list" text only
+shows if admission is withdrawn between approval and resume. Investigated in the D6 provider log (`reason="not on the allow
+list"`). The one message now reads "not approved in time, or was started again somewhere else, or your VTA is not on the list
+for this site". **Fallback:** a provider-side distinct description for the allow-list refusal, then map it here.
+
+**A19. Back after Log out: no-store was already sent.** Every response already had `Cache-Control: no-store`, yet Chrome
+restored the signed-in page, which is its back/forward cache, not the HTTP cache. Added Pragma and `Vary: Cookie` (cheap, and
+harmless) and a `pageshow` handler that reloads a restored signed-in page. **Assumption:** the reload fixes it in Chrome; not run
+in a browser here (headless tests check the headers and the script text only). **Fallback:** an `unload` listener (deprecated)
+or accept the old page, since the session is gone and every action on it fails.
+
+**A20. A stale callback while signed in redirects to /signed-in.** The text "not started from this browser, or it took too
+long" is this site's, not the provider's (read in `site.mjs`). With no login in progress there is no state to validate and
+nothing is read from the callback (no code exchange, no session made), so redirecting a person who already has a session
+reveals nothing new. A callback with a login in progress is validated as before; with no session the error stays.
+**Fallback:** keep the error and add a "Go to the signed-in page" link when a session exists.
+
+**A21. Long inline values wrap.** `code{word-break:break-all}` for every page (the `sub` in the opening sentence made the page
+435 px wide). **Fallback:** `overflow-wrap:anywhere`.
+
+**A22. Not changed here (provider side or by design).** `/link` shows client ids, the confirm page says "Your VTA is did:key:...",
+the no-JavaScript page stays "Starting.", and the two-tab case: all in the provider. The "wallet app" line on the school home is
+A15 and stays.
 
 ## Same-tier summary
 

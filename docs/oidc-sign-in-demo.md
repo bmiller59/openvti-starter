@@ -50,6 +50,7 @@ callback, a bad signature, a wrong nonce, an expired token, RS256, an unreachabl
 `access_denied` descriptions (declined, did not complete, not on the list) each with its own plain message, an unknown error
 with the generic one (provider text is never echoed), the page copy, and the referrer policy (`same-origin`: under
 `no-referrer` Chrome sends `Origin: null` on the logout post and the check refuses it with 403; found in a by-hand Chrome run).
+Every response is `no-store` (with Pragma and Vary: Cookie), and a signed-in page that Chrome restores with Back reloads itself, so Back after Log out shows the home page. A stale callback (Back twice, then Continue) while still signed in goes to the signed-in page; with no session it is the error. Inline code wraps on a phone.
 Log out ends only the school session; the provider's own session stays until the person chooses Not me on its page.
 
 ## B. Against the real provider (the lab run)
@@ -97,7 +98,7 @@ OIDC_REDIRECT_URI=https://school.example.org/callback OIDC_SECURE_COOKIES=1 node
 Open the school's address, press the button, scan the code with the wallet, enter the number it shows, approve, press Continue.
 Expect the signed-in page. The person's DID must also be on the provider's allow list (`allow.toml`), or the page says
 "Your VTA is not on the list for this site". A decline says "You declined this sign-in"; an expired code or a second tab says
-the sign-in was not approved in time; anything else says "Sign-in did not complete. Start again." Each has a Start again button.
+the sign-in was not approved in time (that message also says your VTA may not be on the list: the provider refuses a VTA that is not on the list at an earlier step, so the site cannot tell the cases apart); anything else says "Sign-in did not complete. Start again." Each has a Start again button.
 
 ## C. The other kit pieces
 
