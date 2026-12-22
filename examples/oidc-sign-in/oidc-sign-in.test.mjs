@@ -35,7 +35,10 @@ async function mockProvider({ decline = false, tamper = null } = {}) {
       redirectUri = q.get("redirect_uri");
       const back = new URL(redirectUri);
       back.searchParams.set("state", tamper === "state" ? "forged" : q.get("state"));
-      if (decline) back.searchParams.set("error", "access_denied");
+      if (decline) {
+        back.searchParams.set("error", decline.error ?? "access_denied");
+        back.searchParams.set("error_description", decline.description ?? "the person declined this sign-in");
+      }
       else {
         const code = b64u(crypto.randomBytes(12));
         codes.set(code, { challenge: q.get("code_challenge"), nonce: q.get("nonce") });
@@ -156,7 +159,7 @@ test("the session cookie is HttpOnly and SameSite=Lax", async () => {
 test("a callback with the wrong state is refused and nothing is signed in", async () => {
   const t = await setup({ tamper: "state" });
   const { text } = await t.browse(`${t.origin}/login`);
-  assert.match(text, /Sign-in failed \(state_mismatch\)/);
+  assert.match(text, /Sign-in did not complete\. Start again\./);
   assert.equal(t.site.sessions.size, 0);
   assert.equal(t.prov.seen.tokenCalls, 0, "the code is not even redeemed");
   t.close();
@@ -173,7 +176,7 @@ for (const [tamper, code] of [["signature", "bad_signature"], ["nonce", "nonce_m
   test(`an ID token with a ${tamper} problem is refused (${code})`, async () => {
     const t = await setup({ tamper });
     const { text } = await t.browse(`${t.origin}/login`);
-    assert.match(text, new RegExp(`Sign-in failed \\(${code}\\)`));
+    assert.match(text, /Sign-in did not complete\. Start again\./);
     assert.equal(t.site.sessions.size, 0);
     t.close();
   });
@@ -183,8 +186,84 @@ test("a person who declines (or is not on the allow list) gets a plain message, 
   const t = await setup({ decline: true });
   const { res, text } = await t.browse(`${t.origin}/login`);
   assert.equal(res.status, 400);
-  assert.match(text, /declined, or your identity is not on the list/);
+  assert.match(text, /You declined this sign-in/);
   assert.equal(t.site.sessions.size, 0);
+  t.close();
+});
+
+// The provider's real error_description strings (vti-oidc-provider, op/authorize.rs), each its own plain message.
+for (const [description, want, startAgain] of [
+  ["the person declined this sign-in", /You declined this sign-in/, true],
+  ["the sign-in did not complete", /did not finish in time|was not approved in time/, true],
+  ["this account is not allowed to sign in", /not on the list for this site/, false],
+]) {
+  test(`provider says "${description}": its own message, not the old catch-all`, async () => {
+    const t = await setup({ decline: { description } });
+    const { res, text } = await t.browse(`${t.origin}/login`);
+    assert.equal(res.status, 400);
+    assert.match(text, want);
+    assert.doesNotMatch(text, /wallet declined|identity is not on the list/i);
+    assert.match(text, /<a class="button" href="\/">Start again<\/a>/);
+    assert.equal(startAgain || !/did not finish/.test(text), true);
+    t.close();
+  });
+}
+
+test("an unknown provider error gets the generic message and its text is never echoed unescaped", async () => {
+  const evil = `<script>alert(1)</script>`;
+  const t = await setup({ decline: { error: "server_error", description: evil } });
+  const { res, text } = await t.browse(`${t.origin}/login`);
+  assert.equal(res.status, 400);
+  assert.match(text, /Sign-in did not complete\. Start again\./);
+  assert.ok(!text.includes(evil) && !text.includes("<script>alert"), "provider text is not in the page");
+  t.close();
+  const u = await setup({ decline: { description: evil } }); // access_denied with an unknown description
+  const r = await u.browse(`${u.origin}/login`);
+  assert.match(r.text, /Sign-in did not complete\. Start again\./);
+  assert.ok(!r.text.includes("<script>alert"));
+  u.close();
+});
+
+test("the demo's own error pages are styled, fit a phone and offer Start again", async () => {
+  const t = await setup();
+  const { text } = await t.browse(`${t.origin}/callback?code=x&state=y`);
+  assert.match(text, /<meta name="viewport" content="width=device-width/);
+  assert.match(text, /<style>/);
+  assert.match(text, /<a class="button" href="\/">Start again<\/a>/);
+  const nf = await t.browse(`${t.origin}/nope`);
+  assert.match(nf.text, /<style>/);
+  assert.match(nf.text, /href="\/">Start again</);
+  t.close();
+});
+
+test("every page sets a same-origin referrer policy, so Chrome sends the real Origin on the logout post", async () => {
+  // Under no-referrer Chrome sends "Origin: null" on a same-origin form POST, and the logout check (which refuses a
+  // literal null) answered 403. Same-origin sends the real Origin to this site and nothing to other sites.
+  const t = await setup();
+  const home = await t.browse(`${t.origin}/`);
+  assert.match(home.text, /<meta name="referrer" content="same-origin">/);
+  const signed = await t.browse(`${t.origin}/login`);
+  assert.match(signed.text, /<meta name="referrer" content="same-origin">/);
+  assert.doesNotMatch(signed.text, /no-referrer/);
+  for (const o of ["null", "http://evil.example"]) {
+    const r = await t.get(`${t.origin}/logout`, { method: "POST", headers: { origin: o } });
+    assert.equal(r.status, 403, `Origin ${o} is refused`);
+  }
+  assert.equal(t.site.sessions.size, 1);
+  t.close();
+});
+
+test("the copy says your VTA, explains the phone once, and never says your wallet declined", async () => {
+  const t = await setup();
+  const home = await t.browse(`${t.origin}/`);
+  assert.match(home.text, /approve on your phone in your wallet app \(it holds your VTA sign-in\)/);
+  const signed = await t.browse(`${t.origin}/login`);
+  assert.match(signed.text, /Log out only ends the school session/);
+  assert.match(signed.text, /when you approved on your phone/);
+  for (const text of [home.text, signed.text]) {
+    assert.doesNotMatch(text, /wallet declined|approved in your wallet/i);
+    assert.equal(/wallet(?! app)/i.test(text.replace(/<style>[\s\S]*?<\/style>/, "")), false, "no bare 'wallet'");
+  }
   t.close();
 });
 

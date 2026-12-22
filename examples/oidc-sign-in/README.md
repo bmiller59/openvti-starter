@@ -1,6 +1,6 @@
 # oidc-sign-in: a "Sign in with your VTA" button on a demo school page
 
-The app side of a wallet sign-in in three small files, with no dependencies (Node 20 or later):
+The app side of a VTA sign-in in three small files, with no dependencies (Node 20 or later):
 
 | File | What it is |
 |---|---|

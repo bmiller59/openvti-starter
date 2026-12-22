@@ -40,7 +40,7 @@ const CLAIM_NOTES = {
   aud: "the app the token is for (this site's client id)",
   exp: "the token's end of life; this site's own session is separate",
   iat: "when it was issued",
-  auth_time: "when you approved in your wallet",
+  auth_time: "when you approved on your phone",
   nonce: "ties the token to the login this browser started",
   sid: "the provider's session id",
   groups: "from the provider's allow list, sent only to apps that ask",
@@ -54,9 +54,27 @@ function shown(name, value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+// The referrer policy is same-origin, not no-referrer, on purpose: under no-referrer Chrome sends "Origin: null" on the
+// logout form's same-origin POST, which sameOrigin() rightly refuses (the Log out button answered 403). Same-origin
+// sends the real Origin to this site only and no referrer to any other site.
+
+/** The provider's `error_description` strings (vti-oidc-provider op/authorize.rs) mapped to plain messages. */
+const DENIED = {
+  "the person declined this sign-in": "You declined this sign-in. Nothing was shared with this site.",
+  "the sign-in did not complete": "The sign-in was not approved in time, or was started again somewhere else. Nothing was shared with this site.",
+  "this account is not allowed to sign in": "Your VTA is not on the list for this site. Ask the school to add you.",
+};
+const GENERIC_FAIL = "Sign-in did not complete. Start again.";
+
+/** A message for an OidcError. Only fixed strings are returned: provider text is looked up, never echoed. */
+function failureMessage(e) {
+  if (e.code === "access_denied" && Object.hasOwn(DENIED, e.message)) return DENIED[e.message];
+  return GENERIC_FAIL;
+}
+
 function page(school, body, title) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>${esc(title)} - ${esc(school)}</title>
+<meta name="referrer" content="same-origin"><title>${esc(title)} - ${esc(school)}</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1b1b1b}
 header{border-bottom:3px solid #7a1f2b;margin-bottom:1.5rem}h1{color:#7a1f2b;margin:.2rem 0}
 a.button,button{display:inline-block;background:#7a1f2b;color:#fff;border:0;border-radius:6px;padding:.7rem 1.1rem;font:inherit;text-decoration:none;cursor:pointer}
@@ -97,18 +115,21 @@ export function createSite(cfg) {
     return s;
   };
 
-  const home = (req, res, error) =>
+  const home = (req, res) =>
     send(
       res,
-      error ? 400 : 200,
+      200,
       page(
         school,
-        `${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
-<p>Apply to ${esc(school)}, or look at your application. Sign in with your VTA: you approve on your phone, and this site never sees a password or your identifier.</p>
+        `<p>Apply to ${esc(school)}, or look at your application. Sign in with your VTA: approve on your phone in your wallet app (it holds your VTA sign-in). This site never sees a password or your identifier.</p>
 <p><a class="button" href="/login">${esc(label)}</a></p>`,
         "Sign in",
       ),
     );
+
+  /** The demo's own error page: styled, phone-sized (see page()), and a way back to the start. */
+  const errorPage = (res, status, message, title = "Sign-in problem") =>
+    send(res, status, page(school, `<p class="err" role="alert">${esc(message)}</p><p><a class="button" href="/">Start again</a></p>`, title));
 
   const signedIn = (req, res) => {
     const s = sessionOf(req);
@@ -125,7 +146,8 @@ export function createSite(cfg) {
 <p>Your subject here is <code data-claim="sub">${esc(s.claims.sub)}</code>. It is pairwise: another app gets another subject for the same person, so apps cannot match their users up.</p>
 <h3>ID token claims</h3><table data-claims>${rows}</table>
 <details><summary>Header and raw token</summary><pre>${esc(JSON.stringify(s.header, null, 2))}</pre><pre style="white-space:pre-wrap;word-break:break-all">${esc(s.idToken)}</pre></details>
-<form method="post" action="/logout"><p><button type="submit">Log out</button></p></form>`,
+<form method="post" action="/logout"><p><button type="submit">Log out</button></p></form>
+<p class="note">Log out only ends the school session. Your VTA's sign-in provider keeps its own session until you choose Not me on its page.</p>`,
         "Signed in",
       ),
     );
@@ -146,7 +168,7 @@ export function createSite(cfg) {
     const url = new URL(req.url, "http://site.invalid");
     try {
       if (cfg.allowedHosts && !cfg.allowedHosts.includes(String(req.headers.host ?? "").replace(/:\d+$/, ""))) {
-        return send(res, 421, page(school, "<p>Not allowed from this host name.</p>", "Not allowed"));
+        return errorPage(res, 421, "Not allowed from this host name.", "Not allowed");
       }
       if (req.method === "GET" && url.pathname === "/") return sessionOf(req) ? redirect(res, "/signed-in") : home(req, res);
       if (req.method === "GET" && url.pathname === "/login") {
@@ -163,7 +185,7 @@ export function createSite(cfg) {
         const clear = cookie("oidc_txn", "", 0);
         if (!entry || entry.exp < Date.now()) {
           res.setHeader("set-cookie", clear);
-          return home(req, res, "That sign-in was not started from this browser, or it took too long. Try again.");
+          return errorPage(res, 400, "That sign-in was not started from this browser, or it took too long.");
         }
         let out;
         try {
@@ -171,8 +193,7 @@ export function createSite(cfg) {
         } catch (e) {
           if (!(e instanceof OidcError)) throw e;
           res.setHeader("set-cookie", clear);
-          const why = e.code === "access_denied" ? "Your wallet declined, or your identity is not on the list for this site." : `Sign-in failed (${e.code}).`;
-          return home(req, res, why);
+          return errorPage(res, 400, failureMessage(e));
         }
         const sid = crypto.randomBytes(24).toString("base64url");
         sessions.set(sid, { ...out, exp: Date.now() + SESSION_SECS * 1000 });
@@ -180,15 +201,15 @@ export function createSite(cfg) {
       }
       if (req.method === "GET" && url.pathname === "/signed-in") return signedIn(req, res);
       if (req.method === "POST" && url.pathname === "/logout") {
-        if (!sameOrigin(req)) return send(res, 403, page(school, "<p>Refused: the request came from another page.</p>", "Refused"));
+        if (!sameOrigin(req)) return errorPage(res, 403, "Refused: the request came from another page.", "Refused");
         const sid = cookieOf(req, "oidc_sid");
         if (sid) sessions.delete(sid);
         return redirect(res, "/", [cookie("oidc_sid", "", 0)]);
       }
-      send(res, 404, page(school, "<p>Not found.</p>", "Not found"));
+      errorPage(res, 404, "Not found.", "Not found");
     } catch (e) {
       console.error("oidc-sign-in:", e?.message ?? e);
-      send(res, 502, page(school, `<p class="err" role="alert">Sign-in is not available right now (the provider could not be reached). Try again later.</p>`, "Unavailable"));
+      errorPage(res, 502, "Sign-in is not available right now (the provider could not be reached). Try again later.", "Unavailable");
     }
   }
 
