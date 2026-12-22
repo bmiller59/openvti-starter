@@ -188,6 +188,10 @@ export function createSite(cfg) {
         if (state) txns.delete(state); // one use
         const clear = cookie("oidc_txn", "", 0);
         if (!entry || entry.exp < Date.now()) {
+          // Back twice from the signed-in page, then Continue: a callback with no login in progress. If this browser is
+          // already signed in there is nothing to finish and nothing is read from the callback (no code is exchanged, the
+          // state is not trusted), so send the person to the page they already have. Anyone else gets the error.
+          if (sessionOf(req)) return redirect(res, "/signed-in", [clear]);
           res.setHeader("set-cookie", clear);
           return errorPage(res, 400, "That sign-in was not started from this browser, or it took too long.");
         }

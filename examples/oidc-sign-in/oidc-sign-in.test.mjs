@@ -328,3 +328,21 @@ test("the signed-in page and the callback are never cached, and Back after Log o
   assert.match(page, /location\.reload\(\)/);
   t.close();
 });
+
+test("Continue after Back, while still signed in, goes to the signed-in page; a stranger still gets the error", async () => {
+  const t = await setup();
+  let res = await t.get(`${t.origin}/login`);
+  res = await t.get(res.headers.get("location"));
+  const cb = res.headers.get("location");
+  assert.equal((await t.get(cb)).status, 302); // signed in, txn cookie spent
+  // The same callback again (Back twice, then Continue): state is unknown now, the session is live.
+  const again = await t.get(cb);
+  assert.equal(again.status, 302);
+  assert.equal(new URL(again.headers.get("location"), t.origin).pathname, "/signed-in");
+  assert.equal(t.site.sessions.size, 1, "no second session was made from the stale code");
+  // No session: still the error, never a redirect.
+  t.jar.clear();
+  const stranger = await t.get(cb);
+  assert.equal(stranger.status, 400);
+  t.close();
+});
