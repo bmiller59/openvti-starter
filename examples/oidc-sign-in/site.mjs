@@ -61,7 +61,7 @@ function shown(name, value) {
 /** The provider's `error_description` strings (vti-oidc-provider op/authorize.rs) mapped to plain messages. */
 const DENIED = {
   "the person declined this sign-in": "You declined this sign-in. Nothing was shared with this site.",
-  "the sign-in did not complete": "The sign-in was not approved in time, or was started again somewhere else. Nothing was shared with this site.",
+  "the sign-in did not complete": "The sign-in was not approved in time, or was started again somewhere else, or your VTA is not on the list for this site. Nothing was shared with this site.",
   "this account is not allowed to sign in": "Your VTA is not on the list for this site. Ask the school to add you.",
 };
 const GENERIC_FAIL = "Sign-in did not complete. Start again.";

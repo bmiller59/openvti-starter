@@ -295,3 +295,16 @@ test("an unreachable provider shows a plain unavailable page", async () => {
   s.close();
   t.close();
 });
+
+// ---- polish 2 (real-Chrome re-check, D6) ----
+
+test("a person not on the allow list (provider: did not complete) is told the list may be the reason, with Start again", async () => {
+  // The real provider refuses a VTA that is not on the list at `prove`, so the resume answers "the sign-in did not complete".
+  const t = await setup({ decline: { description: "the sign-in did not complete" } });
+  const { res, text } = await t.browse(`${t.origin}/login`);
+  assert.equal(res.status, 400);
+  assert.match(text, /not approved in time, or was started again somewhere else/);
+  assert.match(text, /or your VTA is not on the list for this site/);
+  assert.match(text, /<a class="button" href="\/">Start again<\/a>/);
+  t.close();
+});
