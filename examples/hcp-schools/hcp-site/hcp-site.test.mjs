@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { checkAnswer, DEFAULT_MODEL, extractFields, formFields, modelCaller, SYSTEM_PROMPT } from "./model-fill.mjs";
 import { esc, fill, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
-import { clean, createTraceLog, STEP, TRACE_CAP } from "./trace.mjs";
+import { clean, createTraceLog, STEP, TRACE_CAP, traceSidebar } from "./trace.mjs";
 import { createSite, isVtaAddress, requestAllowed, sweepVisits, VISIT_MARKER } from "./server.mjs";
 import {
   createSession,
@@ -999,15 +999,20 @@ test("trace: a one-scan visit logs each step it sees, in order, from the code to
       ["vta", "site", false], // the revocation notice
     ],
   );
-  assert.match(steps[0].tech, new RegExp(`hcp connect --await-vta --label "${SITE_NAME}"`));
-  assert.equal(steps[1].tech, "/vti/flow/vta-ask/0.1");
+  assert.deepEqual([steps[0].label, steps[0].tech], ["Command", "hcp connect --await-vta"]);
+  assert.deepEqual([steps[1].label, steps[1].tech], ["Code flow", "/vti/flow/vta-ask/0.1"]);
   assert.match(steps[3].say, /4-digit number/);
-  assert.equal(steps[3].tech, "hcp/grants/request/0.1");
+  assert.deepEqual([steps[3].label, steps[3].tech], ["Trust Task", "hcp/grants/request/0.1"]);
   assert.match(steps[6].say, /access until \d\d:\d\d UTC, for what it asked to read: Student's full name, Grade entering/);
   assert.match(steps[7].say, new RegExp(DEFAULT_QUESTIONS[0].replace(/[?]/g, "\\?")));
-  assert.equal(steps[7].tech, "hcp/entries/query/0.1");
+  assert.deepEqual([steps[7].label, steps[7].tech], ["Trust Task", "hcp/entries/query/0.1"]);
   assert.match(steps[8].say, /answered with 1 note from your profile/);
-  assert.equal(steps.at(-1).tech, "hcp/grants/revoked/0.1");
+  assert.deepEqual([steps.at(-1).label, steps.at(-1).tech], ["Trust Task", "hcp/grants/revoked/0.1"]);
+  assert.deepEqual([steps[11].label, steps[11].tech], ["Trust Task", "hcp/grants/revoke/0.1"]);
+  assert.deepEqual([steps[5].label, steps[5].tech], ["Trust Task", "task-consent/decision/0.2"]);
+  assert.deepEqual([steps[6].label, steps[6].tech], ["Trust Task", "hcp/grants/request/0.1#response"]);
+  assert.equal(steps[4].tech, undefined, "the vault holding the request has no confirmed name");
+  assert.equal(steps[4].label, undefined);
   const filled = lines.filter((l) => /filled/.test(l.say));
   assert.equal(filled.length, 1, "the form is filled once, and logged once");
   assert.match(filled[0].say, /filled 1 of 3 fields from your notes with an AI model: Student's full name\./);
@@ -1031,7 +1036,8 @@ test("trace: a typed-address visit that is never approved logs the request and t
   assert.match(says[1], /passes it to your phone\. No scan needed\./);
   assert.match(says.at(-1), /^Not connected\. The phone did not approve/);
   assert.ok(!JSON.stringify(log.list()).includes("did:"), "the typed address is not in the log");
-  assert.match(log.list()[0].tech, /--vta-did <your vault's address>/);
+  assert.equal(log.list()[0].label, "Command");
+  assert.match(log.list()[0].tech, /^hcp connect --vta-did <your vault's address>$/);
 });
 
 test("trace: the log keeps the newest lines up to its cap; only its own fields; DIDs and links blanked", () => {
@@ -1099,9 +1105,14 @@ test("trace: on, the page has the sidebar and /trace.json the visit's lines; a n
   assert.deepEqual(lines.map((l) => l.say), ["one scan", STEP.askAgain().say, "typed"], "Ask to read again continues the log");
   assert.ok(sessions[0].trace === sessions[1].trace);
   const page = (await request(site, "GET", "/")).text;
-  assert.match(page, /<aside class="trace" id="trace"/);
+  assert.match(page, /<aside class="trace show-tech" id="trace"/);
   assert.match(page, /What is happening/);
-  assert.match(page, /Show technical names/);
+  assert.match(page, /Hide technical names/, "technical names are shown by default");
+  assert.match(page, /width:640px/);
+  assert.match(page, /\.trace\.closed\{width:56px\}/);
+  assert.match(page, /min-height:150px/);
+  assert.match(page, /opacity:\.6/);
+  assert.match(page, /hcpTraceHideTech/);
   assert.match(page, /Keyring \(your phone\)/);
   assert.match(page, /Your vault \(VTA\)/);
   assert.match(page, /localStorage/);
@@ -1109,6 +1120,53 @@ test("trace: on, the page has the sidebar and /trace.json the visit's lines; a n
   await request(site, "POST", "/reset");
   lines = JSON.parse((await request(site, "GET", "/trace.json")).text).lines;
   assert.deepEqual(lines, [], "Start a new application clears the log");
+});
+
+test("trace: every event has the right technical label, and none for events that send no message", () => {
+  const sample = {
+    start: [{ mode: "one-scan" }, "Command", "hcp connect --await-vta"],
+    startDirect: [{ mode: "direct" }, "Command", "hcp connect --vta-did <your vault's address>"],
+    codeShown: [{}, "Code flow", "/vti/flow/vta-ask/0.1"],
+    phoneSaidYes: [{}, "Keyring message", "keyring/hcp/vta-answer/1.0"],
+    requestSent: [{}, "Trust Task", "hcp/grants/request/0.1"],
+    approvedOnPhone: [{}, "Trust Task", "task-consent/decision/0.2"],
+    granted: [{}, "Trust Task", "hcp/grants/request/0.1#response"],
+    asked: [{ question: "q" }, "Trust Task", "hcp/entries/query/0.1"],
+    answered: [{ count: 1 }, "Trust Task", "hcp/entries/query/0.1#response"],
+    revokedOnPhone: [{}, "Trust Task", "hcp/grants/revoke/0.1"],
+    revoked: [{}, "Trust Task", "hcp/grants/revoked/0.1"],
+    held: [{}, undefined, undefined],
+    formFilled: [{ filled: [], total: 3 }, undefined, undefined],
+    readAgain: [{}, undefined, undefined],
+    stopped: [{}, undefined, undefined],
+    failed: [{}, undefined, undefined],
+    notAsked: [{}, undefined, undefined],
+    askAgain: [{}, undefined, undefined],
+  };
+  for (const [name, [args, label, tech]] of Object.entries(sample)) {
+    const e = clean(STEP[name.replace("Direct", "")](args));
+    assert.equal(e.label, label, `${name} label`);
+    assert.equal(e.tech, tech, `${name} tech`);
+  }
+  assert.equal(clean({ from: "site", say: "x", label: "Trust Task" }).label, undefined, "a label never stands alone");
+});
+
+test("trace: the panel is presentation size, technical text is visible by default, and the toggle can hide it", () => {
+  const { css, html, script } = traceSidebar([]);
+  assert.match(css, /\.trace\{[^}]*width:640px/);
+  assert.match(css, /\.trace li\{[^}]*border:2px solid[^}]*padding:20px 22px;min-height:150px/);
+  assert.match(css, /\.trace \.say\{[^}]*font-size:26px/);
+  assert.match(css, /\.trace \.more\{font-size:20px/);
+  assert.match(css, /\.trace \.tech\{font:16px/);
+  assert.match(css, /\.trace \.th h2\{font:600 22px/);
+  assert.match(css, /\.trace li\.future\{opacity:\.6\}/);
+  assert.match(css, /\.trace \.dot\{width:14px;height:14px/);
+  assert.match(css, /@media \(max-width:760px\)/, "the stacked narrow layout stays");
+  assert.match(html, /class="trace show-tech"/);
+  assert.match(html, />Hide technical names</);
+  assert.match(script, /get\('hcpTraceHideTech'\)!=='1'/, "on unless the viewer turned it off");
+  assert.match(script, /el\('b','tl',l\.label\+':'\)/, "the label is drawn as text before the string");
+  assert.match(css, /\.trace \.tech b\{[^}]*color:var\(--t-label\)/);
 });
 
 test("trace: a line with markup cannot close the sidebar's script; lines are drawn as text", () => {

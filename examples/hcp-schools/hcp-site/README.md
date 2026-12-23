@@ -26,7 +26,7 @@ The site also takes a typed VTA address (a POST of `vta=did:webvh:…` to `/star
 With `SCHOOL_TRACE=1` the page also has a **What is happening** sidebar ([trace.mjs](trace.mjs)): a running log of
 the steps this site sees (the code shown, the number shown, the grant with its expiry and the fields asked for, each
 question and its answer count, the form filled, Revoke, the end), with steps between the phone and the vault inferred
-from the next one and marked "reported by your phone". It is served at `/trace.json`. Off by default.
+from the next one and marked "reported by your phone". It is sized for a projector, shows each step's technical name (labelled Trust Task or Command) unless hidden, and is served at `/trace.json`. Off by default.
 
 ## Run it
 
@@ -99,3 +99,7 @@ node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
 
 The tests use a fake CLI (`testing/fake-cli.mjs`) in a temporary home folder and a fake model. They need no network,
 no key and no packages beyond Node's own.
+
+An optional browser check of the "What is happening" sidebar (size, wrapping, collapse, the technical-names toggle) runs
+the real `server.mjs` with the fake CLI in Chromium. It is not part of `npm test` or CI, and it skips itself when
+`playwright-core` or a browser is missing. How to install and run it: [../README.md](../README.md).

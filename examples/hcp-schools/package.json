@@ -9,7 +9,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test hcp-site/hcp-site.test.mjs"
+    "test": "node --test hcp-site/hcp-site.test.mjs",
+    "test:browser": "node --test hcp-site/trace-browser.e2e.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0"

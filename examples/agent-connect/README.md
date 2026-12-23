@@ -30,7 +30,7 @@ All commands run from the repo root. `npm run agent-connect -- <command>` is `ex
    shows a code ("Send this code to your agent's admin"). Give it to the lab:
    `npm run agent-connect:link -- <code>`. Finish linking in Keyring, then `npm run agent-connect:link -- list`: the newest `admin`
    line is your phone's long-term DID (Keyring swaps the code for it). Agent connect asks for an administrator phone on purpose; this is a shortcut for the lab only.
-3. **Version rule** for the VTA's `[hcp] management_client` line (see [below](#vta-version-note)). The kit's lab is 0.97.0 (`pins.json`): run
+3. **Version rule** for the VTA's `[hcp] management_client` line (see [below](#vta-version-note)). The kit's lab is 0.100.0 (`pins.json`): run
    `npm run agent-connect -- vta-config check`; it must say there is no line (a fresh lab has none). Only on a 0.95.x lab, run
    `npm run agent-connect -- vta-config set <the phone's DID>`.
 4. **Pair.** `npm run agent-connect -- start --granter-did <the phone's DID>`. The script checks the plugin download against the pinned

@@ -6,7 +6,9 @@
  * the buttons pressed). A step that happens between the phone and the vault, out of the site's sight, is shown only
  * when the next thing the site sees implies it, and is marked `reported: true` ("reported by your phone").
  *
- * A line holds plain words and, when the code names one, a technical name (a trust task type or the plugin's command).
+ * A line holds plain words and, when the code names one, a technical name (a trust task type or the plugin's command)
+ * with a `label` saying what kind of name it is ("Trust Task", "Command", "Code flow", "Keyring message"). A step with
+ * no confirmed name has neither.
  * It never holds a value from the person's profile, the notes' text, a DID, a link, a grant id or the match number's
  * digits: counts and field names only. `clean` enforces the shape and blanks anything that looks like an address or a
  * link, as a second guard.
@@ -36,7 +38,10 @@ const scrub = (v) =>
 export function clean(e) {
   const party = (p) => (Object.hasOwn(PARTIES, p) ? p : "site");
   const out = { from: party(e?.from), to: party(e?.to ?? e?.from), say: scrub(e?.say) };
-  if (e?.tech) out.tech = scrub(e.tech);
+  if (e?.tech) {
+    out.tech = scrub(e.tech);
+    if (e?.label) out.label = scrub(e.label);
+  }
   if (e?.more) out.more = scrub(e.more);
   if (e?.reported) out.reported = true;
   return out;
@@ -64,25 +69,30 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /**
  * The words for each step the site sees. Technical names are only those the code confirms: the plugin's command
  * (session.mjs), the one-scan code's flow type and the phone's answer (vta-agent-memory src/connect/hcp/vta_ask.rs),
- * and the HCP trust tasks the CLI sends and receives (src/hcp/uris.rs).
+ * and the HCP trust tasks the CLI sends and receives (src/hcp/uris.rs). `task-consent/decision/0.2` is confirmed only in
+ * a recorded transcript. The vault holding the request, the form fill, read again, stopped, failed and the not-asked
+ * lines send no message the site can name, so they have no technical line.
  */
 export const STEP = {
-  start: ({ mode, label }) =>
+  start: ({ mode }) =>
     mode === "one-scan"
       ? {
           from: "site",
           say: "You pressed Fill with Keyring. The website gets a one-time code ready.",
-          tech: `vta-agent-memory hcp connect --await-vta --label "${label ?? ""}"`,
+          label: "Command",
+          tech: "hcp connect --await-vta",
         }
       : {
           from: "site",
           say: "The website starts a new request to your vault.",
-          tech: "vta-agent-memory hcp connect --vta-did <your vault's address>",
+          label: "Command",
+          tech: "hcp connect --vta-did <your vault's address>",
         },
   codeShown: () => ({
     from: "site",
     to: "phone",
     say: "The website shows a code. Scan it with Keyring.",
+    label: "Code flow",
     tech: "/vti/flow/vta-ask/0.1",
     more: "The code says who is asking and how to reach it. It carries none of your data.",
   }),
@@ -90,6 +100,7 @@ export const STEP = {
     from: "phone",
     to: "site",
     say: "You scanned the code and said yes. Your phone told the website which vault to ask.",
+    label: "Keyring message",
     tech: "keyring/hcp/vta-answer/1.0",
     reported: true,
   }),
@@ -101,6 +112,7 @@ export const STEP = {
         ? "The website sent its request to your vault."
         : "The website sent its request to your vault, which passes it to your phone. No scan needed.") +
       (digits ? ` A ${digits}-digit number is on the page, so you can check it is the same request.` : ""),
+    label: "Trust Task",
     tech: "hcp/grants/request/0.1",
   }),
   held: () => ({
@@ -113,6 +125,8 @@ export const STEP = {
     from: "phone",
     to: "vta",
     say: "You checked the number and approved on your phone.",
+    label: "Trust Task",
+    tech: "task-consent/decision/0.2",
     reported: true,
   }),
   granted: ({ until, fields }) => ({
@@ -121,13 +135,15 @@ export const STEP = {
     say:
       `Your vault gave the website access${hhmm(until) ? ` until ${hhmm(until)}` : ""}` +
       (fields?.length ? `, for what it asked to read: ${fields.join(", ")}.` : "."),
-    tech: "hcp/grants/request/0.1 (answer: a grant)",
+    label: "Trust Task",
+    tech: "hcp/grants/request/0.1#response",
     more: "The website learns only that it may read. Your vault checks the grant on every question.",
   }),
   asked: ({ question }) => ({
     from: "site",
     to: "vta",
     say: `The website asks your vault: “${question}”`,
+    label: "Trust Task",
     tech: "hcp/entries/query/0.1",
   }),
   answered: ({ count, isError }) => ({
@@ -138,7 +154,8 @@ export const STEP = {
       : count
         ? `Your vault answered with ${plural(count, "note")} from your profile.`
         : "Your vault had nothing to share for this question.",
-    tech: "hcp/entries/query/0.1 (answer)",
+    label: "Trust Task",
+    tech: "hcp/entries/query/0.1#response",
     more: "Only what the grant allows. The notes' text is not shown here.",
   }),
   formFilled: ({ filled, total, by }) => ({
@@ -150,11 +167,19 @@ export const STEP = {
     more: "Check each answer before you submit.",
   }),
   readAgain: () => ({ from: "site", say: "You pressed Read my profile again. The website asks the same questions." }),
-  revokedOnPhone: () => ({ from: "phone", to: "vta", say: "You tapped Revoke on your phone.", reported: true }),
+  revokedOnPhone: () => ({
+    from: "phone",
+    to: "vta",
+    say: "You tapped Revoke on your phone.",
+    label: "Trust Task",
+    tech: "hcp/grants/revoke/0.1",
+    reported: true,
+  }),
   revoked: () => ({
     from: "vta",
     to: "site",
     say: "Your vault told the website its access has ended.",
+    label: "Trust Task",
     tech: "hcp/grants/revoked/0.1",
     more: "The website cannot read your profile any more. To read again it has to ask, and you have to approve.",
   }),
@@ -170,37 +195,40 @@ export const STEP = {
 const CSS = `
 .tw{display:flex;align-items:flex-start}
 .tw>main{flex:1;min-width:0}
-.trace{--t-bg:#f6f7f9;--t-panel:#fff;--t-fg:#1c2330;--t-mute:#5d6778;--t-line:#dde1e8;--t-site:#b4491f;--t-site-bg:#fbeee7;--t-phone:#1f6f5c;--t-phone-bg:#e3f3ee;--t-vta:#3d4fb5;--t-vta-bg:#e8ebfa;--t-hl:#fff6d6;
-width:340px;flex:none;position:sticky;top:0;max-height:100vh;display:flex;flex-direction:column;background:var(--t-bg);color:var(--t-fg);border-left:1px solid var(--t-line);font-size:.9rem;transition:width .2s}
-@media (prefers-color-scheme:dark){.trace{--t-bg:#12161d;--t-panel:#1a202a;--t-fg:#e8ecf3;--t-mute:#9aa5b8;--t-line:#2c3544;--t-site:#f0946b;--t-site-bg:#3a2419;--t-phone:#6fd0b4;--t-phone-bg:#16322b;--t-vta:#9aa8ff;--t-vta-bg:#232a52;--t-hl:#3b3516;color-scheme:dark}}
-.trace.closed{width:46px}
-.trace .th{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-bottom:1px solid var(--t-line)}
-.trace .th h2{font:600 .95rem system-ui,sans-serif;margin:0;color:var(--t-fg);white-space:nowrap}
-.trace button{font:inherit;font-size:.8rem;border:1px solid var(--t-line);background:var(--t-panel);color:var(--t-fg);border-radius:6px;padding:3px 8px;cursor:pointer}
+.trace{--t-bg:#f6f7f9;--t-panel:#fff;--t-fg:#1c2330;--t-mute:#5d6778;--t-line:#dde1e8;--t-site:#b4491f;--t-site-bg:#fbeee7;--t-phone:#1f6f5c;--t-phone-bg:#e3f3ee;--t-vta:#3d4fb5;--t-vta-bg:#e8ebfa;--t-hl:#fff6d6;--t-label:#1d4ed8;
+width:640px;flex:none;position:sticky;top:0;max-height:100vh;display:flex;flex-direction:column;background:var(--t-bg);color:var(--t-fg);border-left:1px solid var(--t-line);font-size:1.25rem;transition:width .2s}
+@media (prefers-color-scheme:dark){.trace{--t-bg:#12161d;--t-panel:#1a202a;--t-fg:#e8ecf3;--t-mute:#9aa5b8;--t-line:#2c3544;--t-site:#f0946b;--t-site-bg:#3a2419;--t-phone:#6fd0b4;--t-phone-bg:#16322b;--t-vta:#9aa8ff;--t-vta-bg:#232a52;--t-hl:#3b3516;--t-label:#8fb4ff;color-scheme:dark}}
+.trace.closed{width:56px}
+.trace .th{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--t-line)}
+.trace .th h2{font:600 22px system-ui,sans-serif;margin:0;color:var(--t-fg);white-space:nowrap}
+.trace button{font:inherit;font-size:16px;border:1px solid var(--t-line);background:var(--t-panel);color:var(--t-fg);border-radius:6px;padding:6px 12px;cursor:pointer}
 .trace button:focus-visible{outline:2px solid var(--t-vta);outline-offset:2px}
-.trace .ttech{margin-left:auto;white-space:nowrap;font-size:.75rem}
-.trace .tb{padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto;min-height:0}
-.trace .legend{display:flex;gap:6px;flex-wrap:wrap}
-.trace .chip{font-size:.75rem;padding:2px 8px;border-radius:999px;font-weight:600}
+.trace .ttech{margin-left:auto;white-space:nowrap}
+.trace .tb{padding:16px;display:flex;flex-direction:column;gap:16px;overflow:auto;min-height:0}
+.trace .legend{display:flex;gap:8px;flex-wrap:wrap}
+.trace .chip{font-size:16px;padding:4px 12px;border-radius:999px;font-weight:600}
 .trace .c-site{background:var(--t-site-bg);color:var(--t-site)}.trace .c-phone{background:var(--t-phone-bg);color:var(--t-phone)}.trace .c-vta{background:var(--t-vta-bg);color:var(--t-vta)}
-.trace ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.trace li{border:1px solid var(--t-line);background:var(--t-panel);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.trace ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:16px}
+.trace li{border:2px solid var(--t-line);background:var(--t-panel);border-radius:12px;padding:20px 22px;min-height:150px;justify-content:center;display:flex;flex-direction:column;gap:12px}
 .trace li.on{background:var(--t-hl);border-color:var(--t-fg)}
-.trace .who{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.trace .who time{margin-left:auto;font:.72rem ui-monospace,Menlo,monospace;color:var(--t-mute)}
+.trace li.future{opacity:.6}
+.trace li.empty{min-height:0}
+.trace .who{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.trace .who time{margin-left:auto;font:16px ui-monospace,Menlo,monospace;color:var(--t-mute)}
 .trace .arrow{color:var(--t-mute)}
-.trace .say{font-weight:600}
-.trace .rep{font-size:.75rem;color:var(--t-phone);font-style:italic}
-.trace .tech{font:.75rem ui-monospace,Menlo,monospace;color:var(--t-mute);display:none;overflow-wrap:anywhere}
+.trace .say{font-weight:600;font-size:26px;line-height:1.3}
+.trace .rep{font-size:16px;color:var(--t-phone);font-style:italic}
+.trace .tech{font:16px ui-monospace,Menlo,monospace;color:var(--t-mute);display:none;overflow-wrap:anywhere}
+.trace .tech b{font:600 16px system-ui,sans-serif;color:var(--t-label)}
 .trace.show-tech .tech{display:block}
-.trace .more{font-size:.8rem;color:var(--t-mute);display:none}.trace li.on .more{display:block}
+.trace .more{font-size:20px;line-height:1.4;color:var(--t-mute);display:none}.trace li.on .more{display:block}
 .trace .empty{color:var(--t-mute)}
-.trace .rail{display:none;flex-direction:column;gap:4px;align-items:center;padding:10px 0}
-.trace .dot{width:10px;height:10px;border-radius:50%;background:var(--t-phone)}.trace .dot.now{background:var(--t-site);outline:3px solid var(--t-site-bg)}
-.trace .count{writing-mode:vertical-rl;margin-top:8px;font-size:.75rem;color:var(--t-mute)}
+.trace .rail{display:none;flex-direction:column;gap:8px;align-items:center;padding:12px 0}
+.trace .dot{width:14px;height:14px;border-radius:50%;background:var(--t-phone)}.trace .dot.now{background:var(--t-site);outline:4px solid var(--t-site-bg)}
+.trace .count{writing-mode:vertical-rl;margin-top:8px;font-size:15px;color:var(--t-mute)}
 .trace.closed .tb,.trace.closed .th h2,.trace.closed .ttech{display:none}
 .trace.closed .rail{display:flex}
-.trace.closed .th{padding:10px 6px;justify-content:center}
+.trace.closed .th{padding:12px 6px;justify-content:center}
 @media (max-width:760px){.tw{flex-direction:column;align-items:stretch}.trace,.trace.closed{width:auto;position:static;max-height:none;transition:none;border-left:0;border-top:1px solid var(--t-line)}.trace.closed .rail{flex-direction:row;flex-wrap:wrap;padding:8px 12px}.trace.closed .count{writing-mode:horizontal-tb;margin:0 0 0 8px}.trace.closed .th{justify-content:flex-start}}
 @media (prefers-reduced-motion:reduce){.trace{transition:none}}
 `;
@@ -212,8 +240,8 @@ width:340px;flex:none;position:sticky;top:0;max-height:100vh;display:flex;flex-d
 export function traceSidebar(lines) {
   const data = JSON.stringify(lines ?? []).replace(/</g, "\\u003c");
   const parties = JSON.stringify(PARTIES);
-  const html = `<aside class="trace" id="trace" aria-labelledby="trace-title">
-<div class="th"><button type="button" id="trace-toggle" aria-expanded="true" aria-controls="trace-body" aria-label="Collapse What is happening">❯</button><h2 id="trace-title">What is happening</h2><button type="button" class="ttech" id="trace-tech" aria-pressed="false">Show technical names</button></div>
+  const html = `<aside class="trace show-tech" id="trace" aria-labelledby="trace-title">
+<div class="th"><button type="button" id="trace-toggle" aria-expanded="true" aria-controls="trace-body" aria-label="Collapse What is happening">❯</button><h2 id="trace-title">What is happening</h2><button type="button" class="ttech" id="trace-tech" aria-pressed="true">Hide technical names</button></div>
 <div class="tb" id="trace-body"><div class="legend"><span class="chip c-site">${PARTIES.site}</span><span class="chip c-phone">${PARTIES.phone}</span><span class="chip c-vta">${PARTIES.vta}</span></div>
 <ol id="trace-log" role="log" aria-live="polite" aria-label="Steps so far, newest last"></ol></div>
 <div class="rail" id="trace-rail" aria-hidden="true"></div>
@@ -227,14 +255,14 @@ function el(tag,cls,text){var n=document.createElement(tag);if(cls)n.className=c
 function chip(p){return el('span','chip c-'+p,P[p]||P.site)}
 function clock(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'})}
 function setOpen(open){side.classList.toggle('closed',!open);tog.setAttribute('aria-expanded',String(open));tog.setAttribute('aria-label',open?'Collapse What is happening':'Open What is happening');tog.textContent=open?'❯':'❮';put('hcpTraceOpen',open?'1':'0');if(open){fit();body.scrollTop=body.scrollHeight}}
-function setTech(on){side.classList.toggle('show-tech',on);tech.setAttribute('aria-pressed',String(on));tech.textContent=(on?'Hide':'Show')+' technical names';put('hcpTraceTech',on?'1':'0')}
+function setTech(on){side.classList.toggle('show-tech',on);tech.setAttribute('aria-pressed',String(on));tech.textContent=(on?'Hide':'Show')+' technical names';put('hcpTraceHideTech',on?'0':'1')}
 function draw(){log.textContent='';rail.textContent='';
 if(!lines.length)log.appendChild(el('li','empty','Nothing yet. Press Fill with Keyring to start.'));
 lines.forEach(function(l,i){var last=i===lines.length-1,li=el('li',last?'on':'');if(last)li.setAttribute('aria-current','step');
 var who=el('div','who');who.appendChild(chip(l.from));if(l.to&&l.to!==l.from){who.appendChild(el('span','arrow','→'));who.appendChild(chip(l.to))}
 var t=el('time','',clock(l.at));t.setAttribute('datetime',l.at);who.appendChild(t);li.appendChild(who);
 li.appendChild(el('span','say',l.say));if(l.reported)li.appendChild(el('span','rep','reported by your phone'));
-if(l.tech)li.appendChild(el('span','tech',l.tech));if(l.more)li.appendChild(el('span','more',l.more));log.appendChild(li)});
+if(l.tech){var tc=el('span','tech');if(l.label)tc.appendChild(el('b','tl',l.label+':'));tc.appendChild(document.createTextNode((l.label?' ':'')+l.tech));li.appendChild(tc)}if(l.more)li.appendChild(el('span','more',l.more));log.appendChild(li)});
 lines.slice(-12).forEach(function(l,i,a){rail.appendChild(el('span','dot'+(i===a.length-1?' now':'')))});
 rail.appendChild(el('span','count',lines.length+(lines.length===1?' step':' steps')));
 fit();body.scrollTop=body.scrollHeight}
@@ -243,7 +271,7 @@ function fit(){if(narrow.matches){body.style.maxHeight='';return}var top=Math.ma
 window.addEventListener('scroll',fit,{passive:true});window.addEventListener('resize',fit);
 tog.addEventListener('click',function(){setOpen(side.classList.contains('closed'))});
 tech.addEventListener('click',function(){setTech(!side.classList.contains('show-tech'))});
-setOpen(get('hcpTraceOpen')!=='0');setTech(get('hcpTraceTech')==='1');draw();
+setOpen(get('hcpTraceOpen')!=='0');setTech(get('hcpTraceHideTech')!=='1');draw();
 function key(a){return a.length+':'+(a.length?a[a.length-1].seq:0)}
 setInterval(function(){fetch('/trace.json').then(function(r){return r.json()}).then(function(n){var a=n.lines||[];if(key(a)!==key(lines)){lines=a;draw()}}).catch(function(){})},2000);})();
 </script>`;

@@ -21,6 +21,9 @@ services:
     environment:
       # Lets the VTA resolve its own did:webvh on a loopback host. Dev only.
       VTA_ALLOW_PRIVATE_ENDPOINTS: "${VTA_ALLOW_PRIVATE_ENDPOINTS:-1}"
+      # VTA 0.98.0+ always encrypts its store and refuses a plaintext or inlined seed at setup and boot (VTI-OPR-011)
+      # unless this development opt-in is set. This kit's seed is a plaintext file on the volume. Dev only.
+      VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND: "1"
       VTA_PORT: "${VTA_PORT:-8100}"
       # MODE=tunnel only (empty = local mode): the VTA's public host and the mediator it uses.
       PUBLIC_HOST: "${VTA_PUBLIC_HOST:-}"
