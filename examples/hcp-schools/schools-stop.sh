@@ -2,8 +2,14 @@
 # Stop the sites schools-start.sh started: SIGTERM, so each stops its CLI and removes its visit folders. Safe to run twice.
 # A pid file is only trusted when the process is a hcp-site server.mjs on that school's port; otherwise nothing is killed.
 S="$(cd "$(dirname "$0")" && pwd)"
+# Each school's port. A function, not `declare -A`: macOS ships bash 3.2, which has no associative arrays.
 # lincoln: the first school's name before it became Round Rock, so a site started under that name still stops.
-declare -A PORT=([roundrock]=8788 [lincoln]=8788 [riverside]=8789)
+port_of() {
+  case "$1" in
+    riverside) echo 8789 ;;
+    *) echo 8788 ;; # roundrock, lincoln
+  esac
+}
 
 # Succeeds when $1 is a running `node server.mjs` for port $2.
 is_site() {
@@ -25,7 +31,7 @@ for n in roundrock lincoln riverside; do
   pid="$(cat "$f")"
   if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
     echo "schools-stop: $n is not running"
-  elif ! is_site "$pid" "${PORT[$n]}"; then
+  elif ! is_site "$pid" "$(port_of "$n")"; then
     echo "schools-stop: pid $pid ($n) is not this example's site, or cannot be identified here; left alone. Stop it by hand." >&2
     continue # keep the pid file: nothing was done
   else
