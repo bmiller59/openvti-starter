@@ -3,6 +3,6 @@
 # To move to another release: change PLUGIN_VERSION and the two sha256 lines together. Building with
 # --build-arg PLUGIN_VERSION=<tag> (or PLUGIN_REPO) uses another release instead; its sum is then read from that release's own SHA256SUMS.
 PLUGIN_REPO=albertoleon7794/vta-agent-memory
-PLUGIN_VERSION=v0.8.4-fork.14
-SHA256_aarch64-unknown-linux-gnu=bf5e9996236f2086635b1e4c1c7dc6de43ded01fd1a60d64202e15ba2c013e21
-SHA256_x86_64-unknown-linux-gnu=c89e37ad6df6585bfcf1e44c529c92f3a6ff5e18222b18ab86a04df3b9bb0e0d
+PLUGIN_VERSION=v0.8.4-fork.18
+SHA256_aarch64-unknown-linux-gnu=5535a5ff099c3f0c03c5c8921fb1d47d110ef2486d91ac55f8800ef60838ac46
+SHA256_x86_64-unknown-linux-gnu=e11de9e8024875e04ae7947f88f3e0bbc68a12aad78d68ed126d40b274f350ef
