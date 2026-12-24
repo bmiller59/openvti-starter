@@ -18,9 +18,10 @@ export interface ImagesPin {
   vtc: { digest: string | null };
   mediator: { digest: string | null };
 }
+export interface OidcProviderPin { image: string; binary: string; ref: string; version: string; note: string }
 export interface Pins {
   updated: string;
-  vti: { repo: string; vta: ImagePin; vtc: ImagePin; pinnedOn: string; why: string; note: string };
+  vti: { repo: string; vta: ImagePin; vtc: ImagePin; oidcProvider?: OidcProviderPin; pinnedOn: string; why: string; note: string };
   messaging: {
     mediator: MediatorPin;
     redis: { image: string; tag: string };

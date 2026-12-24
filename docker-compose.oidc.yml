@@ -1,0 +1,32 @@
+# OPT-IN: the OIDC provider ("Sign in with your VTA"), beside the VTA. Not used by `npm run up`; `npm run oidc:up` merges
+# this file over docker-compose.yml. See docs/two-use-cases.md. DEV ONLY (plaintext secrets, http, no real DNS name).
+#
+# Like the VTC, the provider shares the VTA's network namespace, so the VTA's loopback DID host (localhost:8100) resolves
+# during setup. The provider's port is therefore published on the vta service.
+services:
+  vta:
+    ports:
+      - "127.0.0.1:${OIDC_PORT:-18443}:${OIDC_PORT:-18443}"
+  oidc-provider:
+    profiles: ["oidc"]
+    image: ${OIDC_PROVIDER_IMAGE:-oidc-provider:local}
+    network_mode: "service:vta"
+    depends_on:
+      vta:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/oidc-provider-entrypoint.sh"]
+    command: []
+    user: "1000"
+    environment:
+      VTA_ALLOW_PRIVATE_ENDPOINTS: "${VTA_ALLOW_PRIVATE_ENDPOINTS:-1}"
+      VTA_PORT: "${VTA_PORT:-8100}"
+      OIDC_PORT: "${OIDC_PORT:-18443}"
+      # The issuer's DNS name. The provider requires https and no port; nothing resolves it here (the stand-in sets Host).
+      OIDC_ISSUER_HOST: "${OIDC_ISSUER_HOST:-oidc-lab.test}"
+      # Comma-separated DIDs allowed to sign in (the stand-in wallet's persona); `npm run oidc:up` sets it.
+      OIDC_ALLOW_DIDS: "${OIDC_ALLOW_DIDS:-}"
+    volumes:
+      - oidc-data:/var/lib/oidc
+      - ./oidc-provider-entrypoint.sh:/oidc-provider-entrypoint.sh:ro
+volumes:
+  oidc-data:

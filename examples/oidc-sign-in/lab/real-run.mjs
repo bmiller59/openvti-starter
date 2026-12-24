@@ -1,5 +1,5 @@
 // The demo site against a RUNNING real `vti-oidc-provider serve`, with the VTI lab's stand-in wallet and browser.
-//   VTI_OIDC_LAB=<vti checkout>/vti-oidc-provider/lab/node node real-run.mjs <lab-env.json>
+//   node real-run.mjs <lab-env.json>   (VTI_OIDC_LAB overrides the vendored lab/vti-lab/node)
 // <lab-env.json> is what the VTI lab's `lab.sh up` writes. The provider's issuer is https://<name>, served here as plain
 // http on a loopback port, so the site's calls to the provider go through the lab's transport (Host header set).
 // Real: the provider (HTTP, config, allow list, keys), this site's OIDC code, the page script. Stand-in: the wallet (a
@@ -11,9 +11,9 @@ import { pathToFileURL } from "node:url";
 import { createSite } from "../site.mjs";
 import { OidcRp } from "../oidc-rp.mjs";
 
-const labDir = process.env.VTI_OIDC_LAB;
-if (!labDir || !process.argv[2]) {
-  console.error("usage: VTI_OIDC_LAB=<vti>/vti-oidc-provider/lab/node node real-run.mjs <lab-env.json>");
+const labDir = process.env.VTI_OIDC_LAB ?? path.join(path.dirname(new URL(import.meta.url).pathname), "vti-lab", "node");
+if (!process.argv[2]) {
+  console.error("usage: node real-run.mjs <lab-env.json>");
   process.exit(2);
 }
 const lab = (f) => import(pathToFileURL(path.join(labDir, f)));

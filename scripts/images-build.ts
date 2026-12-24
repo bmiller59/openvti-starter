@@ -47,7 +47,7 @@ if (limitFlags.error) die(limitFlags.error);
 const flags = parseModeFlags(limitFlags.rest);
 if (flags.error) die(flags.error);
 const { which, clone } = parseBuildArgs(flags.rest);
-if (!["vta", "vtc", "mediator", "all", "needed"].includes(which)) die("usage: npm run images:build [vta|vtc|mediator|all|needed] [--clone] [--memory 8g] [--cpus 4] [--no-limits] [--force]   (npm run setup = needed; mode flags --local/--tunnel/--no-vtc apply to `needed`)");
+if (!["vta", "vtc", "mediator", "oidc-provider", "all", "needed"].includes(which)) die("usage: npm run images:build [vta|vtc|mediator|oidc-provider|all|needed] [--clone] [--memory 8g] [--cpus 4] [--no-limits] [--force]   (npm run setup = needed; mode flags --local/--tunnel/--no-vtc apply to `needed`)");
 if (flags.mode) process.env.MODE = flags.mode;
 if (flags.vtc !== undefined) process.env.WITH_VTC = flags.vtc ? "1" : "0";
 const vti = pins().vti;
@@ -163,8 +163,44 @@ async function buildOne(name: "vta" | "vtc"): Promise<void> {
   }
 }
 
+/** The opt-in OIDC provider image (compose profile `oidc`, docs/two-use-cases.md): never part of all/needed. Built from vti.oidcProvider.ref. */
+async function buildOidcProvider(): Promise<void> {
+  const o = vti.oidcProvider;
+  if (!o) die("pins.json has no vti.oidcProvider pin.");
+  const short = o.ref.slice(0, 8);
+  let ctx = repo, tmp = "";
+  if (!local) {
+    await ensureCheckout(o.ref, `oidc-provider ${short}`);
+    tmp = trackedTempDir(process.env.TMPDIR ?? tmpdir(), "vti-");
+    sh("sh", ["-c", `git -C '${repo}' archive ${o.ref} | tar -x -C '${tmp}'`]);
+    ctx = tmp;
+  }
+  try {
+    const tags = local ? [`${o.image}:local`] : localRefs({ name: o.image, version: o.version, ref: o.ref }, { local: true });
+    const file = resolve("docker/oidc-provider.Dockerfile");
+    guardTags(tags);
+    console.log(`building ${tags.join(", ")} from ${local ? `${repo} (working tree)` : `${vti.repo} @ ${o.ref}`}`);
+    const labels = labelArgs({
+      "org.buildathon.upstream-source": vti.repo, "org.buildathon.pinned-ref": local ? "local" : o.ref, "org.buildathon.oidc-provider-ref": local ? "local" : o.ref,
+      "org.buildathon.dockerfile-sha256": sha256(file), "org.buildathon.build-origin": "local",
+    });
+    await dockerBuild(["-f", file, "--build-arg", `VTI_REF=${local ? "local" : o.ref}`, ...labels, ...tags.flatMap((t) => ["-t", t]), ctx]);
+  } finally {
+    if (tmp) removeTempDir(tmp);
+  }
+}
+
 const mode = flags.mode ?? modeInfo().mode;
 let plan: ImageKind[];
+if (which === "oidc-provider") {
+  try { limits = limitsFromEnv({ BUILD_MEMORY: env("BUILD_MEMORY"), BUILD_CPUS: env("BUILD_CPUS"), BUILD_LIMITS: env("BUILD_LIMITS"), ...limitFlags.env }, effectiveCores(res), res, ["vtc"]); } catch (e) { die((e as Error).message); }
+  console.log(limitsNote(limits) + (engine === "docker" ? "" : `  [engine: ${engine}]`));
+  if (limits && engine === "docker") { const err = ensureBuilder(limits); if (err) die(err); }
+  const t0 = Date.now();
+  await buildOidcProvider();
+  console.log(`oidc-provider: built in ${formatElapsed(Date.now() - t0)}`);
+  process.exit(0);
+}
 if (which === "needed") {
   if (mode === "farm") { console.log("MODE=farm runs no local images: nothing to build."); process.exit(0); }
   plan = imagesToBuild(mode, vtcChoice().on, imageSpecs(pins()), (ref) => realDocker.has(ref));
