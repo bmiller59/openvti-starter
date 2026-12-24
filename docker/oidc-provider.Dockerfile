@@ -15,9 +15,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends clang cmake lib
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY . .
+# Optional: `--build-arg CARGO_BUILD_JOBS=2` on a machine with little RAM (the default is every core).
+ARG CARGO_BUILD_JOBS=
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=oidc-cargo-registry \
     --mount=type=cache,target=/build/target,id=oidc-cargo-target,sharing=locked \
-    cargo build --release --locked --package vti-oidc-provider \
+    ${CARGO_BUILD_JOBS:+CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS }cargo build --release --locked --package vti-oidc-provider \
     && cp target/release/vti-oidc-provider /build/provider-bin
 
 FROM debian:bookworm-slim
