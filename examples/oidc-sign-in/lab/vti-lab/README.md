@@ -1,6 +1,6 @@
 # Vendored from the VTI repository: the OIDC provider lab's stand-in wallet and browser
 
-Copied unchanged from `OpenVTC/verifiable-trust-infrastructure` at commit `30c92508b3189d0087cbfef9625d80bfd0169e59`
+Copied unchanged from `OpenVTC/verifiable-trust-infrastructure` at commit `e9d91767a2827b0f4a6131799aaafee7ca8a45be` (the lab and web files are byte-identical to those at 30c92508b, the merge of #3449; the commit between them only fixes a Cargo.toml)
 (Apache-2.0, the same licence as this repository):
 
 | Here | There |
