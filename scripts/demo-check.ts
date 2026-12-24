@@ -5,7 +5,7 @@
 // What it proves and what is a stand-in: docs/two-use-cases.md. Nothing here touches a phone or a real browser.
 import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { VtaClient } from "@starter/vta-client";
 import { LOCAL_VTA_URL, loadAdmin } from "./env.js";
 
@@ -33,7 +33,8 @@ try {
 }
 
 // 2. OIDC sign-in with the scripted stand-in wallet, against the real provider
-if (!existsSync(OIDC_ENV)) {
+const oidcPort = existsSync(OIDC_ENV) ? JSON.parse(readFileSync(OIDC_ENV, "utf8")).port : 0;
+if (!oidcPort || spawnSync("curl", ["-fsS", "-m", "5", "-o", "/dev/null", `http://127.0.0.1:${oidcPort}/health`]).status !== 0) {
   add("oidc", "OIDC sign-in end to end (stand-in wallet, real provider)", "not run", "the provider is not up. Run: npm run oidc:up   (needs the image: npm run images:build oidc-provider)");
 } else {
   const r = spawnSync("node", ["examples/oidc-sign-in/lab/real-run.mjs", OIDC_ENV], { encoding: "utf8", timeout: 180_000 });

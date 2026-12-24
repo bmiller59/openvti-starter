@@ -5,7 +5,7 @@
 // The provider image is built by `npm run images:build oidc-provider` (docs/two-use-cases.md). Never part of `npm run up`.
 import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { VtaClient } from "@starter/vta-client";
@@ -24,6 +24,7 @@ const dc = (args: string[], extra: NodeJS.ProcessEnv = {}) =>
 
 if (process.argv[2] === "down") {
   const r = dc(["rm", "-sf", "oidc-provider"]);
+  rmSync(OIDC_ENV_FILE, { force: true });
   console.log(r.status === 0 ? "the OIDC provider is stopped and removed with its data (the VTA is untouched)." : `docker compose said:\n${r.stderr}`);
   process.exit(r.status === 0 ? 0 : 1);
 }

@@ -55,12 +55,13 @@ with `npm run images:export` / `images:import` (`docker save` / `docker load`; [
 
 ## What is pinned now
 
-One ref since 2026-12-09: the VTA is `vta-service-v0.100.0` and the VTC is `vtc-service-v0.47.0`, both cut from commit `0faeda7d` (between 2026-12-06 and 2026-12-09 the VTA was at 0.97.0 `6d37d169` and the VTC at 0.43.0 `2c5ecbc1`, two refs, so the VTA fields had been edited by hand):
+One ref since 2026-12-24: the VTA is `vta-service-v0.111.0` and the VTC is `vtc-service-v0.58.0`, both cut from commit `34414d8f` (before that `0faeda7d`, 0.100.0 / 0.47.0) (between 2026-12-06 and 2026-12-09 the VTA was at 0.97.0 `6d37d169` and the VTC at 0.43.0 `2c5ecbc1`, two refs, so the VTA fields had been edited by hand):
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.100.0` | `0faeda7d` | Advanced from 0.97.0 on 2026-12-09 with `pins:update`. Verified: `pins:verify` passed in MODE=local on locally built images (PINS_LOG.md); not MODE=tunnel, not `farm:*`, no phone. From 0.98.0 the store is always encrypted and a plaintext or inlined seed is refused at setup and boot unless `VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1` (VTI-OPR-011), so `docker-compose.yml` sets it for the lab VTA (dev only). Every task version this kit and the agent plugin use is still served (`hcp/entries/*`, `hcp/export/*`, `hcp/management-client/*`, `rooms/records/*`, `rooms/keys/*`); `rooms/keys/present/0.3` is not in this release. Not published yet: `images.available` is `false` until `images.yml` runs for this pin. |
-| `vtc` | `vtc-service-v0.47.0` | `0faeda7d` | The VTC cut from the same release commit as the VTA (was 0.43.0). Gated in MODE=local only. |
+| `vta` | `vta-service-v0.111.0` | `34414d8f` | Advanced from 0.100.0 on 2026-12-24 with `pins:update`: the first pin that serves `provision/integration` 0.5, which the OIDC provider's setup needs (0.100.0 serves 0.3). Verified by hand with the `pins:verify` steps in MODE=local on locally built images (PINS_LOG.md); not MODE=tunnel, not `farm:*`, no phone. Images not published yet (`images.available` is `false`). |
+| `vtc` | `vtc-service-v0.58.0` | `34414d8f` | The VTC cut from the same release commit as the VTA. A local VTC must set `key_assurance_level = 1` (level 2 needs a mediator): done in `vtc-entrypoint.sh`. Gated in MODE=local only. |
+| `oidc-provider` (opt-in) | VTI commit | `e9d91767a` | No release tag exists (the crate is `publish = false`). The merge of #3449 (`30c92508b`) does not build with `--locked`; #3491 fixed that. Built by `npm run images:build oidc-provider`, never by `setup`/`all`. See [two-use-cases.md](two-use-cases.md). |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:
 

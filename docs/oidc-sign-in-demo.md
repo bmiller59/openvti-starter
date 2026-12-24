@@ -7,30 +7,25 @@ The demo is a school page with a **Sign in with your VTA** button. It does a sta
 VTA's OIDC provider, shows the ID token's claims (`sub`, the pairwise subject, `iss`, `aud`, times) on a signed-in page, and
 has a logout.
 
-## Read this first: the pinned VTA image has no OIDC provider
+## Read this first: how the provider runs in this repository (updated 2026-12-24)
 
-The OIDC provider is a crate of its own, `vti-oidc-provider`, in the VTI repository's draft PR #3449 (branch
-`feat/oidc-provider`). It is **not in any released image**, and `pins.json` (`vta:0.100.0-0faeda7d`) does not contain it:
+**Start with [two-use-cases.md](two-use-cases.md): `npm run up`, `npm run oidc:up`, `npm run demo:check` run this demo end to end on the starter's own stack.**
 
-- There is no provider image or Dockerfile in the VTI repository. The provider is a separate binary run next to a VTA (it
-  holds no VTA credential; the VTA only provisions its DID once, at `setup`).
-- The pinned VTA image **cannot provision it**. The provider's `setup` dispatches `provision/integration` 0.5; the pinned
-  image serves 0.3, and `setup --from` stops with a version-skew error (finding F2 in the VTI lab results,
-  `docs/05-design-notes/oidc-provider-lab-results.md`). So `npm run up` and the starter's own VTA cannot host this demo yet.
-- Nothing here changes `pins.json` and no image is built. When a VTA release that serves 0.5 is pinned (in this repository:
-  `npm run pins:update`, then `npm run pins:verify`, see [PINS.md](PINS.md)), the lab's VTA step can use the starter's
-  container instead of a built binary; nothing else in the demo changes.
+The OIDC provider is a crate of its own, `vti-oidc-provider` (VTI PR #3449, on VTI main since `30c92508b`). It is not part of the VTA image: it is a
+separate binary run next to a VTA, and it holds no VTA credential (the VTA only provisions its DID once, at `setup`).
 
-So the demo runs the way the VTI repository's own lab runs the provider: **a `vta` binary and a `vti-oidc-provider` binary
-built from the VTI branch, run as host processes** (rootless, no container, no image). The starter's Docker stack is not
-needed for the sign-in; it is needed only for the HCP pieces (below).
+- Since the pin moved to `vta-service-v0.111.0` (`pins.json`), the VTA serves `provision/integration` 0.5, so the provider's `setup` works against
+  the starter's own VTA container. The old pin (0.100.0) served 0.3 and `setup --from` stopped with a version-skew error (finding F2 in the VTI lab results).
+- The provider has an image and a Dockerfile **here** ([`docker/oidc-provider.Dockerfile`](../docker/oidc-provider.Dockerfile), pin `vti.oidcProvider`, built by
+  `npm run images:build oidc-provider`), run by the opt-in compose override `docker-compose.oidc.yml`. VTI itself still has no provider image or Dockerfile.
+- The section "B. Against the real provider (the lab run)" below is the earlier route with host binaries built from the VTI branch; it still works and needs no Docker.
 
 ## What each piece is, real or not
 
 | Piece | In the run below | Real? |
 |---|---|---|
 | The provider (`vti-oidc-provider serve`: HTTP, config, allow list, keys, ID-token signing) | the real process | yes |
-| The VTA that provisions the provider's DID | `vta` built from the same VTI branch, host process | yes (not the starter's pinned image) |
+| The VTA that provisions the provider's DID | the starter's VTA container (`npm run up`); in route B a `vta` host binary | yes |
 | This demo page and its OIDC code | the real code | yes |
 | The wallet that approves | a scripted did:key stand-in from the VTI lab (`oob.mjs`) | **no** |
 | The browser | the provider's real page script run under Node, a cookie jar | partly |
@@ -103,9 +98,8 @@ the sign-in was not approved in time (that message also says your VTA may not be
 ## C. The other kit pieces
 
 The HCP connect (a school asking the person's VTA to read part of their profile, with the person's approval) is not repeated
-here. It is on the branch `feat/hcp-step5-native-sites` (worktree `openvti-starter-worktrees/hcp-step5`; local, not published
-by this branch): `examples/hcp-schools` calls the developer kit's TypeScript library by a `file:` dependency, and its
-run-book and assumptions are in that branch (`docs/hcp-step-5-run-book.md` and the assumptions file dated 2026-12-19).
+here (see [two-use-cases.md](two-use-cases.md)). `examples/hcp-schools` calls the developer kit's TypeScript library by a `file:` dependency on a sibling
+clone (`../vta-developer-kit`); its run-book and assumptions are `docs/hcp-step-5-run-book.md` and the assumptions file dated 2026-12-19.
 The kit's sign-in crate (`vta-kit-signin`) is a different login: it signs a person in over the kit's own flow, not over OIDC,
 and is not used by this demo. To combine them, mount this demo's four routes in the step-5 site's server (README in the example).
 
