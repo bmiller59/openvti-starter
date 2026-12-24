@@ -58,11 +58,21 @@ ok      hcp-site       the HCP school sites' tests on the developer kit library 
 5 ok, 0 failed, 0 not run.
 ```
 
+Until you have done section 3a, the last row says `not run` (and the total is `4 ok, 0 failed, 1 not run`, exit code 0).
 A check that cannot run says `not run` with the reason and the command that fixes it (no provider: `npm run oidc:up`; no kit: section 3a).
 Exit code: 0 something ran and nothing failed, 1 something failed, 2 nothing could run. It also writes `.vta/demo-check.json`.
 
+**If a port is already in use.** The stack publishes 8100 (VTA), 8200 (VTC) and, with the provider, 18443 on 127.0.0.1; `npm run up` stops with a `FAIL Port ... already in use`
+line if one is taken. `WITH_VTC=0` alone does **not** free 8200 (the VTC's port is published by the VTA container). Move it, and keep the same two variables in the
+shell for `up`, `oidc:up` and `down` (the compose files read them each time):
+
+```sh
+export WITH_VTC=0 VTC_PORT=8201     # only if 8200 is taken by another program; the VTC is then not started
+```
+
 Stop: `npm run oidc:down` (removes the provider and its state; the VTA stays), then `npm run down`. Run `npm run oidc:up` **after**
-`npm run up`: `up` recreates the VTA without the provider's port.
+`npm run up`: `up` recreates the VTA without the provider's port. To start from nothing (volumes, `.vta/`, the keys in `.env`): `npm run oidc:down`, then `npm run reset`
+(no prompt; `reset` does not know the provider container). After `oidc:down`, `demo:check` shows the `oidc` row as `not run` with the command that fixes it.
 
 ## 2. Use case 1: Sign in with your VTA
 
@@ -102,6 +112,8 @@ npm run demo:check                                                            # 
 
 **3b. The kit against a real VTA and a real mediator, with a stand-in wallet (no phone).** The kit repository has its own lab. It uses this
 repository's images (it never builds or pulls) and brings up its own stack (VTA, mediator, redis, a Caddy front with its own CA):
+
+Stop the provider first (`npm run oidc:down`): the lab's Caddy front uses port 18443, the provider's port.
 
 ```sh
 npm run images:build mediator                       # once; the lab needs mediator:0.57.0-f00e34d5 (or: IMAGES=registry npm run images:pull mediator)
