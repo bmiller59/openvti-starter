@@ -78,8 +78,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    # Build mode: images:build 90 min cap + up 15 + e2e 20 + cooldown 1.5 + test:roles 15 + hello 5, plus setup. Pull mode finishes in well under an hour.
-    timeout-minutes: 170
+    # Build mode: images:build 120 min cap (the 2026-12-24 run needed 95 min for the VTA 0.111.0 and VTC 0.58.0 on this runner) + up 15 + e2e 20 + cooldown 1.5 + test:roles 15 + hello 5, plus setup. Pull mode finishes in well under an hour.
+    timeout-minutes: 200
     permissions:
       contents: read
       packages: read

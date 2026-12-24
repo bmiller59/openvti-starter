@@ -178,3 +178,5 @@ Each pin bump builds new images and leaves the old ones (about 180-200 MB each) 
 **Known gap: base images.** The Dockerfiles' base images (the Rust and runtime stages, in `docker/*.Dockerfile` and the VTI Dockerfile they build from) are not pinned by digest and are not covered by `pins.json` or `pins:update`. A rebuild can pick up a newer base image. Pin them by digest if you need bit-for-bit rebuilds.
 
 Pins are what was last validated, advance deliberately and say why.
+
+- **Gate build budget (2026-12-24).** In build mode the gate's `images:build` step now has a 120 minute cap, and the job 200 minutes. The first run for the VTA 0.111.0 and VTC 0.58.0 built both images on the hosted 4-vCPU runner in 95 minutes (VTA about 61, VTC about 34), which was over the old 90 minute cap; the builds themselves succeeded.

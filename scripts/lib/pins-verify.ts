@@ -53,7 +53,7 @@ export function gateSteps(opts: { images?: ImagesSource; cooldownSecs?: number }
         npm("verify:vta", ["images:verify", "--", "vta"], 5 * MIN),
         npm("verify:vtc", ["images:verify", "--", "vtc"], 5 * MIN),
       ]
-    : [npm("images:build", ["images:build", "--", "all"], 90 * MIN)];
+    : [npm("images:build", ["images:build", "--", "all"], 120 * MIN)];
   return [
     ...images,
     npm("up", ["up"], 15 * MIN, { WITH_VTC: "1" }),
