@@ -179,6 +179,7 @@ context        = "${i.context}"
 setup_key_file = "${i.keyFile}"
 provision_transport = "rest"
 single_admin_mode = true
+key_assurance_level = 1
 
 [secrets]
 backend = "plaintext"

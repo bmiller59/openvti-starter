@@ -44,7 +44,10 @@ mediator_url = \"https://$MEDIATOR_HOST\"
 else
   BASE_URL="http://localhost:$PORT"
   MESSAGING_TOML=""
+  # vtc 0.58 defaults to key assurance level 2, which signs through the VTA over a mediator; a local VTC has none.
+  ASSURANCE_TOML="key_assurance_level = 1"
 fi
+ASSURANCE_TOML="${ASSURANCE_TOML:-}"
 
 if [ ! -f "$CONFIG" ]; then
   [ -f "$KEY" ] || vtc setup --setup-key-out "$KEY" --context "$CTX"
@@ -63,6 +66,7 @@ context        = "$CTX"
 setup_key_file = "$KEY"
 provision_transport = "rest"
 single_admin_mode = true
+$ASSURANCE_TOML
 $MESSAGING_TOML
 [secrets]
 backend = "plaintext"
