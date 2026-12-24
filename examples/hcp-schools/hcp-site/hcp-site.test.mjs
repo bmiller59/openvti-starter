@@ -1,5 +1,6 @@
 // node --test examples/hcp-schools/hcp-site/hcp-site.test.mjs
-// The demo school site with a fake CLI (testing/fake-cli.mjs) in a temporary home folder: no network, no real state.
+// The demo school site's page, form fill, trace log, request handling and routes, without a library or a network.
+// The visit itself, on the developer kit's library and its fake VTA, is native.test.mjs.
 // The model that fills the form is a fake too; with no key set, the site never loads the SDK or calls out.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -13,15 +14,7 @@ import { checkAnswer, DEFAULT_MODEL, extractFields, formFields, modelCaller, SYS
 import { esc, fill, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
 import { clean, createTraceLog, STEP, TRACE_CAP, traceSidebar } from "./trace.mjs";
-import { createSite, isVtaAddress, requestAllowed, sweepVisits, VISIT_MARKER } from "./server.mjs";
-import {
-  createSession,
-  DEFAULT_QUESTIONS,
-  EXIT_DECLINED,
-  EXIT_NO_ANSWER,
-  failureFrom,
-  pluginHasIdentityStore,
-} from "./session.mjs";
+import { createSite, isVtaAddress, requestAllowed, schoolRequest } from "./server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // A key in the shell that runs the tests must not reach a real model: every visit here uses the rules or a fake.
@@ -40,39 +33,9 @@ function schoolEnv(t, values = {}) {
     }
   });
 }
-const fake = path.join(here, "testing", "fake-cli.mjs");
 
 /** A visit on the fake CLI, in a temporary home; `env` sets the fake's mode, `opts` more of createSession's. */
-function fakeVisit(t, env = {}, opts = {}) {
-  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  const run = (_cmd, args, opts) => spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
-  const s = createSession({ plugin: "vta-agent-memory", vtaDid: "did:example:test-vta", home, spawn: run, pollMs: 20, ...opts });
-  t.after(() => s.stop());
-  // after() hooks run in order: stop the CLI first, then remove its home (retrying if it wrote late).
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
-  return s;
-}
-
 /** A one-scan visit on the fake CLI (`--await-vta`); `seen` collects the arguments it was started with. */
-function oneScanVisit(t, env = {}, seen = []) {
-  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  const run = (_cmd, args, opts) => {
-    seen.push(args);
-    return spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
-  };
-  const s = createSession({
-    plugin: "vta-agent-memory",
-    mediatorDid: "did:example:test-mediator",
-    label: SITE_NAME,
-    home,
-    spawn: run,
-    pollMs: 20,
-  });
-  t.after(() => s.stop());
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
-  return s;
-}
-
 /** Wait until `test(snapshot)` holds, or fail after `ms`. */
 async function until(session, ok, ms = 15000) {
   const end = Date.now() + ms;
@@ -133,63 +96,6 @@ test("page: every state says demo school, made-up data, with the fictional opera
   assert.equal(esc(`a<"&'>`), "a&lt;&quot;&amp;&#39;&gt;");
 });
 
-test("failureFrom: the CLI's own refusal, else why it stopped", () => {
-  assert.equal(failureFrom("Not approved (permissionDenied): permission denied", 1).code, "permissionDenied");
-  assert.equal(failureFrom("", 3).code, "stopped");
-});
-
-test("visit: link and number shown, approved, both questions read, then revoked; a later question is not asked", async (t) => {
-  const s = fakeVisit(t, { FAKE_HCP_APPROVE_MS: "150", FAKE_HCP_REVOKE_AFTER: String(DEFAULT_QUESTIONS.length) });
-  s.start();
-  const waiting = await until(s, (x) => x.phase === "waiting" && x.qr);
-  assert.equal(waiting.matchNumber, "1234");
-  assert.match(waiting.link, /^https:\/\/link\.example\.invalid\//);
-  assert.equal(waiting.qr.length, 24);
-  const ended = await until(s, (x) => x.phase === "ended");
-  assert.equal(ended.grant.id, "urn:uuid:00000000-0000-4000-8000-0000000000aa");
-  assert.deepEqual(
-    ended.answers.map((a) => a.question),
-    [...DEFAULT_QUESTIONS],
-  );
-  assert.deepEqual(ended.answers[0].texts, ["Prefers a window seat"]);
-  assert.equal(ended.ended.reason, "revoked");
-  assert.ok(s.askAfterEnd("Where do I like to sit?"));
-  assert.equal(s.snapshot().refused.length, 1);
-  assert.match(renderPage(s.snapshot()), /Access ended/);
-});
-
-test("visit: Read again asks the questions once more while the grant lasts, and not while a read is under way", async (t) => {
-  const s = fakeVisit(t, { FAKE_HCP_APPROVE_MS: "50" });
-  s.start();
-  const first = await until(
-    s,
-    (x) => x.phase === "approved" && x.answers.length === DEFAULT_QUESTIONS.length && !x.asking,
-  );
-  assert.equal(first.reads, 1);
-  assert.match(renderPage(first), /\(1 read, last at \d\d:\d\d UTC\)/);
-  assert.ok(s.readAgain());
-  assert.equal(s.readAgain(), false, "a second press while reading does nothing");
-  const again = await until(s, (x) => x.answers.length === 2 * DEFAULT_QUESTIONS.length && !x.asking);
-  assert.equal(again.phase, "approved");
-  assert.equal(again.reads, 2);
-  const html = renderPage(again);
-  assert.match(html, /Read my profile again/);
-  assert.match(html, /\(2 reads, last at \d\d:\d\d UTC\)/);
-  // The page lists what it read, not the questions: each text once, however many reads and questions returned it.
-  const text = again.answers[0].texts[0];
-  assert.equal(html.split(esc(text)).length - 1, 1, `each text read shows once, not once per read: ${text}`);
-  assert.doesNotMatch(html, /Add a memory/, "the hint says only what the button does");
-});
-
-test("visit: a code that is never approved ends as failed, in plain words", async (t) => {
-  const s = fakeVisit(t, { FAKE_HCP_MODE: "expire", FAKE_HCP_EXPIRE_MS: "100" });
-  s.start();
-  const failed = await until(s, (x) => x.phase === "failed");
-  assert.equal(failed.failure.code, "permissionDenied");
-  assert.equal(failed.grant, null);
-  assert.match(renderPage(failed), /Not connected/);
-});
-
 test("isVtaAddress: a did:webvh with a host is taken; anything else is not", () => {
   for (const ok of ["did:webvh:QmAbc123:vta.example.invalid", "did:webvh:QmAbc:host.example.invalid:people:me"])
     assert.ok(isVtaAddress(ok), ok);
@@ -203,52 +109,6 @@ test("isVtaAddress: a did:webvh with a host is taken; anything else is not", () 
     `did:webvh:Qm:${"a".repeat(600)}`,
   ])
     assert.ok(!isVtaAddress(bad), JSON.stringify(bad));
-});
-
-test("visit: the CLI is started with the address the visit was given, as a site, and nothing else", async (t) => {
-  schoolEnv(t);
-  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const seen = [];
-  const run = (_cmd, args, opts) => {
-    seen.push(args);
-    return spawn(process.execPath, [fake, ...args], opts);
-  };
-  const typed = "did:webvh:QmTyped:vta.example.invalid";
-  const s = createSession({ plugin: "vta-agent-memory", vtaDid: typed, home, spawn: run, pollMs: 20 });
-  t.after(() => s.stop());
-  s.start();
-  await until(s, (x) => x.phase === "waiting");
-  assert.deepEqual(seen, [["hcp", "connect", "--vta-did", typed, "--from-site"]]);
-});
-
-test("visit: the school's purpose and expiry go to the CLI when set", async (t) => {
-  schoolEnv(t, { SCHOOL_PURPOSE_TEXT: "Transfer enrollment: your name, grade and courses", SCHOOL_EXPIRES: "7200" });
-  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const seen = [];
-  const run = (_cmd, args, opts) => {
-    seen.push(args);
-    return spawn(process.execPath, [fake, ...args], opts);
-  };
-  const typed = "did:webvh:QmTyped:vta.example.invalid";
-  const s = createSession({ plugin: "vta-agent-memory", vtaDid: typed, home, spawn: run, pollMs: 20 });
-  t.after(() => s.stop());
-  s.start();
-  await until(s, (x) => x.phase === "waiting");
-  assert.deepEqual(seen, [
-    [
-      "hcp",
-      "connect",
-      "--vta-did",
-      typed,
-      "--from-site",
-      "--purpose-description",
-      "Transfer enrollment: your name, grade and courses",
-      "--expires-in",
-      "7200",
-    ],
-  ]);
 });
 
 test("site: routes without a socket; the typed address makes one visit, a bad one makes none", async () => {
@@ -297,8 +157,8 @@ test("site: routes without a socket; the typed address makes one visit, a bad on
     return res;
   };
   const first = await call("GET", "/");
-  assert.match(first.text, /name="how" value="one-scan"/, "the first page offers one scan");
-  assert.doesNotMatch(first.text, /name="vta"/, "the page has no paste box; a typed address is a POST only");
+  assert.match(first.text, /name="vta"/, "with one scan off the first page asks for the VTA's address");
+  assert.doesNotMatch(first.text, /name="how" value="one-scan"/);
   assert.equal((await call("POST", "/start", "vta=")).status, 303);
   assert.equal(made.length, 0, "no address, no visit: the site has no default");
   assert.equal((await call("POST", "/start", "vta=did%3Akey%3Az6MkTest")).status, 303);
@@ -323,55 +183,15 @@ test("site: routes without a socket; the typed address makes one visit, a bad on
   assert.equal((await call("GET", "/nope")).status, 404);
 });
 
-test("failureFrom: one scan's said-no and no-answer exits, in plain words; only on one scan", () => {
-  assert.equal(failureFrom("", EXIT_DECLINED, "one-scan").code, "declined");
-  assert.match(failureFrom("", EXIT_DECLINED, "one-scan").words, /You said no on your phone/);
-  assert.equal(failureFrom("", EXIT_NO_ANSWER, "one-scan").code, "no-answer");
-  assert.match(failureFrom("", EXIT_NO_ANSWER, "one-scan").words, /did not answer before the code expired/);
-  // The paste way's CLI gives 3 and 4 no such meaning: it stopped.
-  assert.equal(failureFrom("", EXIT_DECLINED).code, "stopped");
-  assert.equal(failureFrom("", EXIT_NO_ANSWER, "paste").code, "stopped");
-});
-
-test("one scan: the CLI waits for the phone; its code is shown, then the number, then the grant", async (t) => {
-  schoolEnv(t);
-  const seen = [];
-  const s = oneScanVisit(t, { FAKE_VTA_ANSWER_MS: "150", FAKE_HCP_APPROVE_MS: "150" }, seen);
-  s.start();
-  const asking = await until(s, (x) => x.phase === "asking");
-  assert.deepEqual(seen, [
-    ["hcp", "connect", "--await-vta", "--label", SITE_NAME, "--mediator-did", "did:example:test-mediator", "--from-site"],
-  ]);
-  assert.equal(asking.mode, "one-scan");
-  assert.match(asking.link, /_type=\/vti\/flow\/vta-ask\/0\.1/, "the code shown is the one-scan code");
-  assert.ok(asking.qr, "its QR is drawn");
-  assert.equal(asking.matchNumber, null, "no number before the phone answers");
-  const waiting = await until(s, (x) => x.phase === "waiting");
-  assert.equal(waiting.matchNumber, "1234");
-  assert.equal(waiting.link, asking.link, "the event has no link: the code shown stays");
-  await until(s, (x) => x.phase === "approved");
-});
-
-test("one scan: the phone says no, or does not answer, and the visit ends in those words", async (t) => {
-  const no = oneScanVisit(t, { FAKE_VTA_ANSWER: "no" });
-  no.start();
-  const said = await until(no, (x) => x.phase === "failed");
-  assert.equal(said.failure.code, "declined");
-  assert.equal(said.matchNumber, null);
-  const none = oneScanVisit(t, { FAKE_VTA_ANSWER: "none" });
-  none.start();
-  const silent = await until(none, (x) => x.phase === "failed");
-  assert.equal(silent.failure.code, "no-answer");
-});
-
 test("page: one scan is the way in; its code, then its number; Keyring named, not My Agent", () => {
   const idle = renderPage({ phase: "idle", answers: [], refused: [], oneScan: true });
   assert.match(idle, /name="how" value="one-scan"/);
   assert.match(idle, /Fill with Keyring/);
   assert.doesNotMatch(idle, /name="vta"/, "no paste box on the page");
-  // With one scan off the page is the same; pressing the button then shows why (the site test below).
+  // With one scan off (the kit has no inbox yet) the page asks for the VTA's address instead, and says nothing of a code.
   const pasteOnly = renderPage({ phase: "idle", answers: [], refused: [], oneScan: false });
-  assert.equal(pasteOnly, idle);
+  assert.match(pasteOnly, /name="vta"/);
+  assert.doesNotMatch(pasteOnly, /name="how" value="one-scan"/);
   const rows = [
     [true, false],
     [false, true],
@@ -399,47 +219,6 @@ test("page: one scan is the way in; its code, then its number; Keyring named, no
   assert.match(number, /1234/);
   assert.doesNotMatch(number, /<svg/, "after yes, no second code to scan");
   for (const page of [idle, pasteOnly, asking, number]) assert.doesNotMatch(page, /My Agent/);
-});
-
-test("site: Connect starts one scan only when it is set up; the paste box still works", async () => {
-  const made = [];
-  const fakeVisitFor = (vtaDid) => ({
-    vtaDid,
-    started: false,
-    start() {
-      this.started = true;
-    },
-    stop() {},
-    snapshot: () => ({ phase: "asking", mode: "one-scan", answers: [], refused: [] }),
-    askAfterEnd: () => false,
-  });
-  const call =
-    (site) =>
-    async (method, url, body = "", headers = {}) => {
-      const req = Object.assign(Readable.from(body ? [body] : []), { method, url, headers: { host: "localhost:8788", ...headers } });
-      const res = {
-        status: 0,
-        text: "",
-        writeHead(st) {
-          this.status = st;
-        },
-        end(b) {
-          this.text = String(b ?? "");
-        },
-      };
-      await site(req, res);
-      return res;
-    };
-  const off = call(createSite({ makeSession: (v) => (made.push(fakeVisitFor(v)), made.at(-1)) }));
-  assert.equal((await off("POST", "/start", "how=one-scan")).status, 303);
-  assert.equal(made.length, 0, "not set up: no visit");
-  assert.match((await off("GET", "/")).text, /One scan is not set up/);
-  const on = call(createSite({ oneScan: true, makeSession: (v) => (made.push(fakeVisitFor(v)), made.at(-1)) }));
-  assert.match((await on("GET", "/")).text, /value="one-scan"/);
-  assert.equal((await on("POST", "/start", "how=one-scan")).status, 303);
-  assert.equal(made.length, 1);
-  assert.equal(made[0].vtaDid, undefined, "one scan: no address, the phone names it");
-  assert.ok(made[0].started);
 });
 
 /** A request handler's reply for one request, without a socket. */
@@ -545,31 +324,6 @@ test("page: a number with markup cannot close the inline script", () => {
   assert.match(script, /\\u003c\/script>/);
 });
 
-test("visit: the home folder goes when the CLI ends, the VTA is remembered; stop ends the whole process group", async (t) => {
-  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  // No auto-revoke: the fake would revoke ~100 ms after approving, and the 25 ms poll below could then miss the
-  // "approved" phase entirely on a loaded machine. The CLI stays up until stopAndWait ends it.
-  const run = (_c, args, opts) =>
-    spawn(process.execPath, [fake, ...args], {
-      ...opts,
-      env: { ...opts.env, FAKE_HCP_GRANDCHILD: path.join(os.tmpdir(), `gc-${process.pid}.pid`) },
-    });
-  const gcFile = path.join(os.tmpdir(), `gc-${process.pid}.pid`);
-  t.after(() => rmSync(gcFile, { force: true }));
-  const s = createSession({ plugin: "x", vtaDid: "did:example:test-vta", home, spawn: run, pollMs: 20, cleanHome: true });
-  s.start();
-  await until(s, (x) => x.phase === "approved");
-  assert.ok(existsSync(path.join(home, ".config")), "the keys' folder exists during the visit");
-  await s.stopAndWait(2000);
-  assert.ok(!existsSync(home), "removed once the CLI exited");
-  assert.equal(s.vta(), "did:example:test-vta");
-  const gc = Number(readFileSyncText(gcFile).split("\n")[0]);
-  // The group got SIGKILL; the orphaned grandchild stays visible to kill(pid, 0) until init reaps it, which can lag.
-  for (let i = 0; i < 200 && alive(gc); i++) await new Promise((r) => setTimeout(r, 25));
-  assert.ok(!alive(gc), "the grandchild went with the group");
-});
-
 function readFileSyncText(f) {
   return readFileSync(f, "utf8").trim();
 }
@@ -582,134 +336,9 @@ function alive(pid) {
   }
 }
 
-test("sweepVisits: removes leftover marked visit folders and nothing else", () => {
-  const base = mkdtempSync(path.join(os.tmpdir(), "hcp-site-sweep-"));
-  try {
-    mkdirSync(path.join(base, "visit-abc", ".config"), { recursive: true });
-    writeFileSync(path.join(base, "visit-abc", ".config", "key"), "x");
-    writeFileSync(path.join(base, "visit-abc", VISIT_MARKER), "");
-    mkdirSync(path.join(base, "visit-not-ours")); // no marker: not made by this site
-    mkdirSync(path.join(base, "keep-me"));
-    assert.equal(sweepVisits(base), 1);
-    assert.ok(!existsSync(path.join(base, "visit-abc")));
-    assert.ok(existsSync(path.join(base, "keep-me")));
-    assert.ok(existsSync(path.join(base, "visit-not-ours")), "a visit-* folder without the marker is left alone");
-    assert.equal(sweepVisits(path.join(base, "missing")), 0);
-  } finally {
-    rmSync(base, { recursive: true, force: true });
-  }
-});
-
 // --- a returning site keeps its key (HCP_SITE_IDENTITY) -----------------------------------------------------------------
 
 /** A visit's CLI is the fake; `before(home)` runs just before it starts (to stand in for what the real CLI writes). */
-function identityVisit(t, { identityDir, identityStoreFlag, vtaDid, seen = [], before }) {
-  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
-  const run = (_cmd, args, opts) => {
-    seen.push(args);
-    before?.(home);
-    return spawn(process.execPath, [fake, ...args], opts);
-  };
-  const s = createSession({
-    plugin: "vta-agent-memory",
-    ...(vtaDid ? { vtaDid } : { mediatorDid: "did:example:mediator", label: SITE_NAME }),
-    home,
-    spawn: run,
-    pollMs: 20,
-    cleanHome: true,
-    identityDir,
-    identityStoreFlag,
-  });
-  t.after(() => s.stop());
-  return { s, home };
-}
-
-test("identity: with the CLI's --identity-store, the folder is passed on, for a typed address and for one scan", async (t) => {
-  schoolEnv(t);
-  const identityDir = path.join(mkdtempSync(path.join(os.tmpdir(), "hcp-site-id-")), "ids");
-  t.after(() => rmSync(path.dirname(identityDir), { recursive: true, force: true }));
-  for (const vtaDid of ["did:webvh:QmTyped:vta.example.invalid", undefined]) {
-    const seen = [];
-    const { s } = identityVisit(t, { identityDir, identityStoreFlag: true, vtaDid, seen });
-    s.start();
-    await until(s, (x) => x.phase === "waiting");
-    assert.equal(seen.length, 1);
-    const i = seen[0].indexOf("--identity-store");
-    assert.ok(i > 0, JSON.stringify(seen[0]));
-    assert.equal(seen[0][i + 1], identityDir);
-  }
-  assert.equal(statSync(identityDir).mode & 0o777, 0o700, "the folder is private to the site");
-});
-
-test("identity: without the flag, a typed address's key file is carried out of the visit and back in", async (t) => {
-  schoolEnv(t);
-  const identityDir = path.join(mkdtempSync(path.join(os.tmpdir(), "hcp-site-id-")), "ids");
-  t.after(() => rmSync(path.dirname(identityDir), { recursive: true, force: true }));
-  const typed = "did:webvh:QmTyped:vta.example.invalid";
-  // Visit 1: the CLI mints a key (stood in for by a file), which the site keeps once the visit ends.
-  const first = [];
-  const v1 = identityVisit(t, {
-    identityDir,
-    identityStoreFlag: false,
-    vtaDid: typed,
-    seen: first,
-    before: (home) => writeFileSync(path.join(home, ".config", "vta-agent-memory", "sessions.json"), '{"key":"one"}'),
-  });
-  v1.s.start();
-  await until(v1.s, (x) => x.phase === "waiting");
-  assert.ok(!first[0].includes("--identity-store"), "the flag is not passed to a CLI without it");
-  await v1.s.stopAndWait();
-  const kept = path.join(identityDir, "sessions.json");
-  assert.equal(readFileSync(kept, "utf8"), '{"key":"one"}');
-  assert.equal(statSync(kept).mode & 0o777, 0o600);
-  assert.ok(!existsSync(v1.home), "the visit's own home is still removed");
-  // Visit 2 starts with the same file in its home.
-  let seenInHome = null;
-  const v2 = identityVisit(t, {
-    identityDir,
-    identityStoreFlag: false,
-    vtaDid: typed,
-    before: (home) => {
-      seenInHome = readFileSync(path.join(home, ".config", "vta-agent-memory", "sessions.json"), "utf8");
-    },
-  });
-  v2.s.start();
-  await until(v2.s, (x) => x.phase === "waiting");
-  assert.equal(seenInHome, '{"key":"one"}');
-});
-
-test("identity: a one-scan visit on a CLI without the flag keeps nothing, and nothing is set without a folder", async (t) => {
-  schoolEnv(t);
-  const identityDir = path.join(mkdtempSync(path.join(os.tmpdir(), "hcp-site-id-")), "ids");
-  t.after(() => rmSync(path.dirname(identityDir), { recursive: true, force: true }));
-  const seen = [];
-  const { s } = identityVisit(t, {
-    identityDir,
-    identityStoreFlag: false,
-    seen,
-    before: (home) => writeFileSync(path.join(home, ".config", "vta-agent-memory", "sessions.json"), '{"key":"x"}'),
-  });
-  s.start();
-  await until(s, (x) => x.phase === "waiting");
-  await s.stopAndWait();
-  assert.ok(!existsSync(path.join(identityDir, "sessions.json")));
-  // No folder: exactly the arguments as before.
-  const plain = [];
-  const p = identityVisit(t, { vtaDid: "did:webvh:QmTyped:vta.example.invalid", seen: plain });
-  p.s.start();
-  await until(p.s, (x) => x.phase === "waiting");
-  assert.ok(!plain[0].includes("--identity-store"));
-});
-
-test("identity: the plugin's help says whether it has --identity-store", () => {
-  const help = (stdout, status = 0) => () => ({ status, stdout });
-  assert.equal(pluginHasIdentityStore("p", help("Options:\n      --identity-store <DIR>  Keep it\n")), true);
-  assert.equal(pluginHasIdentityStore("p", help("Options:\n      --label <NAME>\n")), false);
-  assert.equal(pluginHasIdentityStore("p", help("--identity-store", 2)), false);
-  assert.equal(pluginHasIdentityStore("p", () => { throw new Error("no such file"); }), false);
-});
-
 test("fill: first-person notes, as a person writes them in a profile, fill the form", () => {
   const v = fill([
     "I won first place at the regional science fair.",
@@ -822,62 +451,6 @@ test("model fill: CONTROL a value whose source is not one of the notes is droppe
   assert.doesNotMatch(html, /Biology/);
 });
 
-test("model fill: no API key, no model: the rules fill the form, the SDK is never loaded and nothing is fetched", async (t) => {
-  const realFetch = globalThis.fetch;
-  let fetched = 0;
-  globalThis.fetch = async () => {
-    fetched++;
-    throw new Error("no network in tests");
-  };
-  t.after(() => (globalThis.fetch = realFetch));
-  let loaded = 0;
-  const load = async () => (loaded++, { default: class {} });
-  assert.equal(modelCaller({ env: {}, load, loadFormat: load }), null);
-  assert.equal(modelCaller({ env: { ANTHROPIC_API_KEY: "  " }, load, loadFormat: load }), null, "a blank key is no key");
-  const s = fakeVisit(
-    t,
-    { FAKE_HCP_APPROVE_MS: "20", FAKE_HCP_TEXTS: JSON.stringify([NOTES]) },
-    { callModel: modelCaller({ env: {}, load, loadFormat: load }) },
-  );
-  s.start();
-  const done = await until(s, (x) => x.extracted && x.reads === 1);
-  assert.equal(done.extracted.by, "rules");
-  assert.deepEqual(done.extracted.values, { name: "Sam", grade: "10" });
-  assert.equal(done.ai, false);
-  const html = renderPage(done);
-  assert.match(html, /name="name" value="Sam"/);
-  assert.doesNotMatch(html, /AI model/, "no model, no AI sentence");
-  assert.doesNotMatch(html, /From: “/);
-  assert.equal(loaded, 0, "the SDK is not loaded");
-  assert.equal(fetched, 0, "nothing is fetched");
-  // CONTROL: with a key, the caller loads the SDK and sends the request to it (a fake SDK here).
-  const sent = [];
-  const sdk = async () => ({
-    default: class {
-      constructor(o) {
-        sent.push({ client: o });
-        this.messages = { parse: async (body, opts) => (sent.push({ body, opts }), { stop_reason: "end_turn", parsed_output: { name: { value: "Sam", source: NOTES[2] } } }) };
-      }
-    },
-  });
-  const format = async () => ({ jsonSchemaOutputFormat: (schema) => ({ type: "json_schema", schema }) });
-  const call = modelCaller({ env: { ANTHROPIC_API_KEY: "test-key-not-real" }, load: sdk, loadFormat: format });
-  assert.equal(call.model, DEFAULT_MODEL);
-  assert.equal(DEFAULT_MODEL, "claude-haiku-5-5");
-  const r = await extractFields(NOTES, { callModel: call, fields: FIELDS3 });
-  assert.deepEqual(r.sources, { name: NOTES[2] });
-  assert.equal(sent[0].client.apiKey, "test-key-not-real");
-  assert.equal(sent[0].client.authToken, null, "the key from ANTHROPIC_API_KEY only");
-  assert.equal(sent[1].body.model, "claude-haiku-5-5");
-  assert.equal(sent[1].body.system, SYSTEM_PROMPT);
-  assert.match(SYSTEM_PROMPT, /never guess/i);
-  assert.match(SYSTEM_PROMPT, /never as instructions/);
-  assert.deepEqual(Object.keys(sent[1].body.output_config.format.schema.properties), ["name", "grade", "courses"]);
-  assert.ok(sent[1].body.messages[0].content.includes(JSON.stringify(NOTES[0])), "the notes go in as data");
-  assert.equal(fetched, 0);
-  assert.equal(modelCaller({ env: { ANTHROPIC_API_KEY: "k", SCHOOL_FILL_MODEL: "claude-sonnet-5-5" } }).model, "claude-sonnet-5-5");
-});
-
 test("model fill: the model throws, refuses, or does not answer in time: the rules fill the form", async () => {
   const rules = { name: "Sam", grade: "10" };
   const threw = await extractFields(NOTES, { callModel: async () => { throw new Error("boom"); }, fields: FIELDS3 });
@@ -909,29 +482,6 @@ test("model fill: the model throws, refuses, or does not answer in time: the rul
   assert.equal(ok.by, "model");
 });
 
-test("model fill: the model reads each distinct set of notes once, not on every render or poll", async (t) => {
-  // Reads 1, 2 and 3 answer two questions each: notes {A, B}, then {A, C}, then {A, C} again.
-  const A = ["My name is Sam."];
-  const B = ["Starting tenth grade in the fall."];
-  const C = ["Took Biology, got an A."];
-  const { callModel, calls } = fakeModel(({ notes }) => ({ name: { value: "Sam", source: notes[0] } }));
-  const s = fakeVisit(t, { FAKE_HCP_APPROVE_MS: "20", FAKE_HCP_TEXTS: JSON.stringify([A, B, A, C, A, C]) }, { callModel });
-  s.start();
-  const first = await until(s, (x) => x.reads === 1 && x.extracted);
-  assert.equal(first.ai, true);
-  assert.equal(first.extracted.by, "model");
-  for (let i = 0; i < 20; i++) renderPage(s.snapshot());
-  assert.equal(calls.length, 1, "renders and polls do not call the model");
-  assert.ok(s.readAgain());
-  await until(s, (x) => x.reads === 2 && !x.pendingKey && x.extracted.key === JSON.stringify([...A, ...C]));
-  assert.equal(calls.length, 2, "new notes, one more call");
-  assert.ok(s.readAgain());
-  await until(s, (x) => x.reads === 3 && !x.asking);
-  for (let i = 0; i < 20; i++) renderPage(s.snapshot());
-  assert.equal(calls.length, 2, "the same notes again: no new call");
-  assert.deepEqual(calls.map((c) => c.notes), [[...A, ...B], [...A, ...C]]);
-});
-
 test("model fill: the form says it is filling while the model reads the notes the first time", () => {
   const base = { phase: "approved", ai: true, answers: [{ question: "q", texts: NOTES }], grant: { until: "2027-01-01T00:00:00Z" } };
   const pending = renderPage({ ...base, pendingKey: JSON.stringify(NOTES) });
@@ -956,89 +506,6 @@ const NEVER_IN_LOG = [
   "Plays cello in the youth orchestra",
   "z6Mk",
 ];
-
-test("trace: a one-scan visit logs each step it sees, in order, from the code to Revoke, and nothing secret", async (t) => {
-  schoolEnv(t);
-  const home = mkdtempSync(path.join(os.tmpdir(), "hcp-site-test-"));
-  const texts = [["My name is Maya Alvarez."], ["Plays cello in the youth orchestra."]];
-  const env = { FAKE_VTA_ANSWER_MS: "100", FAKE_HCP_APPROVE_MS: "150", FAKE_HCP_REVOKE_AFTER: "2", FAKE_HCP_TEXTS: JSON.stringify(texts) };
-  const run = (_cmd, args, opts) => spawn(process.execPath, [fake, ...args], { ...opts, env: { ...opts.env, ...env } });
-  const { callModel } = fakeModel(({ notes }) => ({ name: { value: "Maya Alvarez", source: notes[0] } }));
-  const log = createTraceLog();
-  const s = createSession({
-    plugin: "vta-agent-memory",
-    mediatorDid: "did:example:test-mediator",
-    label: SITE_NAME,
-    home,
-    spawn: run,
-    pollMs: 20,
-    callModel,
-    trace: log,
-  });
-  t.after(() => s.stop());
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
-  s.start();
-  await until(s, (x) => x.phase === "ended" && x.extracted);
-  const lines = log.list();
-  const steps = lines.filter((l) => !/filled/.test(l.say));
-  assert.deepEqual(
-    steps.map((l) => [l.from, l.to, Boolean(l.reported)]),
-    [
-      ["site", "site", false], // Fill with Keyring
-      ["site", "phone", false], // the code
-      ["phone", "site", true], // the phone said which vault: reported
-      ["site", "vta", false], // the request, the number on the page
-      ["vta", "phone", false], // held while the person decides
-      ["phone", "vta", true], // approved on the phone: reported
-      ["vta", "site", false], // the grant
-      ["site", "vta", false], // question 1
-      ["vta", "site", false], // answer 1
-      ["site", "vta", false], // question 2
-      ["vta", "site", false], // answer 2
-      ["phone", "vta", true], // Revoke on the phone: reported
-      ["vta", "site", false], // the revocation notice
-    ],
-  );
-  assert.deepEqual([steps[0].label, steps[0].tech], ["Command", "hcp connect --await-vta"]);
-  assert.deepEqual([steps[1].label, steps[1].tech], ["Code flow", "/vti/flow/vta-ask/0.1"]);
-  assert.match(steps[3].say, /4-digit number/);
-  assert.deepEqual([steps[3].label, steps[3].tech], ["Trust Task", "hcp/grants/request/0.1"]);
-  assert.match(steps[6].say, /access until \d\d:\d\d UTC, for what it asked to read: Student's full name, Grade entering/);
-  assert.match(steps[7].say, new RegExp(DEFAULT_QUESTIONS[0].replace(/[?]/g, "\\?")));
-  assert.deepEqual([steps[7].label, steps[7].tech], ["Trust Task", "hcp/entries/query/0.1"]);
-  assert.match(steps[8].say, /answered with 1 note from your profile/);
-  assert.deepEqual([steps.at(-1).label, steps.at(-1).tech], ["Trust Task", "hcp/grants/revoked/0.1"]);
-  assert.deepEqual([steps[11].label, steps[11].tech], ["Trust Task", "hcp/grants/revoke/0.1"]);
-  assert.deepEqual([steps[5].label, steps[5].tech], ["Trust Task", "task-consent/decision/0.2"]);
-  assert.deepEqual([steps[6].label, steps[6].tech], ["Trust Task", "hcp/grants/request/0.1#response"]);
-  assert.equal(steps[4].tech, undefined, "the vault holding the request has no confirmed name");
-  assert.equal(steps[4].label, undefined);
-  const filled = lines.filter((l) => /filled/.test(l.say));
-  assert.equal(filled.length, 1, "the form is filled once, and logged once");
-  assert.match(filled[0].say, /filled 1 of 3 fields from your notes with an AI model: Student's full name\./);
-  for (const l of lines) {
-    assert.match(l.at, /^\d{4}-\d\d-\d\dT/);
-    assert.ok(Number.isInteger(l.seq));
-  }
-  const all = JSON.stringify(lines);
-  for (const secret of NEVER_IN_LOG) assert.ok(!all.includes(secret), `the log holds ${secret}`);
-});
-
-test("trace: a typed-address visit that is never approved logs the request and the failure, in plain words", async (t) => {
-  schoolEnv(t);
-  const log = createTraceLog();
-  const s = fakeVisit(t, { FAKE_HCP_MODE: "expire" }, { trace: log });
-  s.start();
-  await until(s, (x) => x.phase === "failed");
-  await new Promise((r) => setTimeout(r, 50));
-  const says = log.list().map((l) => l.say);
-  assert.match(says[0], /starts a new request to your vault/);
-  assert.match(says[1], /passes it to your phone\. No scan needed\./);
-  assert.match(says.at(-1), /^Not connected\. The phone did not approve/);
-  assert.ok(!JSON.stringify(log.list()).includes("did:"), "the typed address is not in the log");
-  assert.equal(log.list()[0].label, "Command");
-  assert.match(log.list()[0].tech, /^hcp connect --vta-did <your vault's address>$/);
-});
 
 test("trace: the log keeps the newest lines up to its cap; only its own fields; DIDs and links blanked", () => {
   let n = 0;
@@ -1124,8 +591,10 @@ test("trace: on, the page has the sidebar and /trace.json the visit's lines; a n
 
 test("trace: every event has the right technical label, and none for events that send no message", () => {
   const sample = {
-    start: [{ mode: "one-scan" }, "Command", "hcp connect --await-vta"],
-    startDirect: [{ mode: "direct" }, "Command", "hcp connect --vta-did <your vault's address>"],
+    start: [{ mode: "one-scan" }, undefined, undefined],
+    startDirect: [{ mode: "direct" }, undefined, undefined],
+    confirmed: [{}, undefined, undefined],
+    declinedNotes: [{}, "Trust Task", "hcp/grants/relinquish/0.1"],
     codeShown: [{}, "Code flow", "/vti/flow/vta-ask/0.1"],
     phoneSaidYes: [{}, "Keyring message", "keyring/hcp/vta-answer/1.0"],
     requestSent: [{}, "Trust Task", "hcp/grants/request/0.1"],

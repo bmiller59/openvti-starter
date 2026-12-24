@@ -23,6 +23,7 @@ Back to the [repo README](../README.md). Everything here is for a local playgrou
 - [PINS.md](PINS.md): pinned versions, building the images, drift checks (and [PINS_LOG.md](../PINS_LOG.md)).
 - [VERIFY.md](VERIFY.md): how to check what you run (digest, signature, SBOM, labels, building yourself and comparing), and what that does and does not prove.
 - [IMAGES.md](IMAGES.md): pulling the prebuilt images (the default) or building them locally, sharing them with `docker save`/`load`, and how publishing works.
+- [hcp-step-5-run-book.md](hcp-step-5-run-book.md): the real-phone run that decides whether the demo school sites, now on the developer kit's library, pass connect, confirm, restart and revoke. Not yet run.
 
 ## Reference
 

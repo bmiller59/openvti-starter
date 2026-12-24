@@ -1,47 +1,43 @@
 #!/usr/bin/env node
 /**
- * A demo school's web site: made-up data, a front end only. It asks a person's VTA for an HCP grant through
- * `vta-agent-memory hcp connect`, shows the QR code and the 4-digit number, fills its form from what it may read once
- * the person approves in Keyring, and shows that access ended after Revoke.
+ * A demo school's web site: made-up data. It asks a person's VTA for an HCP grant by calling the developer kit's
+ * TypeScript library (`@vta-developer-kit/hcp`) in this process (native-session.mjs, lib/nativeHost.mjs): no CLI, no
+ * child process. It shows what arrived, waits for the visitor to confirm it (the kit's confirm gate), fills its form
+ * from it, and shows that access ended after Revoke. A restart takes the kept grant back from the sealed store.
  *
- *   HCP_SITE_PLUGIN=<vta-agent-memory built with hcp> HCP_SITE_HOME=<an empty folder of its own> \
- *   [HCP_SITE_MEDIATOR_DID=<the mediator for one scan>] [HCP_SITE_PORT=8787] [HCP_SITE_HOST=127.0.0.1] node server.mjs
+ *   HCP_SITE_IDENTITY=<a folder of its own> [HCP_SITE_PORT=8787] [HCP_SITE_HOST=127.0.0.1] node server.mjs
  *
- * The site knows no VTA of its own. With HCP_SITE_MEDIATOR_DID set, Connect is one scan: the page shows one code, and
- * the person's phone tells the site which VTA to ask (`hcp connect --await-vta`). A POST of `vta=<address>` to /start
- * still starts a visit for a typed address, and that visit uses it, and only it. Nothing keeps an address after the
- * visit. It listens on 127.0.0.1 unless HCP_SITE_HOST says otherwise (a container sets 0.0.0.0).
- * One visitor at a time: one CLI process connects as the site's HCP identity, and the page, /state.json and the
- * "ask again" button all belong to the current visit. Each visit gets a fresh home folder under HCP_SITE_HOME, removed
- * when the visit ends and when the site stops (SIGTERM or SIGINT also stop the CLI; a second signal exits at once); folders left by a crash are removed
- * at the next start. Requests must be addressed to localhost, 127.0.0.1 or [::1] (more names in HCP_SITE_ALLOWED_HOSTS,
- * comma-separated, host names without a port), and a POST from another web page is refused.
+ * The site knows no VTA of its own: the visitor types their VTA's address (`did:webvh:...`), and the visit asks that VTA
+ * and only it. One scan (a code the phone reads) needs an inbox on a mediator that the kit does not provide yet, so it
+ * is off (docs/hcp-step-5-assumptions.md, A5-3). It listens on 127.0.0.1 unless HCP_SITE_HOST says otherwise.
+ * One visitor at a time: the page, /state.json and the buttons belong to the current visit. Requests must be addressed to
+ * localhost, 127.0.0.1 or [::1] (more names in HCP_SITE_ALLOWED_HOSTS, comma-separated, host names without a port), and
+ * a POST from another web page is refused.
  *
- * HCP_SITE_IDENTITY=<a folder of its own, outside HCP_SITE_HOME> (optional) keeps the site's HCP identity key between
- * visits, so the person's phone can recognise a returning site: the CLI's `--identity-store` when it has one, else (typed
- * addresses only) the CLI's own key file carried in and out of each visit's home. The folder holds secret keys: private
- * to the site, never in an image or in version control.
+ * HCP_SITE_IDENTITY (required) keeps the site's key, the key its records are sealed under, and the sealed grants. It
+ * holds secret keys: private to the site, never in an image or in version control.
+ * SCHOOL_PURPOSE_TEXT is the purpose the site asks under (the phone shows it); SCHOOL_CATEGORIES (comma list, default
+ * "profile") what it asks to read. HCP_SITE_ALLOW_INSECURE=1 lets the library reach a mediator or VTA on a private
+ * name or plain http (a local stack); never for a real person.
  * With ANTHROPIC_API_KEY set, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the notes into the
  * form, the rules as the fallback (model-fill.mjs); without it, the rules alone.
  *
- * SCHOOL_TRACE=1 (optional, off by default) adds the "What is happening" sidebar (trace.mjs): a running log of the
- * visit's steps in plain words, from what this site sees, served at /trace.json (at most 100 lines; no values, notes,
- * DIDs or links). Unset, nothing is recorded, /trace.json is not found, and the page is as without it.
+ * SCHOOL_TRACE=1 (optional, off by default) adds the "What is happening" sidebar (trace.mjs), served at /trace.json
+ * (at most 100 lines; no values, notes, DIDs or links).
  *
  * @module examples/hcp-schools/hcp-site/server
  */
 import { createServer as httpServer } from "node:http";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { modelCaller } from "./model-fill.mjs";
 import { renderPage, SITE_NAME } from "./page.mjs";
-import { createSession, DEFAULT_QUESTIONS, pluginHasIdentityStore } from "./session.mjs";
+import { createNativeSession, READ_QUESTION } from "./native-session.mjs";
 import { createTraceLog, STEP } from "./trace.mjs";
 
 /**
  * True when `s` has the shape of a VTA's address: `did:webvh:<scid>:<host>` with an optional `:<path>`, as Keyring's
- * own address step asks for. Only the shape: whether a VTA answers there is the CLI's to find out.
+ * own address step asks for. Only the shape: whether a VTA answers there is the library's to find out.
  */
 export const isVtaAddress = (s) =>
   typeof s === "string" && s.length <= 512 && /^did:webvh:[A-Za-z0-9]+(:[A-Za-z0-9._%-]+)+$/.test(s);
@@ -63,26 +59,6 @@ export function requestAllowed(headers, allowedHosts = LOCAL_HOSTS) {
   }
 }
 
-/** Written into each visit folder this site makes, so the sweep removes only folders it made. */
-export const VISIT_MARKER = ".hcp-site-visit";
-
-/** Remove the leftover visit folders under `base` (`visit-*` holding the marker; each holds a visit's keys), e.g. after a crash. */
-export function sweepVisits(base) {
-  let n = 0;
-  let names = [];
-  try {
-    names = readdirSync(base);
-  } catch {
-    return 0;
-  }
-  for (const d of names) {
-    if (!d.startsWith("visit-") || !existsSync(path.join(base, d, VISIT_MARKER))) continue;
-    rmSync(path.join(base, d), { recursive: true, force: true });
-    n += 1;
-  }
-  return n;
-}
-
 /** The body of a POST, read to its end (at most 4 KB), as text. */
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -102,7 +78,7 @@ function readBody(req) {
  * keeps the visit's log (trace.mjs) and hands it to `makeSession` as its second argument; a new visitor (Fill with
  * Keyring, a typed address, Start a new application) starts a new log, and Ask to read again continues it.
  */
-export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_HOSTS, trace = false }) {
+export function createSite({ makeSession, resumeSession, oneScan = false, allowedHosts = LOCAL_HOSTS, trace = false }) {
   const log = trace ? createTraceLog() : null;
   const newSession = (vta) => makeSession(vta, log ?? undefined);
   let session = null;
@@ -161,7 +137,7 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
         error = null;
         log?.clear();
         session = newSession(undefined);
-        session.start();
+        void session.start();
         return redirect(res);
       }
       const vta = (form.get("vta") ?? "").trim();
@@ -175,15 +151,23 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
       session?.stop();
       log?.clear();
       session = newSession(vta);
-      session.start();
+      void session.start();
       return redirect(res);
     }
     if (req.method === "POST" && url.pathname === "/read-again") {
       session?.readAgain();
       return redirect(res);
     }
+    if (req.method === "POST" && url.pathname === "/confirm") {
+      await session?.confirm?.();
+      return redirect(res);
+    }
+    if (req.method === "POST" && url.pathname === "/decline") {
+      await session?.decline?.();
+      return redirect(res);
+    }
     if (req.method === "POST" && url.pathname === "/ask-again") {
-      session?.askAfterEnd(DEFAULT_QUESTIONS[0]);
+      session?.askAfterEnd(READ_QUESTION);
       return redirect(res);
     }
     if (req.method === "POST" && url.pathname === "/ask-again-phone") {
@@ -197,7 +181,7 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
       error = null;
       log?.add(STEP.askAgain());
       session = newSession(vta);
-      session.start();
+      void session.start();
       return redirect(res);
     }
     if (req.method === "POST" && url.pathname === "/reset") {
@@ -210,62 +194,64 @@ export function createSite({ makeSession, oneScan = false, allowedHosts = LOCAL_
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("not found");
   };
-  /** Stop the current visit's CLI (and its process group) and wait for it, bounded. */
+  /** Stop the current visit (its timers and any open scan); the kept grant stays in the sealed store. */
   handler.shutdown = async () => {
     stopping = session;
     session = null;
     await stopping?.stopAndWait?.();
   };
-  /** Kill the current visit's CLI group at once, without waiting. */
+  /** Nothing to kill: there is no child process (kept for the second-signal path). */
   handler.killNow = () => (session ?? stopping)?.kill?.();
+  /** After a restart: take back a grant the library kept, if there is one, and go on from it. */
+  handler.restore = async () => {
+    const resumed = await resumeSession?.(log ?? undefined);
+    if (resumed) session = resumed;
+    return Boolean(resumed);
+  };
   return handler;
 }
 
-function newVisitHome(base) {
-  const home = mkdtempSync(path.join(base, "visit-"));
-  writeFileSync(path.join(home, VISIT_MARKER), "");
-  return home;
+/** The request the school makes, from the environment (the same for every visit). */
+export function schoolRequest(env = process.env) {
+  const purpose = (env.SCHOOL_PURPOSE_TEXT || "").trim() || `${SITE_NAME}: read your profile to fill this form`;
+  const categories = (env.SCHOOL_CATEGORIES || "profile").split(",").map((c) => c.trim()).filter(Boolean);
+  return { purpose, request: { label: SITE_NAME, categories, purposes: [purpose], actions: ["read"] } };
 }
 
-/** Read the environment, refuse what is missing, and serve on 127.0.0.1. */
-function main() {
+/** Read the environment, refuse what is missing, build the library's client, and serve. */
+async function main() {
   const need = (k) => process.env[k] || (console.error(`hcp-site: set ${k}`), process.exit(2));
-  const plugin = need("HCP_SITE_PLUGIN");
-  const homeBase = need("HCP_SITE_HOME");
+  const identityDir = need("HCP_SITE_IDENTITY");
   const port = Number(process.env.HCP_SITE_PORT || 8787);
   // 127.0.0.1 unless set: a container sets 0.0.0.0 so its published port reaches the site.
   const host = process.env.HCP_SITE_HOST || "127.0.0.1";
-  const mediatorDid = process.env.HCP_SITE_MEDIATOR_DID || undefined;
   const extraHosts = (process.env.HCP_SITE_ALLOWED_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
-  const identityDir = process.env.HCP_SITE_IDENTITY || undefined;
-  if (identityDir && path.resolve(identityDir).startsWith(path.resolve(homeBase) + path.sep)) {
-    console.error("hcp-site: HCP_SITE_IDENTITY must be outside HCP_SITE_HOME (the visit folders are removed)");
+  if (process.env.HCP_SITE_MEDIATOR_DID)
+    console.log("hcp-site: HCP_SITE_MEDIATOR_DID is ignored: one scan needs an inbox the kit does not provide yet; the visitor types their VTA's address");
+  const kit = await import("@vta-developer-kit/hcp").catch(() => {
+    console.error("hcp-site: @vta-developer-kit/hcp is not installed: run npm install in examples/hcp-schools (README, 'What you need')");
     process.exit(2);
-  }
-  const identityStoreFlag = identityDir ? pluginHasIdentityStore(plugin) : false;
-  if (identityDir) {
-    console.log(
-      identityStoreFlag
-        ? "hcp-site: the site's HCP identity is kept between visits (the CLI's --identity-store)"
-        : "hcp-site: this CLI has no --identity-store: a typed address keeps its key between visits; a one-scan visit uses a new key each time",
-    );
-  }
-  sweepVisits(homeBase); // leftovers of a visit that a crash or a kill -9 left behind
+  });
+  const { createResolver } = await import("@openvtc/vti-didcomm-js");
+  const netPolicy = process.env.HCP_SITE_ALLOW_INSECURE === "1" ? { allowInsecure: true, allowPrivate: true } : undefined;
+  const { createNativeHost } = await import("../lib/nativeHost.mjs");
+  const native = createNativeHost({ kit, dir: identityDir, resolver: createResolver(), netPolicy });
+  const { purpose, request } = schoolRequest();
+  const makeSession = (vtaDid, trace) =>
+    createNativeSession({ client: native.client, request, purpose, vtaDid, rememberVta: native.rememberVta, trace });
   const handler = createSite({
     allowedHosts: [...LOCAL_HOSTS, ...extraHosts],
-    oneScan: Boolean(mediatorDid),
+    oneScan: false,
     trace: process.env.SCHOOL_TRACE === "1",
-    makeSession: (vtaDid, trace) =>
-      createSession({
-        plugin,
-        home: newVisitHome(homeBase),
-        cleanHome: true,
-        identityDir,
-        identityStoreFlag,
-        trace,
-        ...(vtaDid ? { vtaDid } : { mediatorDid, label: SITE_NAME }),
-      }),
+    makeSession,
+    resumeSession: async (trace) => {
+      const vta = native.lastVta();
+      if (!vta) return null;
+      const s = makeSession(vta, trace);
+      return (await s.resume(vta)) ? s : null;
+    },
   });
+  if (await handler.restore().catch(() => false)) console.log("hcp-site: took back a kept grant; the visit goes on from it");
   const model = modelCaller()?.model;
   const server = httpServer(handler);
   server.listen(port, host, () => {
@@ -273,24 +259,20 @@ function main() {
     if (process.env.SCHOOL_TRACE === "1") console.log("hcp-site: the \"What is happening\" sidebar is on (SCHOOL_TRACE=1)");
     console.log(`hcp-site: form filled by ${model ? `a Claude model (${model}), the rules as fallback` : "the rules (no ANTHROPIC_API_KEY)"}`);
   });
-  // SIGTERM (docker stop) and SIGINT (Ctrl-C): stop the CLI and its children, remove the visit folders, exit 0.
+  // SIGTERM and SIGINT: stop the visit's timers, close the library's wires (the grant stays in the sealed store, for
+  // a restart), exit 0. A second signal exits at once.
   let closing = false;
   const close = async (sig) => {
-    if (closing) {
-      // A second signal: no more waiting. Best-effort kill of the CLI's group, remove the folders, leave.
-      handler.killNow();
-      sweepVisits(homeBase);
-      process.exit(130);
-    }
+    if (closing) process.exit(130);
     closing = true;
     console.log(`hcp-site: ${sig}, stopping`);
     server.close();
     server.closeAllConnections?.();
     await handler.shutdown().catch(() => {});
-    sweepVisits(homeBase);
+    native.client.close();
     process.exit(0);
   };
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => close(sig));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

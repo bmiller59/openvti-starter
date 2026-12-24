@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stop the sites schools-start.sh started: SIGTERM, so each stops its CLI and removes its visit folders. Safe to run twice.
+# Stop the sites schools-start.sh started: SIGTERM, so each closes the library's connections and exits (a kept grant stays in its sealed store). Safe to run twice.
 # A pid file is only trusted when the process is a hcp-site server.mjs on that school's port; otherwise nothing is killed.
 S="$(cd "$(dirname "$0")" && pwd)"
 # Each school's port. A function, not `declare -A`: macOS ships bash 3.2, which has no associative arrays.

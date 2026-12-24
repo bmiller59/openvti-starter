@@ -1,9 +1,0 @@
-.env
-.env.*
-visits/
-node_modules/
-hcp-site/*.test.mjs
-hcp-site/testing/
-hcp-site/README.md
-schools-start.sh
-README.md
