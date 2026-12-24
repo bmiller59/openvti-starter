@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { VtaClient } from "@starter/vta-client";
 import { LOCAL_VTA_URL, die, loadAdmin, reachable } from "./env.js";
 import { composeEnvNow } from "./lib/compose.js";
-import { composeProject } from "./lib/tunnel.js";
+import { composeArgv } from "./lib/tunnel.js";
 
 const OIDC_ENV_FILE = ".vta/oidc-lab-env.json";
 const ISSUER_HOST = process.env.OIDC_ISSUER_HOST ?? "oidc-lab.test";
@@ -20,12 +20,11 @@ const IMAGE = process.env.OIDC_PROVIDER_IMAGE ?? "oidc-provider:local";
 const FILES = ["-f", "docker-compose.yml", "-f", "docker-compose.oidc.yml"];
 
 const dc = (args: string[], extra: NodeJS.ProcessEnv = {}) =>
-  spawnSync("docker", ["compose", "-p", composeProject(process.cwd()), ...FILES, "--profile", "oidc", ...args], { encoding: "utf8", env: { ...composeEnvNow(), OIDC_PROVIDER_IMAGE: IMAGE, ...extra } });
+  spawnSync("docker", composeArgv(process.cwd(), [...FILES, "--profile", "oidc"], args), { encoding: "utf8", env: { ...composeEnvNow(), OIDC_PROVIDER_IMAGE: IMAGE, ...extra } });
 
 if (process.argv[2] === "down") {
   const r = dc(["rm", "-sf", "oidc-provider"]);
-  spawnSync("docker", ["volume", "rm", "-f", `${composeProject(process.cwd())}_oidc-data`], { encoding: "utf8" });
-  console.log(r.status === 0 ? "the OIDC provider is stopped and its data removed (the VTA is untouched)." : `docker compose said:\n${r.stderr}`);
+  console.log(r.status === 0 ? "the OIDC provider is stopped and removed with its data (the VTA is untouched)." : `docker compose said:\n${r.stderr}`);
   process.exit(r.status === 0 ? 0 : 1);
 }
 

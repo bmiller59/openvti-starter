@@ -25,8 +25,9 @@ services:
       OIDC_ISSUER_HOST: "${OIDC_ISSUER_HOST:-oidc-lab.test}"
       # Comma-separated DIDs allowed to sign in (the stand-in wallet's persona); `npm run oidc:up` sets it.
       OIDC_ALLOW_DIDS: "${OIDC_ALLOW_DIDS:-}"
+    # State lives in memory only: removing the container (`npm run oidc:down`) removes it, so it can never outlive the VTA
+    # it was provisioned from. Dev only.
+    tmpfs:
+      - /var/lib/oidc:uid=1000,gid=1000,mode=0700
     volumes:
-      - oidc-data:/var/lib/oidc
       - ./oidc-provider-entrypoint.sh:/oidc-provider-entrypoint.sh:ro
-volumes:
-  oidc-data:

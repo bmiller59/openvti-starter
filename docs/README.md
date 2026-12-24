@@ -30,6 +30,7 @@ Back to the [repo README](../README.md). Everything here is for a local playgrou
 - [CHEATSHEET.md](CHEATSHEET.md): endpoints, task names, env vars, common errors.
 - [VTC-SURFACE.md](VTC-SURFACE.md): who can call which VTC task (stranger, applicant, member, admin).
 - [ROOMS.md](ROOMS.md): read and post to a data room from the command line or an app; open and attributed room walkthroughs (both live), notes, files, search, limits.
+- [two-use-cases.md](two-use-cases.md): start here for the two demos, "Sign in with your VTA" (OIDC) and HCP consent: exact commands, what each proves, what is a stand-in.
 - [oidc-sign-in-demo.md](oidc-sign-in-demo.md): a "Sign in with your VTA" button on a demo school page (OIDC code + PKCE against the VTA's OIDC provider): headless tests, the lab run, and why the pinned VTA image cannot host the provider yet.
 - [APPROVALS.md](APPROVALS.md): approve a gated task on a second device (a software approver first): `npm run approvals:demo`.
 - [MOBILE-WALLET.md](MOBILE-WALLET.md): what a phone wallet could add, what was and was not checked.

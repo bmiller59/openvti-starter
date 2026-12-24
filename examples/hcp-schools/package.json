@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",
-    "@vta-developer-kit/hcp": "file:../../../../../tessero/vta-developer-kit-worktrees/step-4/packages/hcp",
+    "@vta-developer-kit/hcp": "file:../../../vta-developer-kit/packages/hcp",
     "@openvtc/vti-didcomm-js": "0.18.0"
   }
 }

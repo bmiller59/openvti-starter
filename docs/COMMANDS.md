@@ -33,6 +33,10 @@ muscle memory keep working; a test fails if a script is missing from this page.
 
 `vtc:profile` (what a member can read), `vtc:withdraw` (withdraw the open request), `vtc:leave -- --yes`, `vtc:refusals` (the same calls as a stranger and as you).
 
+## The two demos (OIDC sign-in and HCP)
+
+`oidc:up` (opt-in: starts the OIDC provider beside the VTA), `oidc:down`, `demo:check` (smoke test of both flows against the running stack): [two-use-cases.md](two-use-cases.md).
+
 ## Roles, approvals, security
 
 `roles:matrix`, `roles:personas -- create <name> <role>` ([ROLES.md](ROLES.md)); `approvals:setup`, `approvals:demo`, `approver` ([APPROVALS.md](APPROVALS.md));

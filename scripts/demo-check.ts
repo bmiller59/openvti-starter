@@ -45,7 +45,7 @@ if (!existsSync(OIDC_ENV)) {
 if (!existsSync("examples/hcp-schools/node_modules/@vta-developer-kit/hcp")) {
   add("hcp-site", "the HCP school sites' tests on the developer kit library (kit's fake VTA)", "not run", "the kit is not installed. See docs/two-use-cases.md: clone the kit beside this repository, `npm install` and `npm run build` there, then `npm install` in examples/hcp-schools");
 } else {
-  const r = spawnSync("node", ["--test", "examples/hcp-schools/hcp-site/"], { encoding: "utf8", timeout: 300_000 });
+  const r = spawnSync("node", ["--test", "examples/hcp-schools/hcp-site/*.test.mjs"], { encoding: "utf8", timeout: 300_000 });
   const m = /# pass (\d+)[\s\S]*# fail (\d+)/.exec(r.stdout ?? "");
   add("hcp-site", "the HCP school sites' tests on the developer kit library (kit's fake VTA)", r.status === 0 ? "ok" : "FAIL", m ? `pass ${m[1]}, fail ${m[2]}` : (r.stderr ?? "").slice(0, 400));
 }
