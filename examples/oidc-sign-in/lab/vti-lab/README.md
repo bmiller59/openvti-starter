@@ -5,7 +5,7 @@ Copied unchanged from `OpenVTC/verifiable-trust-infrastructure` at commit `e9d91
 
 | Here | There |
 |---|---|
-| `node/oob.mjs`, `node/http.mjs`, `node/dids.mjs` | `vti-oidc-provider/lab/node/` |
+| `lab/node/oob.mjs`, `lab/node/http.mjs`, `lab/node/dids.mjs` | `vti-oidc-provider/lab/node/` |
 | `web/signin.js` | `vti-oidc-provider/web/signin.js` (the provider's own sign-in page script, which `oob.mjs` imports) |
 
 Why a copy: a person who clones only this repository can then run the sign-in demo (`npm run demo:check`) with no VTI

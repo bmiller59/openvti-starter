@@ -20,7 +20,7 @@ const IMAGE = process.env.OIDC_PROVIDER_IMAGE ?? "oidc-provider:local";
 const FILES = ["-f", "docker-compose.yml", "-f", "docker-compose.oidc.yml"];
 
 const dc = (args: string[], extra: NodeJS.ProcessEnv = {}) =>
-  spawnSync("docker", composeArgv(process.cwd(), [...FILES, "--profile", "oidc"], args), { encoding: "utf8", env: { ...composeEnvNow(), OIDC_PROVIDER_IMAGE: IMAGE, ...extra } });
+  spawnSync("docker", composeArgv(process.cwd(), [...FILES, "--profile", "oidc", "--profile", "vtc"], args), { encoding: "utf8", env: { ...composeEnvNow(), OIDC_PROVIDER_IMAGE: IMAGE, ...extra } });
 
 if (process.argv[2] === "down") {
   const r = dc(["rm", "-sf", "oidc-provider"]);
@@ -33,10 +33,13 @@ if (spawnSync("docker", ["image", "inspect", IMAGE], { stdio: "ignore" }).status
 }
 
 // The stand-in wallet's persona is the one DID on the allow list (the demo's "alice", from the vendored VTI lab).
-const lab = await import(pathToFileURL(resolve("examples/oidc-sign-in/lab/vti-lab/node/oob.mjs")).href);
+const lab = await import(pathToFileURL(resolve("examples/oidc-sign-in/lab/vti-lab/lab/node/oob.mjs")).href);
 const aliceDid: string = lab.persona("alice (listed)", 21).did;
 
-const up = dc(["up", "-d", "vta", "oidc-provider"], { OIDC_ALLOW_DIDS: aliceDid, OIDC_PORT: String(PORT), OIDC_ISSUER_HOST: ISSUER_HOST });
+// The provider's port is published on the vta service, which compose recreates once; the VTC shares the vta's network
+// namespace, so a VTC that is already running is recreated with it (it keeps its volume).
+const hasVtc = dc(["ps", "-a", "-q", "vtc"]).stdout.trim() !== "";
+const up = dc(["up", "-d", "vta", ...(hasVtc ? ["vtc"] : []), "oidc-provider"], { OIDC_ALLOW_DIDS: aliceDid, OIDC_PORT: String(PORT), OIDC_ISSUER_HOST: ISSUER_HOST });
 if (up.status !== 0) die(`could not start the provider:\n${up.stderr}\nIs the VTA up? Run \`npm run up\` first.`);
 
 let did = "";
