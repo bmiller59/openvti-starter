@@ -10,14 +10,14 @@ participant's or organiser's rebuild silently changes the wire behaviour.
 ```sh
 npm run setup                        # build the images your mode needs and that are missing (= images:build needed); the usual first command
 npm run images:build [vta|vtc|mediator|all]   # build each image from its own pinned ref; tags <image>:<ref8>, <image>:<version>-<ref8> and :local (`all` = vta + vtc; the mediator is for MODE=tunnel only)
-npm run images:pull [vta|vtc|mediator|all]   # the prebuilt, signed images from ghcr.io/bmiller59, by the digest in pins.json (images.available is true); then tagged locally <image>:<ref8> and <image>:<version>-<ref8>, never :local
-npm run images:verify [-- vta|vtc|mediator|all]   # is it the pinned, signed image? see VERIFY.md
+npm run images:pull [vta|vtc|mediator|oidc-provider|all]   # the prebuilt, signed images from ghcr.io/bmiller59, by the digest in pins.json (images.available is true); then tagged locally <image>:<ref8> and <image>:<version>-<ref8>, never :local
+npm run images:verify [-- vta|vtc|mediator|oidc-provider|all]   # is it the pinned, signed image? see VERIFY.md
 npm run pins:check [-- --strict]     # report drift; changes nothing
 ```
 
-**Since 2026-12-10 the 0.100.0 / 0.47.0 pin is published: `images.yml` runs 48458278386 (VTA) and 48458282472 (VTC) pushed, attested and signed `vta:0.100.0-0faeda7d` and `vtc:0.47.0-0faeda7d`, the digests are recorded in `pins.json` and `images.available` is `true`, so `IMAGES=auto` pulls them by digest when none is present.**
+**Since 2026-12-24 the pin is VTA 0.111.0 / VTC 0.58.0 and its images are NOT published yet:** `images.available` is `false` and the VTA and VTC digests in `pins.json` are `null`, so `npm run up` uses the images you build. (The previous pin, 0.100.0 / 0.47.0, was published on 2026-12-10 by `images.yml` runs 48458278386 (VTA) and 48458282472 (VTC); see PINS_LOG.md.) The mediator digest is unchanged. After `images.yml` publishes the new pin, record the digests and set `images.available` back to `true` (the commands are in [IMAGES.md](IMAGES.md)).
 
-**Pull first; build locally as the fallback.** `pins.json` `images.available` is `true`: the VTA 0.100.0 and VTC 0.47.0 images were published by `images.yml` runs 48458278386 and 48458282472 (2026-12-10); the earlier VTA 0.97.0 image came from run 47728675080 (2026-12-06) and its digest is recorded, as are the VTC and mediator digests, so `npm run up` pulls the pinned images by digest when none is present. (A cold local VTA 0.97.0 build needs an 18g memory cap and `CARGO_BUILD_JOBS=1`, about 2 hours; `images:build` defaults to that on a host with 20 GB or more, see [IMAGES.md](IMAGES.md#build-requirements).) The 0.95/0.43 pin was published earlier: it was gated in MODE=local and MODE=tunnel (2026-12-04), published and attested by `images.yml` run 47422394331, and the digests are recorded in `pins.json`, so `npm run up` pulls the pinned image by digest when no image is present; `npm run images:pull` fetches them ahead of time (the earlier 0.83/0.31 images were published and attested 2026-11-20; [IMAGES.md](IMAGES.md)).
+**Pull first (once published); build locally as the fallback.** While `pins.json` `images.available` is `true`, `npm run up` pulls the pinned images by digest when none is present, and `npm run images:pull` fetches them ahead of time. Today it is `false` (see above), so build: `npm run setup` (A cold local VTA build needs an 18g memory cap and `CARGO_BUILD_JOBS=1`, about 1 hour on a 12-core desktop; `images:build` defaults to that on a host with 20 GB or more, see [IMAGES.md](IMAGES.md#build-requirements).) History of published pins (all superseded): 0.100.0 / 0.47.0 (2026-12-10), 0.97.0 (run 47728675080, 2026-12-06), 0.95/0.43 (run 47422394331, gated in MODE=local and MODE=tunnel 2026-12-04), 0.83/0.31 (2026-11-20; [IMAGES.md](IMAGES.md)).
 The tags come from the pin: `<ref8>` (the first 8 characters of the pinned ref) and `<version>-<ref8>`; a bump changes both ([IMAGES.md](IMAGES.md#image-names-and-tags)). Building locally (the commands below) remains supported, for an unsupported CPU architecture, no network, or a pin that has not been published yet.
 
 `images:build` exports each pinned ref from a VTI checkout (`VTI_PATH`, default
@@ -55,12 +55,13 @@ with `npm run images:export` / `images:import` (`docker save` / `docker load`; [
 
 ## What is pinned now
 
-One ref since 2026-12-09: the VTA is `vta-service-v0.100.0` and the VTC is `vtc-service-v0.47.0`, both cut from commit `0faeda7d` (between 2026-12-06 and 2026-12-09 the VTA was at 0.97.0 `6d37d169` and the VTC at 0.43.0 `2c5ecbc1`, two refs, so the VTA fields had been edited by hand):
+One ref since 2026-12-24: the VTA is `vta-service-v0.111.0` and the VTC is `vtc-service-v0.58.0`, both cut from commit `34414d8f` (before that `0faeda7d`, 0.100.0 / 0.47.0) (between 2026-12-06 and 2026-12-09 the VTA was at 0.97.0 `6d37d169` and the VTC at 0.43.0 `2c5ecbc1`, two refs, so the VTA fields had been edited by hand):
 
 | Image | Tag | Ref | Why |
 |---|---|---|---|
-| `vta` | `vta-service-v0.100.0` | `0faeda7d` | Advanced from 0.97.0 on 2026-12-09 with `pins:update`. Verified: `pins:verify` passed in MODE=local on locally built images (PINS_LOG.md); not MODE=tunnel, not `farm:*`, no phone. From 0.98.0 the store is always encrypted and a plaintext or inlined seed is refused at setup and boot unless `VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1` (VTI-OPR-011), so `docker-compose.yml` sets it for the lab VTA (dev only). Every task version this kit and the agent plugin use is still served (`hcp/entries/*`, `hcp/export/*`, `hcp/management-client/*`, `rooms/records/*`, `rooms/keys/*`); `rooms/keys/present/0.3` is not in this release. Not published yet: `images.available` is `false` until `images.yml` runs for this pin. |
-| `vtc` | `vtc-service-v0.47.0` | `0faeda7d` | The VTC cut from the same release commit as the VTA (was 0.43.0). Gated in MODE=local only. |
+| `vta` | `vta-service-v0.111.0` | `34414d8f` | Advanced from 0.100.0 on 2026-12-24 with `pins:update`: the first pin that serves `provision/integration` 0.5, which the OIDC provider's setup needs (0.100.0 serves 0.3). Verified by hand with the `pins:verify` steps in MODE=local on locally built images (PINS_LOG.md); not MODE=tunnel, not `farm:*`, no phone. Images not published yet (`images.available` is `false`). |
+| `vtc` | `vtc-service-v0.58.0` | `34414d8f` | The VTC cut from the same release commit as the VTA. A local VTC must set `key_assurance_level = 1` (level 2 needs a mediator): done in `vtc-entrypoint.sh`. Gated in MODE=local only. |
+| `oidc-provider` (opt-in) | VTI commit | `e9d91767a` | No release tag exists (the crate is `publish = false`). The merge of #3449 (`30c92508b`) does not build with `--locked`; #3491 fixed that. Built by `npm run images:build oidc-provider`, never by `setup`/`all`. See [two-use-cases.md](two-use-cases.md). |
 
 For `MODE=tunnel` ([MODES.md](MODES.md)) there are more pins, in `pins.json` under `messaging`:
 
@@ -177,3 +178,5 @@ Each pin bump builds new images and leaves the old ones (about 180-200 MB each) 
 **Known gap: base images.** The Dockerfiles' base images (the Rust and runtime stages, in `docker/*.Dockerfile` and the VTI Dockerfile they build from) are not pinned by digest and are not covered by `pins.json` or `pins:update`. A rebuild can pick up a newer base image. Pin them by digest if you need bit-for-bit rebuilds.
 
 Pins are what was last validated, advance deliberately and say why.
+
+- **Gate build budget (2026-12-24).** In build mode the gate's `images:build` step now has a 120 minute cap, and the job 200 minutes. The first run for the VTA 0.111.0 and VTC 0.58.0 built both images on the hosted 4-vCPU runner in 95 minutes (VTA about 61, VTC about 34), which was over the old 90 minute cap; the builds themselves succeeded.

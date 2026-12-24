@@ -13,8 +13,18 @@
 import { spawnSync } from "node:child_process";
 import type { Pins } from "../pins.js";
 
-export type ImageKind = "vta" | "vtc" | "mediator";
+export type ImageKind = "vta" | "vtc" | "mediator" | "oidcProvider";
+/** The images every user needs or may need: what `all`, `needed` and the gate work on. The OIDC provider is NOT in it (opt-in). */
 export const IMAGE_KINDS: readonly ImageKind[] = ["vta", "vtc", "mediator"];
+/** Opt-in images: only handled when named (`npm run images:pull oidc-provider`), never by `all`. */
+export const OPTIN_KINDS: readonly ImageKind[] = ["oidcProvider"];
+/** A kind from a command-line word (`oidc-provider` is the image and build name), or undefined. */
+export function kindFromArg(s: string): ImageKind | undefined {
+  if (s === "oidc-provider") return "oidcProvider";
+  return [...IMAGE_KINDS, ...OPTIN_KINDS].find((k) => k === s);
+}
+/** The word to type for a kind. */
+export const kindArg = (k: ImageKind): string => (k === "oidcProvider" ? "oidc-provider" : k);
 export type ImagesMode = "auto" | "local" | "registry";
 
 /** pins.json images.available: can participants pull the prebuilt images? (docs/IMAGES.md) */
@@ -57,13 +67,14 @@ export interface ImageSpec {
   buildCmd: string;
 }
 
-export const REF_LABEL = { vta: "org.buildathon.vti-ref", vtc: "org.buildathon.vti-ref", mediator: "org.buildathon.mediator-ref" } as const;
+export const REF_LABEL = { vta: "org.buildathon.vti-ref", vtc: "org.buildathon.vti-ref", mediator: "org.buildathon.mediator-ref", oidcProvider: "org.buildathon.oidc-provider-ref" } as const;
 export const FEATURES_LABEL = "org.buildathon.vta-features";
-const ENV_VAR = { vta: "VTA_IMAGE", vtc: "VTC_IMAGE", mediator: "MEDIATOR_IMAGE" } as const;
+const ENV_VAR = { vta: "VTA_IMAGE", vtc: "VTC_IMAGE", mediator: "MEDIATOR_IMAGE", oidcProvider: "OIDC_PROVIDER_IMAGE" } as const;
 const BUILD_CMD = {
   vta: "npm run images:build vta",
   vtc: "npm run images:build vtc",
   mediator: "npm run images:build mediator",
+  oidcProvider: "npm run images:build oidc-provider",
 } as const;
 
 /** `IMAGES` value; throws on anything but auto|local|registry. */
@@ -88,7 +99,7 @@ const SHA256 = /^sha256:[0-9a-f]{64}$/;
 export function imageSpecs(p: Pins, registryOverride?: string): Record<ImageKind, ImageSpec> {
   const reg = registryBase(p, registryOverride);
   const make = (kind: ImageKind, name: string, ref: string, version: string): ImageSpec => {
-    const digest = p.images[kind].digest ?? null;
+    const digest = p.images[kind]?.digest ?? null;
     if (digest !== null && !SHA256.test(digest)) throw new Error(`pins.json images.${kind}.digest must be null or sha256:<64 hex>, got "${digest}".`);
     const repo = `${reg}/${name}`;
     const tagged = `${repo}:${ref.slice(0, 8)}`;
@@ -99,10 +110,12 @@ export function imageSpecs(p: Pins, registryOverride?: string): Record<ImageKind
   };
   const { vta, vtc } = p.vti;
   const m = p.messaging.mediator;
+  const o = p.vti.oidcProvider;
   return {
     vta: make("vta", vta.image, vta.ref, vta.version),
     vtc: make("vtc", vtc.image, vtc.ref, vtc.version),
     mediator: make("mediator", m.image, m.ref, m.version),
+    oidcProvider: make("oidcProvider", o?.image ?? "oidc-provider", o?.ref ?? "0".repeat(40), o?.version ?? "0.0.0"),
   };
 }
 
@@ -183,7 +196,7 @@ export function resolveImage(spec: ImageSpec, docker: Docker, o: ResolveOpts): R
   if (docker.has(spec.pinned)) return { ok: true, kind, ref: spec.pinned, source: "registry" };
   if (mode === "auto" && docker.has(spec.local)) return { ok: true, kind, ref: spec.local, source: "local-build" };
   if (!o.pull) {
-    return { ok: false, kind, needsPull: true, message: `${spec.pinned} is not present locally: npm run images:pull ${kind}${mode === "auto" ? `, or ${build}` : ""}.` };
+    return { ok: false, kind, needsPull: true, message: `${spec.pinned} is not present locally: npm run images:pull ${kindArg(kind)}${mode === "auto" ? `, or ${build}` : ""}.` };
   }
   return tryPull(spec.pinned, mode === "auto" ? `Fallback: ${build} (or IMAGES=local to skip the registry).` : "IMAGES=registry allows no fallback; unset it to build locally.");
 }
@@ -199,7 +212,7 @@ export function imageStatus(specs: Record<ImageKind, ImageSpec>, docker: Docker,
     const spec = specs[kind];
     const r = resolveImage(spec, docker, { mode, override: overrides[kind], pull: false, available });
     if (r.ok) return { kind, ref: r.ref, state: "ready", source: r.source };
-    if (r.needsPull) return { kind, ref: spec.pinned, state: "pullable", fix: `npm run images:pull ${kind}` };
+    if (r.needsPull) return { kind, ref: spec.pinned, state: "pullable", fix: `npm run images:pull ${kindArg(kind)}` };
     return { kind, ref: overrides[kind] ?? spec.local, state: "missing", fix: r.message };
   });
 }

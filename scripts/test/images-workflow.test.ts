@@ -2,7 +2,7 @@
 // least-privilege, and runs the plan step's script locally. It does NOT prove the workflow works on GitHub.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -22,7 +22,7 @@ test("triggers: manual and images-* tags only, never pull requests", () => {
   assert.deepEqual(Object.keys(wf.on).sort(), ["push", "workflow_dispatch"]);
   assert.deepEqual(wf.on.push, { tags: ["images-*"] });
   assert.ok(!/pull_request/.test(raw.replace(/^\s*#.*$/gm, "")), "no pull_request trigger");
-  assert.deepEqual(wf.on.workflow_dispatch.inputs.images.options, ["all", "vta", "vtc", "mediator"]);
+  assert.deepEqual(wf.on.workflow_dispatch.inputs.images.options, ["all", "vta", "vtc", "mediator", "oidc-provider"]);
   assert.equal(wf.on.workflow_dispatch.inputs.push.default, true);
 });
 
@@ -95,7 +95,7 @@ test("build step: by-digest push, labels pins:check reads, repository link, no p
 test("the workflow records the same label keys that images:build records", () => {
   const w = wf.jobs.build!.steps.find((s) => s.id === "build")!.with as Record<string, string>;
   const p = pins();
-  for (const kind of ["vta", "vtc", "mediator"] as const) {
+  for (const kind of ["vta", "vtc", "mediator", "oidcProvider"] as const) {
     for (const key of Object.keys(buildLabels(kind, p, { dockerfileSha256: "0".repeat(64) }))) {
       // the ref label and (VTA only) the features label are templated through the plan matrix
       const templated = key === "org.buildathon.vta-features" ? "matrix.extra_labels" : key.endsWith("-ref") && key !== "org.buildathon.pinned-ref" ? "matrix.ref_label" : key;
@@ -276,4 +276,39 @@ test("the summary step runs: it prints one copy-paste jq line per image (a quoti
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("plan step: the OIDC provider is opt-in: never in `all`, selectable by name, built from its own pin and Dockerfile", { skip: !have("jq") }, () => {
+  const p = pins();
+  const o = p.vti.oidcProvider!;
+  const all = JSON.parse(plan({}).out.kinds!) as Array<{ kind: string }>;
+  assert.deepEqual(all.map((k) => k.kind), ["vta", "vtc", "mediator"], "all is unchanged: no provider");
+  const r = plan({ SELECT: "oidc-provider" });
+  assert.equal(r.status, 0, r.stderr);
+  const m = JSON.parse(r.out.matrix!) as Array<Record<string, string>>;
+  assert.deepEqual(m.map((l) => `${l.kind}/${l.arch}`).sort(), ["oidcProvider/amd64", "oidcProvider/arm64"]);
+  const l = m[0]!;
+  assert.equal(l.name, o.image);
+  assert.equal(l.ref, o.ref);
+  assert.equal(l.version, o.version);
+  assert.equal(l.file, "docker/oidc-provider.Dockerfile");
+  assert.equal(l.context, "src");
+  assert.equal(l.bin, o.binary);
+  assert.equal(l.ref_label, "org.buildathon.oidc-provider-ref");
+  assert.equal(l.build_args, `VTI_REF=${o.ref}`);
+  assert.equal(l.repo, `${p.images.registry}/${o.image}`);
+  assert.equal(l.cargo_jobs, "");
+  assert.ok(existsSync(new URL(l.file!, root)), "the Dockerfile the leg builds is in this repository");
+});
+
+test("the digests summary names the opt-in provider's pins.json key (images.oidcProvider.digest)", () => {
+  const step = wf.jobs.digests!.steps.find((s) => s.name === "Summarise")!;
+  const dir = mkdtempSync(join(tmpdir(), "digests-"));
+  try {
+    spawnSync("mkdir", ["-p", join(dir, "results")]);
+    writeFileSync(join(dir, "results", "o.json"), JSON.stringify({ kind: "oidcProvider", digest: "sha256:abc", image: "ghcr.io/x/oidc-provider", tag: "e9d91767" }));
+    const r = spawnSync("bash", ["-e", "-c", step.run!], { cwd: dir, env: { ...process.env, GITHUB_STEP_SUMMARY: join(dir, "s.md") }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /'\.images\.oidcProvider\.digest = \$d' pins\.json/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -27,8 +27,12 @@
 # Tags: each run pushes <registry>/<name>:<ref8> and <registry>/<name>:<version>-<ref8> (the same index digest). The
 # images published on 2026-11-20 carry only the <ref8> tag; the next publish adds the version tag. There is no `latest`.
 #
+# The OIDC provider (kind oidcProvider, input `oidc-provider`) is OPT-IN: `all` never includes it, so a run of `all` is exactly what it
+# was before. It is built from docker/oidc-provider.Dockerfile at pins.json vti.oidcProvider.ref (a VTI main commit, no release tag),
+# like the VTC leg, and its digest is recorded in pins.json images.oidcProvider.digest. NOT yet run in CI (a dry run, push: false, first).
+#
 # Triggers: manual (Actions tab > images > Run workflow) or pushing a tag named images-* (for example images-2026-11-01).
-#   Manual inputs: images (all|vta|vtc|mediator), push (false = build and smoke-test only, push nothing),
+#   Manual inputs: images (all|vta|vtc|mediator|oidc-provider), push (false = build and smoke-test only, push nothing),
 #   registry (default: pins.json images.registry; must be under ghcr.io/ because the login uses GITHUB_TOKEN).
 #   There is no pull_request trigger, on purpose: a pull request must not be able to publish.
 #
@@ -60,9 +64,9 @@ on:
   workflow_dispatch:
     inputs:
       images:
-        description: Which images to build
+        description: Which images to build (all = vta, vtc and mediator; oidc-provider is opt-in and never part of all)
         type: choice
-        options: [all, vta, vtc, mediator]
+        options: [all, vta, vtc, mediator, oidc-provider]
         default: all
       push:
         description: Push to the registry (false = build and smoke-test only)
@@ -105,7 +109,11 @@ jobs:
           PUSH: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.push) || 'true' }}
         run: |
           set -euo pipefail
-          case "$SELECT" in all|vta|vtc|mediator) ;; *) echo "::error::images must be all, vta, vtc or mediator"; exit 1;; esac
+          case "$SELECT" in all|vta|vtc|mediator|oidc-provider) ;; *) echo "::error::images must be all, vta, vtc, mediator or oidc-provider"; exit 1;; esac
+          if [ "$SELECT" = oidc-provider ]; then
+            jq -e '.vti.oidcProvider.ref | test("^[0-9a-f]{40}$")' pins.json >/dev/null \
+              || { echo "::error::pins.json has no valid vti.oidcProvider.ref"; exit 1; }
+          fi
           case "$PUSH" in true|false) ;; *) echo "::error::push must be true or false"; exit 1;; esac
           # The VTA must carry tsp (MODE=tunnel); the VTC Dockerfile keeps it in its default features.
           jq -e '.vti.vta.features | split(",") | index("tsp")' pins.json >/dev/null \
@@ -131,9 +139,14 @@ jobs:
                 upstream: .messaging.mediator.repo, file: "docker/mediator.Dockerfile", context: "docker", needs_src: false, bin: "", timeout: 120,
                 cargo_jobs: "", builder_opts: "",
                 ref_label: "org.buildathon.mediator-ref", extra_labels: "",
-                build_args: ("MEDIATOR_REF=" + .messaging.mediator.ref + "\nFEATURES=" + .messaging.mediator.features) }
+                build_args: ("MEDIATOR_REF=" + .messaging.mediator.ref + "\nFEATURES=" + .messaging.mediator.features) },
+              { kind: "oidcProvider", name: .vti.oidcProvider.image, ref: .vti.oidcProvider.ref, version: .vti.oidcProvider.version, upstream: .vti.repo,
+                file: "docker/oidc-provider.Dockerfile", context: "src", needs_src: true, bin: .vti.oidcProvider.binary, timeout: 120,
+                cargo_jobs: "", builder_opts: "",
+                ref_label: "org.buildathon.oidc-provider-ref", extra_labels: "",
+                build_args: ("VTI_REF=" + .vti.oidcProvider.ref) }
             ]
-            | map(select($sel == "all" or .kind == $sel))
+            | map(select(($sel == "all" and .kind != "oidcProvider") or .kind == $sel or ($sel == "oidc-provider" and .kind == "oidcProvider")))
             | map(. + { repo: ($reg + "/" + .name), short: .ref[0:8] })' pins.json)
           matrix=$(jq -c --argjson kinds "$kinds" '
             .images.platforms as $pl

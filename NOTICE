@@ -16,7 +16,7 @@ pins.json, and are distributed under the licences of that software:
 
 - vta and vtc: OpenVTC/verifiable-trust-infrastructure
   (https://github.com/OpenVTC/verifiable-trust-infrastructure, Apache-2.0), at commit
-  0faeda7d9bab4a57893a164ba8a709b5d96077cb (vta-service-v0.100.0, vtc-service-v0.47.0).
+  34414d8fc5a6245d402cc373e9427a6c9eb09336 (vta-service-v0.111.0, vtc-service-v0.58.0).
 - mediator: affinidi-messaging-mediator
   (https://github.com/affinidi/affinidi-messaging-mediator, Apache-2.0, with its own NOTICE.txt), at
   commit f00e34d50d3e495da9fe9025e60ebb5e83787196 (v0.57.0).

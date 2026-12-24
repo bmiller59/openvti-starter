@@ -1,27 +1,34 @@
 {
-  "updated": "2026-12-09",
+  "updated": "2026-12-24",
   "note": "Pins are the versions this kit was last validated against. Advance only deliberately via the procedure in docs/PINS.md, and log why in PINS_LOG.md. npm versions are exact (see .npmrc) and package-lock.json is committed.",
   "vti": {
     "repo": "https://github.com/OpenVTC/verifiable-trust-infrastructure",
     "vta": {
       "image": "vta",
-      "tag": "vta-service-v0.100.0",
-      "ref": "0faeda7d9bab4a57893a164ba8a709b5d96077cb",
-      "version": "0.100.0",
+      "tag": "vta-service-v0.111.0",
+      "ref": "34414d8fc5a6245d402cc373e9427a6c9eb09336",
+      "version": "0.111.0",
       "service": "vta-service",
       "features": "setup,rest,didcomm,tsp,cli-synthesis,aws-secrets,webvh,hcp",
       "featuresNote": "The VTI Dockerfile default has no `tsp`, and the VTA then refuses services.tsp = true (MODE=tunnel). images:build passes this list as the FEATURES build arg for every VTA image, so one image serves all modes. `hcp` is appended for the first demo (the HCP disclosure and audit routes); the image label org.buildathon.vta-features must equal this list."
     },
     "vtc": {
       "image": "vtc",
-      "tag": "vtc-service-v0.47.0",
-      "ref": "0faeda7d9bab4a57893a164ba8a709b5d96077cb",
-      "version": "0.47.0",
+      "tag": "vtc-service-v0.58.0",
+      "ref": "34414d8fc5a6245d402cc373e9427a6c9eb09336",
+      "version": "0.58.0",
       "service": "vtc-service"
     },
-    "pinnedOn": "2026-12-09",
-    "why": "Advanced to vta-service-v0.100.0 and vtc-service-v0.47.0 (one commit, 0faeda7d) by npm run pins:update. Verified 2026-12-09 by npm run pins:verify in MODE=local on locally built images (PINS_LOG.md). The VTA now always encrypts its store and refuses a plaintext seed unless VTA_HARDENED_ALLOW_INSECURE_SEED_BACKEND=1 (set in docker-compose.yml, dev only). Published 2026-12-10 (images.yml runs 48458278386 and 48458282472).",
-    "note": "The VTA and VTC are on one ref again (0faeda7d). The gate passed in MODE=local only (not MODE=tunnel, not farm:*, no phone). Every task version the starter and the agent plugin use is still served (checked against the dispatch tables at 6d37d169 and 0faeda7d: no version dropped); see docs/PINS.md."
+    "pinnedOn": "2026-12-24",
+    "why": "Advanced to vta-service-v0.111.0 and vtc-service-v0.58.0 (commit 34414d8f) by npm run pins:update. UNVERIFIED: the gate (docs/PINS.md) has not been run yet.",
+    "note": "The VTA and VTC are on one ref (34414d8f, the vta-service-v0.111.0 and vtc-service-v0.58.0 release tags). Locally verified only: see PINS_LOG.md and docs/two-use-cases.md (not MODE=tunnel, not farm). The level-2 lab ran the same VTA/VTC code at 62fbf618 (a 5-line test-file difference).",
+    "oidcProvider": {
+      "image": "oidc-provider",
+      "binary": "vti-oidc-provider",
+      "ref": "e9d91767a2827b0f4a6131799aaafee7ca8a45be",
+      "version": "0.1.0",
+      "note": "OPT-IN (compose profile `oidc`, docs/two-use-cases.md). The provider has no release tag (the crate is publish=false), so it is pinned to a commit on VTI main: e9d91767a, the first main commit after the merge of #3449 (30c92508b) that builds: 30c92508b itself fails `cargo build --locked` (vta-sdk ^0.117 against 0.118.0), fixed by #3491. It is built by `npm run images:build oidc-provider`, never part of `npm run setup`/`all`/`needed`. It needs a VTA that serves provision/integration 0.5 (vta 0.111.0, pinned above)."
+    }
   },
   "messaging": {
     "pinnedOn": "2026-12-04",
@@ -45,8 +52,8 @@
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {
-    "available": true,
-    "why": "Published and attested on 2026-12-10 (VTA 0.100.0 and VTC 0.47.0 at 0faeda7d, images.yml runs 48458278386 and 48458282472); the digests are recorded. The mediator 0.57.0 digest is unchanged (f00e34d5, published 2026-12-04).",
+    "available": false,
+    "why": "The vta 0.111.0 and vtc 0.58.0 images are not published yet (pins moved 2026-12-24, locally verified only): `npm run images:build` builds them. The old digests (0.100.0 / 0.47.0) were removed because they no longer match the pinned refs. The mediator 0.57.0 digest is unchanged and still pullable with IMAGES=registry. Re-set to true after images.yml publishes (docs/IMAGES.md).",
     "registry": "ghcr.io/bmiller59",
     "platforms": [
       "linux/amd64",
@@ -60,13 +67,16 @@
       "note": "Who must have built and signed the published images: this repository's images workflow, via GitHub OIDC. `npm run images:verify` checks exactly this (GitHub attestation and cosign signature). A fork that publishes its own images sets IMAGE_REGISTRY and VERIFY_REPO. The workflow's first real runs were on 2026-11-20 (PINS_LOG.md); what images:verify reported is recorded in docs/VERIFY.md."
     },
     "vta": {
-      "digest": "sha256:516776c92e3937881d4c338ab295b0da051e2fe2812870159908686b87f0cdd9"
+      "digest": null
     },
     "vtc": {
-      "digest": "sha256:ce67384a0e1b8cd8e544c6d162743a40d04e35b636efdc4d7d664ae03b6e783c"
+      "digest": null
     },
     "mediator": {
       "digest": "sha256:e5cda0400eed461cc91fa487aed609b10abc28575974e764bc094766a0c22e14"
+    },
+    "oidcProvider": {
+      "digest": null
     }
   },
   "farm": {

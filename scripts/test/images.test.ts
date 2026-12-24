@@ -5,11 +5,11 @@ import {
 } from "../lib/images.js";
 import { buildLabels, labelArgs, DOCKERFILE_LABEL, NO_DIGEST_WARNING, pullTarget, undigested } from "../lib/images.js";
 import { pins, type Pins } from "../pins.js";
-import { availabilityProblems, imagesAvailable, UNAVAILABLE_NOTE } from "../lib/images.js";
+import { IMAGE_KINDS, kindArg, kindFromArg, availabilityProblems, imagesAvailable, UNAVAILABLE_NOTE } from "../lib/images.js";
 
 const withDigest = (digests: Partial<Record<ImageKind, string | null>>): Pins => {
   const p = pins();
-  for (const k of Object.keys(digests) as ImageKind[]) p.images[k].digest = digests[k] ?? null;
+  for (const k of Object.keys(digests) as ImageKind[]) p.images[k]!.digest = digests[k] ?? null;
   return p;
 };
 // The real pins.json records digests once the workflow has run; these tests must not depend on that.
@@ -36,8 +36,8 @@ test("pins.json images section: registry, platforms, digests null or sha256", ()
   const p = pins();
   assert.match(p.images.registry, /^ghcr\.io\/[a-z0-9-]+$/);
   assert.deepEqual(p.images.platforms, ["linux/amd64", "linux/arm64"]);
-  for (const k of ["vta", "vtc", "mediator"] as const) {
-    const d = p.images[k].digest;
+  for (const k of ["vta", "vtc", "mediator", "oidcProvider"] as const) {
+    const d = p.images[k]!.digest;
     assert.ok(d === null || /^sha256:[0-9a-f]{64}$/.test(d), `${k} digest`);
   }
 });
@@ -370,4 +370,23 @@ test("pullUnavailableMessage: explains, shows how to build, and how people with 
   assert.match(m, /docker login ghcr.io/);
   assert.match(m, /IMAGES=registry npm run images:pull/);
   assert.match(m, /Nothing was pulled/);
+});
+
+test("the opt-in OIDC provider: a spec of its own, never in the default kinds, kind words map both ways", () => {
+  const s = imageSpecs(pins()).oidcProvider;
+  const o = pins().vti.oidcProvider!;
+  assert.equal(s.name, o.image);
+  assert.equal(s.tagged, `${pins().images.registry}/${o.image}:${o.ref.slice(0, 8)}`);
+  assert.equal(s.refLabel, "org.buildathon.oidc-provider-ref");
+  assert.equal(s.buildCmd, "npm run images:build oidc-provider");
+  assert.ok(!IMAGE_KINDS.includes("oidcProvider"), "all/needed/gate never include it");
+  assert.equal(kindFromArg("oidc-provider"), "oidcProvider");
+  assert.equal(kindFromArg("vta"), "vta");
+  assert.equal(kindFromArg("nope"), undefined);
+  assert.equal(kindArg("oidcProvider"), "oidc-provider");
+  const p = pins();
+  p.images.oidcProvider = { digest: "sha256:" + "a".repeat(64) };
+  assert.equal(imageSpecs(p).oidcProvider.pinned, `${p.images.registry}/${o.image}@sha256:${"a".repeat(64)}`);
+  p.images.oidcProvider = { digest: "bad" };
+  assert.throws(() => imageSpecs(p), /oidcProvider\.digest/);
 });

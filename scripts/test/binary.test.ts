@@ -93,7 +93,7 @@ test("the rendered VTA setup equals vta-entrypoint.sh's (except the bind address
 
 test("the rendered VTC setup equals vtc-entrypoint.sh's", () => {
   const shell = heredoc("vtc-entrypoint.sh", "cat > /tmp/vtc-setup.toml <<TOML", {
-    CONFIG: "/c/config.toml", BASE_URL: "http://localhost:8200", VTA_DID: "did:webvh:fake:localhost", CTX: "vtc", KEY: "/c/key.json", MESSAGING_TOML: "",
+    CONFIG: "/c/config.toml", BASE_URL: "http://localhost:8200", VTA_DID: "did:webvh:fake:localhost", CTX: "vtc", KEY: "/c/key.json", MESSAGING_TOML: "", ASSURANCE_TOML: "key_assurance_level = 1",
   });
   assert.equal(renderVtcSetup({ configPath: "/c/config.toml", port: 8200, vtaDid: "did:webvh:fake:localhost", context: "vtc", keyFile: "/c/key.json" }), shell);
 });

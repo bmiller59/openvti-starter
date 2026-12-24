@@ -2,8 +2,8 @@
 // this explains how to build locally and does nothing, unless IMAGES=registry is set (you have access to the packages).
 //   After a pull (or when the image is already here) the verified image is tagged <name>:<ref8> and <name>:<version>-<ref8>
 //   (scripts/lib/image-tags.ts); never :local, which is reserved for images:build.
-//   npm run images:pull [vta|vtc|mediator|all] [--check] [--force] [--by-digest]
-//   all = vta + vtc + mediator (unlike images:build, pulling the mediator is cheap)
+//   npm run images:pull [vta|vtc|mediator|oidc-provider|all] [--check] [--force] [--by-digest]
+//   all = vta + vtc + mediator (unlike images:build, pulling the mediator is cheap); oidc-provider (opt-in) only when named
 //   --check  report what is present and what would be pulled; no network, nothing changed
 //   --force  pull even if the image is already here (refreshes a tag), and move local tags even when a container uses them
 //            (without it a tag whose image any container uses is left alone and reported; the digest reference works regardless)
@@ -14,16 +14,16 @@
 import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
 import { die } from "./env.js";
-import { currentMode, friendlyPullError, IMAGE_KINDS, imagesAvailable, imageSpecs, imageStatus, pullUnavailableMessage, NO_DIGEST_WARNING, pullTarget, realDocker, type ImageKind } from "./lib/images.js";
+import { currentMode, friendlyPullError, IMAGE_KINDS, imagesAvailable, imageSpecs, imageStatus, kindArg, kindFromArg, pullUnavailableMessage, NO_DIGEST_WARNING, pullTarget, realDocker, type ImageKind } from "./lib/images.js";
 import { realTagger, tagVerified } from "./lib/image-tags.js";
 import { pins } from "./pins.js";
 
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((a) => a.startsWith("--")));
 const which = args.find((a) => !a.startsWith("--")) ?? "all";
-for (const f of flags) if (f !== "--check" && f !== "--force" && f !== "--by-digest") die(`unknown option ${f}. usage: npm run images:pull [vta|vtc|mediator|all] [--check] [--force] [--by-digest]`);
-if (which !== "all" && !IMAGE_KINDS.includes(which as ImageKind)) die("usage: npm run images:pull [vta|vtc|mediator|all] [--check] [--force] [--by-digest]");
-const kinds: readonly ImageKind[] = which === "all" ? IMAGE_KINDS : [which as ImageKind];
+for (const f of flags) if (f !== "--check" && f !== "--force" && f !== "--by-digest") die(`unknown option ${f}. usage: npm run images:pull [vta|vtc|mediator|oidc-provider|all] [--check] [--force] [--by-digest]`);
+if (which !== "all" && !kindFromArg(which)) die("usage: npm run images:pull [vta|vtc|mediator|oidc-provider|all] [--check] [--force] [--by-digest]");
+const kinds: readonly ImageKind[] = which === "all" ? IMAGE_KINDS : [kindFromArg(which)!];
 
 let mode;
 let specs: ReturnType<typeof imageSpecs>;
