@@ -151,8 +151,8 @@ There is **no `latest`**: a moving tag defeats pinning. The digest in `pins.json
 
 | Image | Name | Pin | Tags | Registry example |
 |---|---|---|---|---|
-| VTA | `vta` | `vti.vta` (0.100.0) | `0faeda7d`, `0.100.0-0faeda7d` | `ghcr.io/bmiller59/vta:0.100.0-0faeda7d` (published 2026-12-10; digest in `pins.json`) |
-| VTC | `vtc` | `vti.vtc` (0.47.0) | `0faeda7d`, `0.47.0-0faeda7d` | `ghcr.io/bmiller59/vtc:0.47.0-0faeda7d` (published 2026-12-10; digest in `pins.json`) |
+| VTA | `vta` | `vti.vta` (0.111.0) | `34414d8f`, `0.111.0-34414d8f` | not published yet (the previous pin, `ghcr.io/bmiller59/vta:0.100.0-0faeda7d`, was published 2026-12-10) |
+| VTC | `vtc` | `vti.vtc` (0.58.0) | `34414d8f`, `0.58.0-34414d8f` | not published yet (the previous pin, `ghcr.io/bmiller59/vtc:0.47.0-0faeda7d`, was published 2026-12-10) |
 | mediator | `mediator` | `messaging.mediator` (0.57.0) | `f00e34d5`, `0.57.0-f00e34d5` | `ghcr.io/bmiller59/mediator:0.57.0-f00e34d5` (published 2026-12-04; digest in `pins.json`) |
 
 Where each tag exists:
