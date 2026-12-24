@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { farmImageTag, pins } from "./pins.js";
 import { env, LOCAL_VTC_URL } from "./env.js";
-import { checkImageLabels, availabilityProblems, IMAGE_KINDS, imagesAvailable, imageSpecs, NO_DIGEST_WARNING, parseImagesMode, undigested } from "./lib/images.js";
+import { checkImageLabels, availabilityProblems, IMAGE_KINDS, OPTIN_KINDS, imagesAvailable, imageSpecs, NO_DIGEST_WARNING, parseImagesMode, undigested } from "./lib/images.js";
 
 const p = pins();
 let drift = 0;
@@ -98,11 +98,11 @@ try {
 try {
   parseImagesMode(process.env.IMAGES);
   const specs = imageSpecs(p, process.env.IMAGE_REGISTRY);
-  for (const kind of IMAGE_KINDS) {
+  for (const kind of [...IMAGE_KINDS, ...OPTIN_KINDS]) {
     const spec = specs[kind];
     for (const [ref, origin] of [[spec.pinned, "registry"]] as const) {
       const insp = run("docker", ["image", "inspect", ref, "--format", "{{json .Config.Labels}}|{{json .RepoDigests}}"]);
-      if (insp.status !== 0) { out(null, `image ${ref}`, origin === "registry" ? (imagesAvailable(p) ? "not pulled (npm run images:pull); skipped" : "not present (prebuilt images are not available; skipped)") : "not present"); continue; }
+      if (insp.status !== 0) { if (OPTIN_KINDS.includes(kind)) continue; /* opt-in image: absent is normal, say nothing */ out(null, `image ${ref}`, origin === "registry" ? (imagesAvailable(p) ? "not pulled (npm run images:pull); skipped" : "not present (prebuilt images are not available; skipped)") : "not present"); continue; }
       const [l, d] = insp.stdout.trim().split("|");
       for (const r of checkImageLabels(spec, p, ref, origin, JSON.parse(l || "null") ?? {}, JSON.parse(d || "null") ?? [])) out(r.ok, r.what, r.detail);
     }

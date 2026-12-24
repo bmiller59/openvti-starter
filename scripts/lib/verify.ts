@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { DOCKERFILE_LABEL, FEATURES_LABEL, ORIGIN_LABEL, type ImageSpec } from "./images.js";
+import { DOCKERFILE_LABEL, FEATURES_LABEL, ORIGIN_LABEL, kindArg, type ImageSpec } from "./images.js";
 import type { Pins } from "../pins.js";
 
 export type Status = "PASS" | "FAIL" | "SKIPPED" | "INFO";
@@ -90,7 +90,7 @@ export function verifyImage(spec: ImageSpec, p: Pins, r: Runner, o: VerifyOption
     const mine = ins.repoDigests.filter((d) => d.startsWith(`${spec.repo}@`)).map((d) => d.split("@")[1]!);
     if (spec.digest) {
       target = spec.digest;
-      if (!ins.present) add("INFO", "digest", `${image} is not pulled here; checking the published image remotely (npm run images:pull ${spec.kind} to fetch it)`);
+      if (!ins.present) add("INFO", "digest", `${image} is not pulled here; checking the published image remotely (npm run images:pull ${kindArg(spec.kind)} to fetch it)`);
       else if (mine.includes(spec.digest)) add("PASS", "digest", `this copy is ${short(spec.digest)}, as pins.json records`);
       else add("FAIL", "digest", `pins.json records ${short(spec.digest)} but this copy is ${mine.map(short).join(", ") || "unknown"}. Do not use it: npm run images:pull -- ${spec.kind} --force`);
     } else {
@@ -226,7 +226,7 @@ export const dockerArch = (a: string = process.arch) => (a === "x64" ? "amd64" :
 // --- images:compare ---------------------------------------------------------------------------------------------------
 
 /** Labels that say what an image was built from. A local build and the published image of the same pin should agree on these. */
-export const COMPARE_LABELS = ["org.buildathon.upstream-source", "org.buildathon.pinned-ref", "org.buildathon.vti-ref", "org.buildathon.mediator-ref", FEATURES_LABEL, DOCKERFILE_LABEL] as const;
+export const COMPARE_LABELS = ["org.buildathon.upstream-source", "org.buildathon.pinned-ref", "org.buildathon.vti-ref", "org.buildathon.mediator-ref", "org.buildathon.oidc-provider-ref", FEATURES_LABEL, DOCKERFILE_LABEL] as const;
 /** Labels that are expected to differ (who built it). */
 export const EXPECTED_DIFF = [ORIGIN_LABEL, "org.opencontainers.image.revision", "org.opencontainers.image.source", "org.opencontainers.image.created", "org.opencontainers.image.title", "org.opencontainers.image.description", "org.opencontainers.image.version", "org.opencontainers.image.licenses"] as const;
 

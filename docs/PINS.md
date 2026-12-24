@@ -10,8 +10,8 @@ participant's or organiser's rebuild silently changes the wire behaviour.
 ```sh
 npm run setup                        # build the images your mode needs and that are missing (= images:build needed); the usual first command
 npm run images:build [vta|vtc|mediator|all]   # build each image from its own pinned ref; tags <image>:<ref8>, <image>:<version>-<ref8> and :local (`all` = vta + vtc; the mediator is for MODE=tunnel only)
-npm run images:pull [vta|vtc|mediator|all]   # the prebuilt, signed images from ghcr.io/bmiller59, by the digest in pins.json (images.available is true); then tagged locally <image>:<ref8> and <image>:<version>-<ref8>, never :local
-npm run images:verify [-- vta|vtc|mediator|all]   # is it the pinned, signed image? see VERIFY.md
+npm run images:pull [vta|vtc|mediator|oidc-provider|all]   # the prebuilt, signed images from ghcr.io/bmiller59, by the digest in pins.json (images.available is true); then tagged locally <image>:<ref8> and <image>:<version>-<ref8>, never :local
+npm run images:verify [-- vta|vtc|mediator|oidc-provider|all]   # is it the pinned, signed image? see VERIFY.md
 npm run pins:check [-- --strict]     # report drift; changes nothing
 ```
 

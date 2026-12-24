@@ -154,8 +154,9 @@ An outsider today builds three images (about 2 hours). With published images it 
 gh workflow run images.yml -R bmiller59/openvti-starter -f images=vta -f push=true
 gh workflow run images.yml -R bmiller59/openvti-starter -f images=vtc -f push=true
 # 2. Record the digests it reports in pins.json (images.vta.digest, images.vtc.digest), set images.available to true, commit, then `npm run pins:check`.
-# 3. The provider image has no publish leg yet: add one to .github/workflows/images.yml (same shape as the vtc leg, docker/oidc-provider.Dockerfile,
-#    ref vti.oidcProvider.ref), then run it with images=oidc-provider.
+# 3. The provider image (opt-in, never part of images=all) has its own leg in .github/workflows/images.yml (built from docker/oidc-provider.Dockerfile
+#    at vti.oidcProvider.ref); not run in CI yet. Publish it with images=oidc-provider, record images.oidcProvider.digest, then
+#    `npm run images:pull oidc-provider` (and `npm run oidc:up` finds the pulled tag).
 # 4. Merge OpenVTC/vta-developer-kit PR #1 (the kit's `git clone` in 3a then works and its docs/KNOWN-LIMITS.md link resolves), then replace the
 #    sibling-path dependency in examples/hcp-schools/package.json with the published package.
 # 5. Push this branch and open a PR (merge commit, not squash).

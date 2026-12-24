@@ -74,6 +74,9 @@
     },
     "mediator": {
       "digest": "sha256:e5cda0400eed461cc91fa487aed609b10abc28575974e764bc094766a0c22e14"
+    },
+    "oidcProvider": {
+      "digest": null
     }
   },
   "farm": {

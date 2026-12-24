@@ -141,6 +141,7 @@ const WHY: Record<ImageKind, string> = {
   vta: `the VTA (build: ${BUILD_ESTIMATE.vta})`,
   vtc: `the community, VTC (build: ${BUILD_ESTIMATE.vtc})`,
   mediator: `the mediator (build: ${BUILD_ESTIMATE.mediator}, 8 GB RAM advised)`,
+  oidcProvider: `the OIDC provider, opt-in (build: ${BUILD_ESTIMATE.oidcProvider})`,
 };
 
 /** Which of the needed images are not built yet (nothing is present under `<name>:local`), in build order. */

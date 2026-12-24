@@ -17,6 +17,8 @@ export interface ImagesPin {
   vta: { digest: string | null };
   vtc: { digest: string | null };
   mediator: { digest: string | null };
+  /** The opt-in OIDC provider image (vti.oidcProvider). Absent or null digest = not published. */
+  oidcProvider?: { digest: string | null };
 }
 export interface OidcProviderPin { image: string; binary: string; ref: string; version: string; note: string }
 export interface Pins {

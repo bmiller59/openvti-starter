@@ -74,7 +74,7 @@ export const PULL_HINT = "Reference the version-ref tag (<name>:<version>-<ref8>
 export const BUILD_HINT = "Stop them first (this stack: npm run down), or pass --force to move the tag anyway; other projects keep running the old image either way.";
 
 /** Labels the kit puts on every image it builds or publishes (scripts/lib/images.ts buildLabels, images.yml). */
-export const KIT_LABELS = ["org.buildathon.build-origin", "org.buildathon.pinned-ref", "org.buildathon.vti-ref", "org.buildathon.mediator-ref"] as const;
+export const KIT_LABELS = ["org.buildathon.build-origin", "org.buildathon.pinned-ref", "org.buildathon.vti-ref", "org.buildathon.mediator-ref", "org.buildathon.oidc-provider-ref"] as const;
 
 /** Does the image carry any kit label? Unknown (Docker cannot be asked) counts as not ours: the safe answer when deciding what to overwrite or remove. */
 export function hasKitLabels(labels: Record<string, string> | undefined): boolean {

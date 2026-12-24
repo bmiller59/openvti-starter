@@ -222,7 +222,7 @@ if (plan.length) {
 const started = Date.now();
 for (const kind of plan) {
   const t0 = Date.now();
-  if (kind === "mediator") await buildMediator(); else await buildOne(kind);
+  if (kind === "mediator") await buildMediator(); else await buildOne(kind as "vta" | "vtc"); // the opt-in oidcProvider never reaches this loop (handled above)
   console.log(`${kind}: built in ${formatElapsed(Date.now() - t0)} (estimate ${BUILD_ESTIMATE[kind]})`);
 }
 if (plan.length > 1) console.log(`all ${plan.length} images built in ${formatElapsed(Date.now() - started)}.`);
