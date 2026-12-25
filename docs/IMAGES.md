@@ -2,7 +2,7 @@
 
 Part of the [docs index](README.md). Pins and drift checks: [PINS.md](PINS.md).
 
-> **Since 2026-12-24 (pins moved to vta 0.111.0 / vtc 0.58.0):** these two images are NOT published yet, so `images.available` is `false` and `npm run up` uses the images you build (`npm run setup`, about 1 hour for the VTA and 45 minutes for the VTC on a 12-core desktop). The published `0.100.0` / `0.47.0` images below are the previous pin; the mediator image is unchanged. The OIDC provider image is built only on request (`npm run images:build oidc-provider`, 15 minutes; [two-use-cases.md](two-use-cases.md)). The paragraph after this note describes the state before the bump.
+> **Since 2026-12-24 (pins moved to vta 0.111.0 / vtc 0.58.0):** the VTA and VTC images for these pins are published (`images.yml` runs 51681620093 and 51692675492, digests in `pins.json` and [PINS_LOG.md](../PINS_LOG.md)), so `images.available` is `true` and `npm run images:pull` then `npm run up` is the default path. The OIDC provider image is **NOT published yet** (the first run, 51697245711, failed on amd64 for lack of memory; its `pins.json` digest is `null`): build it locally with `npm run images:build oidc-provider` (15 minutes or more; [two-use-cases.md](two-use-cases.md)) until it is. The mediator image is unchanged.
 >
 > **Current state, plainly.** Prebuilt, multi-arch (amd64 and arm64) images of the VTA, VTC and mediator are published at `ghcr.io/bmiller59`
 > (`vta`, `vtc`, `mediator`), built by this repository's images workflow (real runs of 2026-11-20, [PINS_LOG.md](../PINS_LOG.md)).
@@ -151,8 +151,8 @@ There is **no `latest`**: a moving tag defeats pinning. The digest in `pins.json
 
 | Image | Name | Pin | Tags | Registry example |
 |---|---|---|---|---|
-| VTA | `vta` | `vti.vta` (0.111.0) | `34414d8f`, `0.111.0-34414d8f` | not published yet (the previous pin, `ghcr.io/bmiller59/vta:0.100.0-0faeda7d`, was published 2026-12-10) |
-| VTC | `vtc` | `vti.vtc` (0.58.0) | `34414d8f`, `0.58.0-34414d8f` | not published yet (the previous pin, `ghcr.io/bmiller59/vtc:0.47.0-0faeda7d`, was published 2026-12-10) |
+| VTA | `vta` | `vti.vta` (0.111.0) | `34414d8f`, `0.111.0-34414d8f` | `ghcr.io/bmiller59/vta:0.111.0-34414d8f` (published 2026-12-24, run 51681620093; digest in `pins.json`) |
+| VTC | `vtc` | `vti.vtc` (0.58.0) | `34414d8f`, `0.58.0-34414d8f` | `ghcr.io/bmiller59/vtc:0.58.0-34414d8f` (published 2026-12-24, run 51692675492; digest in `pins.json`) |
 | mediator | `mediator` | `messaging.mediator` (0.57.0) | `f00e34d5`, `0.57.0-f00e34d5` | `ghcr.io/bmiller59/mediator:0.57.0-f00e34d5` (published 2026-12-04; digest in `pins.json`) |
 
 Where each tag exists:

@@ -14,6 +14,12 @@ FROM rust:${RUST_VERSION}-bookworm AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends clang cmake libdbus-1-dev libssl-dev pkg-config \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
+# Limit cargo to BUILD_JOBS parallel rustc processes. The workspace release profile uses LTO and codegen-units=1, and at
+# the default (one job per CPU) the amd64 build on the hosted 4-vCPU, 16 GB runner ran out of memory and the runner was
+# lost (images.yml run 51697245711, 2026-12-24). Raise it for a faster local build on a big machine:
+# --build-arg BUILD_JOBS=4 (build time grows when it is 1).
+ARG BUILD_JOBS=1
+ENV CARGO_BUILD_JOBS=$BUILD_JOBS
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=oidc-cargo-registry \
     --mount=type=cache,target=/build/target,id=oidc-cargo-target,sharing=locked \
