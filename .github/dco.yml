@@ -1,0 +1,13 @@
+# DCO2 configuration (github.com/cncf/dco2), the app that enforces the DCO in the OpenVTC organisation. Until this repository
+# moves there, .github/workflows/dco.yml applies the same rules (scripts/lib/dco.ts) and reads nothing from this file.
+#
+# Individual remediation: an author who forgot `-s` can add a signed-off commit that declares
+# `I, Name <email>, hereby add my Signed-off-by to this commit: <sha>` instead of rewriting a pull request others build on.
+# Third-party remediation stays off: a sign-off is a personal certification, so nobody, maintainer or bot, signs off for
+# someone else.
+#
+# Not set (unlike verifiable-trust-infrastructure's `require: members: false`, which exists for its release-plz commit):
+# members are not exempt here. Every human commit carries its own sign-off.
+allowRemediationCommits:
+  individual: true
+  thirdParty: false

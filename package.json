@@ -57,6 +57,7 @@
     "vta:call": "tsx scripts/call.ts",
     "repl": "tsx scripts/repl.ts",
     "trace": "tsx scripts/trace.ts",
+    "dco:check": "tsx scripts/dco-check.ts",
     "typecheck": "tsc --noEmit && npm run typecheck --workspaces --if-present",
     "test": "tsx scripts/check-generic.ts && tsx scripts/check-docs.ts && tsx --test scripts/test/*.test.ts && node scripts/hcp-site-tests.mjs && node --test examples/oidc-sign-in/*.test.mjs && npm test --workspaces --if-present",
     "pins:check": "tsx scripts/pins-check.ts",

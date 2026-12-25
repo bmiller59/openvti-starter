@@ -1,0 +1,53 @@
+# DCO: every commit in a pull request must carry a Developer Certificate of Origin sign-off (`git commit -s`).
+# Rules (scripts/lib/dco.ts) follow DCO2 (github.com/cncf/dco2), the GitHub App the OpenVTC organisation requires as the
+# `DCO` check on its repositories' default branch: merge commits and GitHub bot commits are skipped, every other commit needs
+# `Signed-off-by: Name <email>` matching its author or committer, and an individual remediation commit can fix an earlier
+# commit in the same pull request (.github/dco.yml). Only the pull request's own commits are checked: history already on main
+# is not covered (CONTRIBUTING.md#developer-certificate-of-origin-dco).
+#
+# Interim: this workflow stands in for the DCO2 app while the repository is outside the organisation. When it moves to
+# OpenVTC the organisation's DCO ruleset and app take over (they read .github/dco.yml); delete this workflow then, so there are
+# not two DCO checks. Like any pull_request workflow it runs the pull request's own copy of the checker, so it is a guard
+# against mistakes, not against a contributor who edits the check; the app, which runs outside the repository, is not.
+#
+# Permissions: contents: read, no secrets; checkout keeps no token. Every action is pinned to a full commit SHA.
+# STATUS: written, unit and statically tested (scripts/test/dco.test.ts); first run on GitHub is the pull request that adds it.
+name: dco
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dco-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  dco:
+    name: DCO sign-off
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.2
+      - name: Install (no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check every commit of the pull request
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad base or head sha"; exit 1; }
+          if ! npm run --silent dco:check -- --base "$BASE" --head "$HEAD"; then
+            echo "::error title=DCO sign-off missing::A commit lacks a Signed-off-by matching its author or committer. Fix: CONTRIBUTING.md#fixing-a-missing-sign-off"
+            exit 1
+          fi
