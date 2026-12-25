@@ -18,7 +18,7 @@ import { composeArgv } from "./lib/tunnel.js";
 const OIDC_ENV_FILE = ".vta/oidc-lab-env.json";
 const ISSUER_HOST = process.env.OIDC_ISSUER_HOST ?? "oidc-lab.test";
 const PORT = Number(process.env.OIDC_PORT ?? 18443);
-// `oidc-provider:local` (images:build), else the pinned tag a pull leaves (images:pull oidc-provider, once published), else `:local` for the message below.
+// `oidc-provider:local` (images:build), else the pinned tag a pull leaves (images:pull oidc-provider), else `:local` for the message below.
 const spec = imageSpecs(pins()).oidcProvider;
 const IMAGE = process.env.OIDC_PROVIDER_IMAGE ?? (!realDocker.has(spec.local) && realDocker.has(`${spec.name}:${spec.version}-${spec.ref.slice(0, 8)}`) ? `${spec.name}:${spec.version}-${spec.ref.slice(0, 8)}` : spec.local);
 const FILES = ["-f", "docker-compose.yml", "-f", "docker-compose.oidc.yml"];
@@ -34,7 +34,7 @@ if (process.argv[2] === "down") {
 }
 
 if (spawnSync("docker", ["image", "inspect", IMAGE], { stdio: "ignore" }).status !== 0) {
-  die(`the image ${IMAGE} is not here. Build it (a Rust build, about 30 minutes; docs/IMAGES.md "Build requirements"):\n  npm run images:build oidc-provider   (or, once published: npm run images:pull oidc-provider)\nor set OIDC_PROVIDER_IMAGE to an image you were given.`);
+  die(`the image ${IMAGE} is not here. Build it (a Rust build, about 30 minutes; docs/IMAGES.md "Build requirements"):\n  npm run images:build oidc-provider   (or: npm run images:pull oidc-provider, once its GHCR package is public)\nor set OIDC_PROVIDER_IMAGE to an image you were given.`);
 }
 
 // The stand-in wallet's persona is the one DID on the allow list (the demo's "alice", from the vendored VTI lab).

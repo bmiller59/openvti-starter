@@ -2,7 +2,7 @@
 
 Part of the [docs index](README.md). Pins and drift checks: [PINS.md](PINS.md).
 
-> **Since 2026-12-24 (pins moved to vta 0.111.0 / vtc 0.58.0):** the VTA and VTC images for these pins are published (`images.yml` runs 51681620093 and 51692675492, digests in `pins.json` and [PINS_LOG.md](../PINS_LOG.md)), so `images.available` is `true` and `npm run images:pull` then `npm run up` is the default path. The OIDC provider image is **NOT published yet** (the first run, 51697245711, failed on amd64 for lack of memory; its `pins.json` digest is `null`): build it locally with `npm run images:build oidc-provider` (15 minutes or more; [two-use-cases.md](two-use-cases.md)) until it is. The mediator image is unchanged.
+> **Since 2026-12-24 (pins moved to vta 0.111.0 / vtc 0.58.0):** the VTA and VTC images for these pins are published (`images.yml` runs 51681620093 and 51692675492, digests in `pins.json` and [PINS_LOG.md](../PINS_LOG.md)), so `images.available` is `true` and `npm run images:pull` then `npm run up` is the default path. The OIDC provider image is published too (`images.yml` run 51706016989; the first run, 51697245711, failed on amd64 for lack of memory): `npm run images:pull oidc-provider` and `npm run images:verify oidc-provider`, once its GHCR package is made public (it starts private; see [two-use-cases.md](two-use-cases.md)). Until then, or to build it yourself, use `npm run images:build oidc-provider` (15 minutes or more). The mediator image is unchanged.
 >
 > **Current state, plainly.** Prebuilt, multi-arch (amd64 and arm64) images of the VTA, VTC and mediator are published at `ghcr.io/bmiller59`
 > (`vta`, `vtc`, `mediator`), built by this repository's images workflow (real runs of 2026-11-20, [PINS_LOG.md](../PINS_LOG.md)).
