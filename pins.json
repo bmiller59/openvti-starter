@@ -52,8 +52,8 @@
     "note": "Advance only deliberately via docs/PINS.md. The mediator is open-ACL in this kit by design (docs/MODES.md)."
   },
   "images": {
-    "available": false,
-    "why": "The vta 0.111.0 and vtc 0.58.0 images are not published yet (pins moved 2026-12-24, locally verified only): `npm run images:build` builds them. The old digests (0.100.0 / 0.47.0) were removed because they no longer match the pinned refs. The mediator 0.57.0 digest is unchanged and still pullable with IMAGES=registry. Re-set to true after images.yml publishes (docs/IMAGES.md).",
+    "available": true,
+    "why": "The vta 0.111.0 and vtc 0.58.0 images were published by images.yml on 2026-12-24 (runs 51681620093 and 51692675492); their digests are recorded and `npm run images:pull` pulls them. The mediator 0.57.0 digest is unchanged. The oidc-provider 0.1.0 image is NOT published yet (images.oidcProvider.digest is null): `npm run images:build oidc-provider` builds it locally.",
     "registry": "ghcr.io/bmiller59",
     "platforms": [
       "linux/amd64",
@@ -67,10 +67,10 @@
       "note": "Who must have built and signed the published images: this repository's images workflow, via GitHub OIDC. `npm run images:verify` checks exactly this (GitHub attestation and cosign signature). A fork that publishes its own images sets IMAGE_REGISTRY and VERIFY_REPO. The workflow's first real runs were on 2026-11-20 (PINS_LOG.md); what images:verify reported is recorded in docs/VERIFY.md."
     },
     "vta": {
-      "digest": null
+      "digest": "sha256:f808d8f03a8339d6319c95f7686503cb989d21ade4ad49934b4ed26aaf3a1c78"
     },
     "vtc": {
-      "digest": null
+      "digest": "sha256:c41e6fd150df4875f6a1584a74d20d351c96abd54a8a1b295e3f79b7bc71d4b4"
     },
     "mediator": {
       "digest": "sha256:e5cda0400eed461cc91fa487aed609b10abc28575974e764bc094766a0c22e14"

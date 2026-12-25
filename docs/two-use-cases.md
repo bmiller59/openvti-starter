@@ -19,14 +19,14 @@ jar. TLS and DNS are not exercised (the provider's issuer is `https://oidc-lab.t
 
 - Linux or macOS with Docker (with buildx), Node 22 or newer, `git`, `curl`. About 25 GB free disk; 16 GB RAM or more for the
   VTA build ([IMAGES.md](IMAGES.md#build-requirements)).
-- **The images are not published for these pins yet** (`images.available` is `false`), so you build them:
+- **The VTA and VTC images for these pins are published** (`images.available` is `true`), so `npm run images:pull` fetches them by digest and `npm run up` pulls them if absent. **The OIDC provider image is NOT published yet**, so use case 1 builds it locally. To build everything locally instead of pulling:
 
 ```sh
 git clone <this repository> openvti-starter && cd openvti-starter
 npm ci
 npm run images:build vta -- --clone     # about 1 hour on a 12-core desktop (18g cap, one cargo job); clones the VTI repository next to this one
 npm run images:build vtc                # about 45 minutes (`npm run up` wants it; skip with WITH_VTC=0 npm run up)
-npm run images:build oidc-provider      # about 15 minutes; only for use case 1
+npm run images:build oidc-provider      # about 15 minutes or more (cargo runs one job at a time, BUILD_JOBS); only for use case 1; no published image yet
 ```
 
 (`npm run setup` builds the VTA and VTC in one go. The provider image is never built by `setup`: it is opt-in.) Measured
@@ -159,19 +159,15 @@ real VTA (the sites ran only against the kit's fake).
 
 ## What still needs publishing (nothing below was run)
 
-An outsider today builds three images (about 2 hours). With published images it would be `npm run images:pull`. Each of these needs the owner's approval:
+Published 2026-12-24 (`images.yml` runs 51681620093 and 51692675492): the VTA and VTC images; their digests are in `pins.json`, so an outsider runs `npm run images:pull` instead of building two images. Still open, each needing the owner's approval:
 
 ```sh
-# 1. Publish the VTA and VTC images for the new pins (the starter's own workflow, GitHub Actions, writes to ghcr):
-gh workflow run images.yml -R bmiller59/openvti-starter -f images=vta -f push=true
-gh workflow run images.yml -R bmiller59/openvti-starter -f images=vtc -f push=true
-# 2. Record the digests it reports in pins.json (images.vta.digest, images.vtc.digest), set images.available to true, commit, then `npm run pins:check`.
-# 3. The provider image (opt-in, never part of images=all) has its own leg in .github/workflows/images.yml (built from docker/oidc-provider.Dockerfile
-#    at vti.oidcProvider.ref); not run in CI yet. Publish it with images=oidc-provider, record images.oidcProvider.digest, then
+# 1. The provider image (opt-in, never part of images=all) has its own leg in .github/workflows/images.yml (built from docker/oidc-provider.Dockerfile
+#    at vti.oidcProvider.ref). Its first run (51697245711) failed on amd64 (runner out of memory); the Dockerfile now limits cargo jobs (BUILD_JOBS=1).
+#    Publish it with images=oidc-provider from main, make the new package public, record images.oidcProvider.digest, then
 #    `npm run images:pull oidc-provider` (and `npm run oidc:up` finds the pulled tag).
-# 4. Merge OpenVTC/vta-developer-kit PR #1 (the kit's `git clone` in 3a then works and its docs/KNOWN-LIMITS.md link resolves), then replace the
+# 2. Merge OpenVTC/vta-developer-kit PR #1 (the kit's `git clone` in 3a then works and its docs/KNOWN-LIMITS.md link resolves), then replace the
 #    sibling-path dependency in examples/hcp-schools/package.json with the published package.
-# 5. Push this branch and open a PR (merge commit, not squash).
 ```
 
 ## Assumptions
