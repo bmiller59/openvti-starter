@@ -19,11 +19,20 @@ export async function stackProblem(): Promise<string | undefined> {
   return undefined;
 }
 
-/** Print a clear SKIP and exit 0, unless REQUIRE_STACK=1 (use that in CI that is supposed to have the stack). */
+/**
+ * Print a clear SKIP and exit 0, unless REQUIRE_STACK=1 (use that in CI that is supposed to have the stack): then FAIL, exit 1.
+ * A caller that must tell a skip from a pass (pins:verify) sets SKIP_EXIT_STATUS (1-125) and gets that status instead of 0.
+ */
 export function skip(what: string, why: string): never {
   const need = process.env.REQUIRE_STACK === "1";
   console.error(`${need ? "FAIL" : "SKIP"} ${what}: ${why}`);
-  process.exit(need ? 1 : 0);
+  process.exit(need ? 1 : skipExitStatus(process.env));
+}
+
+/** The exit status of a skip: SKIP_EXIT_STATUS when it is a whole number from 1 to 125, else 0. */
+export function skipExitStatus(env: Record<string, string | undefined>): number {
+  const n = Number(env.SKIP_EXIT_STATUS);
+  return Number.isInteger(n) && n >= 1 && n <= 125 ? n : 0;
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { cooldownStep, DEFAULT_COOLDOWN_SECS, gateSteps, parseCooldown, parseImagesChoice, pullBlockers, resolveImagesSource, runGate, verifiedLogLine } from "../lib/pins-verify.js";
+import { cooldownStep, DEFAULT_COOLDOWN_SECS, E2E_SKIP_STATUS, gateSteps, parseCooldown, parseImagesChoice, pullBlockers, resolveImagesSource, runGate, summarize, verifiedLogLine } from "../lib/pins-verify.js";
+import { skipExitStatus } from "../lib/live.js";
 import type { Pins } from "../pins.js";
 
 const real = () => JSON.parse(readFileSync(new URL("../../pins.json", import.meta.url), "utf8")) as Pins;
@@ -83,6 +84,49 @@ test("pull mode stops at a failed verification before the stack starts", () => {
   const r = runGate(gateSteps({ images: "pull" }), (s) => { ran.push(s.name); return { status: s.name === "verify:vtc" ? 2 : 0, timedOut: false }; });
   assert.equal(r.passed, false);
   assert.deepEqual(ran, ["pull:vta", "pull:vtc", "verify:vta", "verify:vtc"]);
+});
+
+test("gate: an e2e skip (no browser) is not a pass: it fails the gate unless ALLOW_E2E_SKIP, and then is shown as skipped", () => {
+  for (const images of ["build", "pull"] as const) {
+    const e2e = gateSteps({ images }).find((s) => s.name === "e2e")!;
+    assert.equal(e2e.skipStatus, E2E_SKIP_STATUS);
+    assert.equal(e2e.env?.SKIP_EXIT_STATUS, String(E2E_SKIP_STATUS), "e2e is told to exit with the skip status, so it is never read as exit 0");
+  }
+  const steps = gateSteps({ cooldownSecs: 0 });
+  const skipE2e = (s: { name: string }) => ({ status: s.name === "e2e" ? E2E_SKIP_STATUS : 0, timedOut: false });
+  const ran: string[] = [];
+  const strict = runGate(steps, (s) => (ran.push(s.name), skipE2e(s)));
+  assert.equal(strict.passed, false);
+  assert.deepEqual(ran, ["images:build", "up", "e2e"], "the gate stops at the skipped e2e");
+  assert.deepEqual(strict.skipped, ["e2e"]);
+  assert.match(summarize(strict.results), /^SKIP\s+e2e .*not a pass; set ALLOW_E2E_SKIP=1/m);
+  assert.doesNotMatch(summarize(strict.results), /PASS\s+e2e/);
+  const allowed = runGate(steps, skipE2e, Date.now, { allowSkip: true });
+  assert.equal(allowed.passed, true);
+  assert.deepEqual(allowed.skipped, ["e2e"]);
+  assert.deepEqual(allowed.results.map((r) => r.name), ["images:build", "up", "e2e", "test:roles", "hello"]);
+  assert.match(summarize(allowed.results), /^SKIP\s+e2e .*accepted by ALLOW_E2E_SKIP=1: not exercised/m);
+  const line = verifiedLogLine(real(), "2030-01-02", "build", allowed.skipped);
+  assert.match(line, /one run: images:build, WITH_VTC=1 up, test:roles, hello; e2e SKIPPED \(ALLOW_E2E_SKIP=1\)\. Not covered: e2e, MODE=tunnel, farm:\*\.$/);
+  // Any other failure of e2e, and a timeout, are still plain failures; the status alone outside e2e is not a skip.
+  assert.equal(runGate(steps, (s) => ({ status: s.name === "e2e" ? 1 : 0, timedOut: false }), Date.now, { allowSkip: true }).passed, false);
+  assert.equal(runGate(steps, (s) => ({ status: s.name === "e2e" ? null : 0, timedOut: s.name === "e2e" }), Date.now, { allowSkip: true }).passed, false);
+  assert.equal(runGate(steps, (s) => ({ status: s.name === "hello" ? E2E_SKIP_STATUS : 0, timedOut: false }), Date.now, { allowSkip: true }).passed, false);
+});
+
+test("live skip: exit 0 by default, SKIP_EXIT_STATUS when a caller asks for one (1-125)", () => {
+  assert.equal(skipExitStatus({}), 0);
+  assert.equal(skipExitStatus({ SKIP_EXIT_STATUS: String(E2E_SKIP_STATUS) }), E2E_SKIP_STATUS);
+  for (const bad of ["", "0", "126", "abc", "2.5"]) assert.equal(skipExitStatus({ SKIP_EXIT_STATUS: bad }), 0, bad);
+});
+
+test("verifiedLogLine names each image's own ref (the VTA and VTC can be pinned to different commits)", () => {
+  const p = real();
+  p.vti.vta.ref = "684fc0b6f6eaa26f69d0ece0b2682b5bdc27f3f7";
+  p.vti.vtc.ref = "8e483b26" + "0".repeat(32);
+  const line = verifiedLogLine(p, "2030-01-02");
+  assert.ok(line.includes(`VTA \`${p.vti.vta.tag}\` (commit \`684fc0b6\`) and VTC \`${p.vti.vtc.tag}\` (commit \`8e483b26\`)`), line);
+  assert.match(line, /one run: images:build, WITH_VTC=1 up, e2e, test:roles, hello\. Not covered: MODE=tunnel, farm:\*\.$/);
 });
 
 test("verifiedLogLine names the image source that was actually used", () => {

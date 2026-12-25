@@ -3,12 +3,19 @@
 // The runner is injected so the tests never start Docker.
 import type { Pins } from "../pins.js";
 
-export interface GateStep { name: string; cmd: string; args: string[]; env?: Record<string, string>; timeoutMs: number }
-export interface StepResult { name: string; ok: boolean; status: number | null; timedOut: boolean; ms: number }
+/** `skipStatus`: the exit status the step uses for "skipped" (it is told so by `SKIP_EXIT_STATUS` in its env); never a pass on its own. */
+export interface GateStep { name: string; cmd: string; args: string[]; env?: Record<string, string>; timeoutMs: number; skipStatus?: number }
+export interface StepResult { name: string; ok: boolean; status: number | null; timedOut: boolean; ms: number; skipped: boolean }
 /** Run one step; must enforce `timeoutMs`. */
 export type StepRunner = (s: GateStep) => { status: number | null; timedOut: boolean };
 
 const MIN = 60_000;
+
+/**
+ * The exit status e2e uses for a skip inside the gate (no Chromium/Chrome, or the stack did not answer). `npm run e2e` alone
+ * still exits 0 on a skip; the gate passes `SKIP_EXIT_STATUS` (read by scripts/lib/live.ts `skip`) so a skip is never a pass.
+ */
+export const E2E_SKIP_STATUS = 78;
 
 export type ImagesChoice = "auto" | "build" | "pull";
 export type ImagesSource = "build" | "pull";
@@ -57,7 +64,7 @@ export function gateSteps(opts: { images?: ImagesSource; cooldownSecs?: number }
   return [
     ...images,
     npm("up", ["up"], 15 * MIN, { WITH_VTC: "1" }),
-    npm("e2e", ["e2e"], 20 * MIN),
+    { ...npm("e2e", ["e2e"], 20 * MIN, { SKIP_EXIT_STATUS: String(E2E_SKIP_STATUS) }), skipStatus: E2E_SKIP_STATUS },
     ...(cooldown > 0 ? [cooldownStep(cooldown)] : []),
     npm("test:roles", ["test:roles"], 15 * MIN),
     npm("hello", ["hello"], 5 * MIN),
@@ -84,23 +91,49 @@ export function parseCooldown(argv: string[], env: Record<string, string | undef
 /** Teardown, always attempted after the gate (pass or fail), reported separately. */
 export const teardownStep = (): GateStep => ({ name: "down", cmd: "npm", args: ["run", "down"], timeoutMs: 5 * MIN });
 
-export function runGate(steps: GateStep[], run: StepRunner, now: () => number = Date.now): { results: StepResult[]; passed: boolean } {
+/**
+ * Run the steps in order, stopping at the first failure. A step that exits with its `skipStatus` is skipped, not passed:
+ * the gate fails there unless `allowSkip` (ALLOW_E2E_SKIP=1), and then goes on with the step listed in `skipped`.
+ */
+export function runGate(
+  steps: GateStep[],
+  run: StepRunner,
+  now: () => number = Date.now,
+  opts: { allowSkip?: boolean } = {},
+): { results: StepResult[]; passed: boolean; skipped: string[] } {
   const results: StepResult[] = [];
+  const skipped: string[] = [];
   for (const s of steps) {
     const t0 = now();
     const r = run(s);
-    const ok = r.status === 0 && !r.timedOut;
-    results.push({ name: s.name, ok, status: r.status, timedOut: r.timedOut, ms: now() - t0 });
-    if (!ok) return { results, passed: false };
+    const wasSkipped = s.skipStatus !== undefined && !r.timedOut && r.status === s.skipStatus;
+    const ok = wasSkipped ? opts.allowSkip === true : r.status === 0 && !r.timedOut;
+    results.push({ name: s.name, ok, status: r.status, timedOut: r.timedOut, ms: now() - t0, skipped: wasSkipped });
+    if (wasSkipped) skipped.push(s.name);
+    if (!ok) return { results, passed: false, skipped };
   }
-  return { results, passed: true };
+  return { results, passed: true, skipped };
 }
 
 export const summarize = (results: StepResult[]): string =>
-  results.map((r) => `${r.ok ? "PASS" : r.timedOut ? "TIMEOUT" : "FAIL"}  ${r.name.padEnd(12)} ${(r.ms / 1000).toFixed(0)}s${r.ok ? "" : ` (exit ${r.status})`}`).join("\n");
+  results
+    .map((r) => {
+      const label = r.skipped ? "SKIP" : r.ok ? "PASS" : r.timedOut ? "TIMEOUT" : "FAIL";
+      const note = r.skipped
+        ? r.ok ? " (skipped, accepted by ALLOW_E2E_SKIP=1: not exercised)" : " (skipped: not a pass; set ALLOW_E2E_SKIP=1 to accept)"
+        : r.ok ? "" : ` (exit ${r.status})`;
+      return `${label}  ${r.name.padEnd(12)} ${(r.ms / 1000).toFixed(0)}s${note}`;
+    })
+    .join("\n");
 
-/** The line to paste into PINS_LOG.md. Only call it when every step passed. */
-export function verifiedLogLine(p: Pins, today: string, images: ImagesSource = "build"): string {
+/**
+ * The line to paste into PINS_LOG.md. Only call it when the gate passed. Each image is named with its own ref (the VTA and
+ * VTC may be pinned to different commits, e.g. under a local override). A step in `skipped` is listed as skipped and not covered.
+ */
+export function verifiedLogLine(p: Pins, today: string, images: ImagesSource = "build", skipped: string[] = []): string {
   const imgStep = images === "pull" ? "images:pull by digest, images:verify" : "images:build";
-  return `- **${today}** · Pins verified: VTA \`${p.vti.vta.tag}\` and VTC \`${p.vti.vtc.tag}\` (commit \`${p.vti.vta.ref.slice(0, 8)}\`), mediator ${p.messaging.mediator.version} (\`${p.messaging.mediator.ref.slice(0, 8)}\`) pinned. Passed by \`npm run pins:verify\`, MODE=local, one run: ${imgStep}, WITH_VTC=1 up, e2e, test:roles, hello. Not covered: MODE=tunnel, farm:*.`;
+  const ran = ["WITH_VTC=1 up", "e2e", "test:roles", "hello"].filter((s) => !skipped.includes(s)).join(", ");
+  const skip = skipped.length ? `; ${skipped.join(", ")} SKIPPED (ALLOW_E2E_SKIP=1)` : "";
+  const notCovered = [...skipped, "MODE=tunnel", "farm:*"].join(", ");
+  return `- **${today}** · Pins verified: VTA \`${p.vti.vta.tag}\` (commit \`${p.vti.vta.ref.slice(0, 8)}\`) and VTC \`${p.vti.vtc.tag}\` (commit \`${p.vti.vtc.ref.slice(0, 8)}\`), mediator ${p.messaging.mediator.version} (\`${p.messaging.mediator.ref.slice(0, 8)}\`) pinned. Passed by \`npm run pins:verify\`, MODE=local, one run: ${imgStep}, ${ran}${skip}. Not covered: ${notCovered}.`;
 }
