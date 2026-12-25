@@ -19,14 +19,14 @@ jar. TLS and DNS are not exercised (the provider's issuer is `https://oidc-lab.t
 
 - Linux or macOS with Docker (with buildx), Node 22 or newer, `git`, `curl`. About 25 GB free disk; 16 GB RAM or more for the
   VTA build ([IMAGES.md](IMAGES.md#build-requirements)).
-- **The VTA and VTC images for these pins are published** (`images.available` is `true`), so `npm run images:pull` fetches them by digest and `npm run up` pulls them if absent. **The OIDC provider image is NOT published yet**, so use case 1 builds it locally. To build everything locally instead of pulling:
+- **The VTA and VTC images for these pins are published** (`images.available` is `true`), so `npm run images:pull` fetches them by digest and `npm run up` pulls them if absent. **The OIDC provider image is published** (`images.yml` run 51706016989, digest in `pins.json`): `npm run images:pull oidc-provider`, then `npm run images:verify oidc-provider`. Anonymous pulls work only after the GHCR package `oidc-provider` is made public (the owner does that in GitHub package settings; a new package starts private). Until then, build it locally with `npm run images:build oidc-provider`. To build everything locally instead of pulling:
 
 ```sh
 git clone <this repository> openvti-starter && cd openvti-starter
 npm ci
 npm run images:build vta -- --clone     # about 1 hour on a 12-core desktop (18g cap, one cargo job); clones the VTI repository next to this one
 npm run images:build vtc                # about 45 minutes (`npm run up` wants it; skip with WITH_VTC=0 npm run up)
-npm run images:build oidc-provider      # about 15 minutes or more (cargo runs one job at a time, BUILD_JOBS); only for use case 1; no published image yet
+npm run images:build oidc-provider      # about 15 minutes or more (cargo runs one job at a time, BUILD_JOBS); only for use case 1; the fallback to `npm run images:pull oidc-provider`
 ```
 
 (`npm run setup` builds the VTA and VTC in one go. The provider image is never built by `setup`: it is opt-in.) Measured
@@ -164,8 +164,8 @@ Published 2026-12-24 (`images.yml` runs 51681620093 and 51692675492): the VTA an
 ```sh
 # 1. The provider image (opt-in, never part of images=all) has its own leg in .github/workflows/images.yml (built from docker/oidc-provider.Dockerfile
 #    at vti.oidcProvider.ref). Its first run (51697245711) failed on amd64 (runner out of memory); the Dockerfile now limits cargo jobs (BUILD_JOBS=1).
-#    Publish it with images=oidc-provider from main, make the new package public, record images.oidcProvider.digest, then
-#    `npm run images:pull oidc-provider` (and `npm run oidc:up` finds the pulled tag).
+#    Published by run 51706016989 and its digest is recorded in pins.json. Still owed (owner): make the `oidc-provider` GHCR package public;
+#    then `npm run images:pull oidc-provider` works anonymously (and `npm run oidc:up` finds the pulled tag).
 # 2. Merge OpenVTC/vta-developer-kit PR #1 (the kit's `git clone` in 3a then works and its docs/KNOWN-LIMITS.md link resolves), then replace the
 #    sibling-path dependency in examples/hcp-schools/package.json with the published package.
 ```

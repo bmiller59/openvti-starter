@@ -27,7 +27,7 @@
       "binary": "vti-oidc-provider",
       "ref": "e9d91767a2827b0f4a6131799aaafee7ca8a45be",
       "version": "0.1.0",
-      "note": "OPT-IN (compose profile `oidc`, docs/two-use-cases.md). The provider has no release tag (the crate is publish=false), so it is pinned to a commit on VTI main: e9d91767a, the first main commit after the merge of #3449 (30c92508b) that builds: 30c92508b itself fails `cargo build --locked` (vta-sdk ^0.117 against 0.118.0), fixed by #3491. It is built by `npm run images:build oidc-provider`, never part of `npm run setup`/`all`/`needed`. It needs a VTA that serves provision/integration 0.5 (vta 0.111.0, pinned above)."
+      "note": "OPT-IN (compose profile `oidc`, docs/two-use-cases.md). The provider has no release tag (the crate is publish=false), so it is pinned to a commit on VTI main: e9d91767a, the first main commit after the merge of #3449 (30c92508b) that builds: 30c92508b itself fails `cargo build --locked` (vta-sdk ^0.117 against 0.118.0), fixed by #3491. It is pulled by `npm run images:pull oidc-provider` or built by `npm run images:build oidc-provider`, never part of `npm run setup`/`all`/`needed`. It needs a VTA that serves provision/integration 0.5 (vta 0.111.0, pinned above)."
     }
   },
   "messaging": {
@@ -53,7 +53,7 @@
   },
   "images": {
     "available": true,
-    "why": "The vta 0.111.0 and vtc 0.58.0 images were published by images.yml on 2026-12-24 (runs 51681620093 and 51692675492); their digests are recorded and `npm run images:pull` pulls them. The mediator 0.57.0 digest is unchanged. The oidc-provider 0.1.0 image is NOT published yet (images.oidcProvider.digest is null): `npm run images:build oidc-provider` builds it locally.",
+    "why": "The vta 0.111.0 and vtc 0.58.0 images were published by images.yml on 2026-12-24 (runs 51681620093 and 51692675492); their digests are recorded and `npm run images:pull` pulls them. The mediator 0.57.0 digest is unchanged. The oidc-provider 0.1.0 image was published by images.yml run 51706016989 (digest recorded; `npm run images:pull oidc-provider` pulls it once the GHCR package is public, `npm run images:build oidc-provider` builds it locally).",
     "registry": "ghcr.io/bmiller59",
     "platforms": [
       "linux/amd64",
@@ -76,7 +76,7 @@
       "digest": "sha256:e5cda0400eed461cc91fa487aed609b10abc28575974e764bc094766a0c22e14"
     },
     "oidcProvider": {
-      "digest": null
+      "digest": "sha256:292d49462f49dd1c0089215ac8d6c7ebb3e78cdfb3067ad7e7820d3f67631362"
     }
   },
   "farm": {

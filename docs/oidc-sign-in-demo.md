@@ -16,8 +16,8 @@ separate binary run next to a VTA, and it holds no VTA credential (the VTA only 
 
 - Since the pin moved to `vta-service-v0.111.0` (`pins.json`), the VTA serves `provision/integration` 0.5, so the provider's `setup` works against
   the starter's own VTA container. The old pin (0.100.0) served 0.3 and `setup --from` stopped with a version-skew error (finding F2 in the VTI lab results).
-- The provider has an image and a Dockerfile **here** ([`docker/oidc-provider.Dockerfile`](../docker/oidc-provider.Dockerfile), pin `vti.oidcProvider`, built by
-  `npm run images:build oidc-provider`), run by the opt-in compose override `docker-compose.oidc.yml`. VTI itself still has no provider image or Dockerfile.
+- The provider has an image and a Dockerfile **here** ([`docker/oidc-provider.Dockerfile`](../docker/oidc-provider.Dockerfile), pin `vti.oidcProvider`, pulled with
+  `npm run images:pull oidc-provider` once the GHCR package is public, or built with `npm run images:build oidc-provider`), run by the opt-in compose override `docker-compose.oidc.yml`. VTI itself still has no provider image or Dockerfile.
 - The section "B. Against the real provider (the lab run)" below is the earlier route with host binaries built from the VTI branch; it still works and needs no Docker.
 
 ## What each piece is, real or not
