@@ -1,0 +1,193 @@
+# When an images.yml publish on main succeeds, check its digests and hand a maintainer the change that records them in pins.json
+# (images.<kind>.digest, images.available once all three are recorded, images.why) and PINS_LOG.md. Its partner,
+# images-publish.yml, starts the publish after a pin change. Procedure: docs/IMAGES.md#when-pins-advance.
+#
+# This workflow never commits. Every commit on main and on a pull request branch carries a human Signed-off-by (DCO), and a
+# sign-off is a personal certification that a bot must not write for anyone. So the workflow prepares and verifies the change,
+# and a maintainer applies it with `npm run images:after-bump -- record --apply` and commits it with `git commit -s` under
+# their own identity.
+#
+# Steps:
+#   1. Check the run: it must be this repository's .github/workflows/images.yml, on the default branch, concluded success,
+#      started by workflow_dispatch (images-publish.yml or a person). A run with no images-digests artifact (a dry run,
+#      push: false) has nothing to record and ends here; any other images run (a tag push, another branch) is skipped.
+#   2. `npm run images:after-bump -- record` checks every entry of the artifact against the pin on the default branch (image
+#      name, tag, digest format; the pin must not have moved since the run; an already-recorded digest is skipped). Any
+#      mismatch fails the job.
+#   3. Registry check: each <image>:<tag> must resolve to the reported digest now (`docker buildx imagetools inspect`,
+#      anonymous: the packages are public).
+#   4. Apply the change in the runner only, show the diff in the job summary and upload it as the record-<run id> artifact.
+#   5. Open an issue "Record image digests: ..." with the verified digests, the diff and the exact commands for the maintainer,
+#      or comment on the one that is still open, so a VTA and a VTC publish end in ONE issue (and one maintainer pull request).
+#   Nothing is pushed, no branch or pull request is created, nothing merges.
+#
+# Dry run: run it by hand with a run id; `dry_run` defaults to true and then it does steps 1 to 4 and opens no issue.
+#
+# Permissions: contents: read, actions: read (read the run and its artifact), issues: write (the issue). No secret beyond
+# GITHUB_TOKEN; it is never printed. The artifact is untrusted input: it is validated by the script before any value reaches
+# a command. Every action is pinned to a full commit SHA.
+# STATUS: written, statically checked (scripts/test/images-publish-workflow.test.ts); the record step was replayed locally on
+# the artifact of images.yml run 47728675080 and produced the same digest that was recorded by hand. NEVER RUN on GitHub:
+# workflow_run and workflow_dispatch only work from the default branch. Try the manual dry run first after merging.
+name: images-record
+
+on:
+  workflow_run:
+    workflows: [images]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: The images.yml run whose digests to record (the number in its URL)
+        type: string
+        required: true
+      dry_run:
+        description: Check and show the change only (false = also open or update the issue a maintainer applies it from)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install (no lifecycle scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check the run and fetch its digests
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_FROM_EVENT: ${{ github.event.workflow_run.id }}
+          RUN_INPUT: ${{ inputs.run_id }}
+          DRY_INPUT: ${{ format('{0}', inputs.dry_run) }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_run ]; then run="$RUN_FROM_EVENT"; dry=false; else run="$RUN_INPUT"; dry="$DRY_INPUT"; fi
+          [[ "$run" =~ ^[0-9]{1,20}$ ]] || { echo "::error::run id must be a number"; exit 1; }
+          case "$dry" in true|false) ;; *) echo "::error::dry_run must be true or false"; exit 1;; esac
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" \
+            --jq '{path, head_branch, head_sha, conclusion, event, repo: .head_repository.full_name}' > run.json
+          cat run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg branch "$DEFAULT_BRANCH" '
+            (.path | sub("@.*$"; "")) == ".github/workflows/images.yml" and .head_branch == $branch and .conclusion == "success"
+            and .event == "workflow_dispatch" and .repo == $repo' run.json >/dev/null || {
+            msg="run $run is not a successful workflow_dispatch run of images.yml on $DEFAULT_BRANCH in this repository: not recorded"
+            # After any images run (a tag push, another branch) this is expected: skip quietly. By hand it is a mistake.
+            if [ "$EVENT" = workflow_run ]; then echo "$msg" | tee -a "$GITHUB_STEP_SUMMARY"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            echo "::error::$msg"; exit 1
+          }
+          head_sha=$(jq -r .head_sha run.json)
+          [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad head sha"; exit 1; }
+          mkdir in
+          if [ -z "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "images-digests") | .id')" ]; then
+            echo "run $run has no images-digests artifact (a dry run, push: false): nothing to record" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh run download "$run" -n images-digests -D in
+          git show "$head_sha:pins.json" > in/run-pins.json
+          { echo "skip=false"; echo "run=$run"; echo "dry=$dry"; echo "head_sha=$head_sha"; } >> "$GITHUB_OUTPUT"
+
+      - name: Check the digests against the pin and the registry
+        id: check
+        if: steps.run.outputs.skip == 'false'
+        env:
+          RUN: ${{ steps.run.outputs.run }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # Check against the pins on the default branch, whatever ref a manual run was started from.
+          git checkout -q "origin/$DEFAULT_BRANCH"
+          npm run --silent images:after-bump -- record --digests in/images-digests.json --run "$RUN" --run-pins in/run-pins.json
+          npm run --silent images:after-bump -- record --digests in/images-digests.json --run "$RUN" --run-pins in/run-pins.json --json > rec.json
+          # Values below passed the script's checks: image = <images.registry>/<name>, tag = 8 hex, digest = sha256:<64 hex>.
+          jq -c '.record[]' rec.json | while read -r r; do
+            image=$(jq -r .image <<<"$r"); tag=$(jq -r .tag <<<"$r"); want=$(jq -r .digest <<<"$r")
+            got=$(docker buildx imagetools inspect "$image:$tag" --format '{{json .Manifest}}' | jq -r .digest)
+            [ "$got" = "$want" ] || { echo "::error::$image:$tag resolves to $got, the run reported $want"; exit 1; }
+            echo "registry: $image:$tag = $want"
+          done
+          echo "count=$(jq '.record | length' rec.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Write the change in the runner (never committed)
+        if: steps.run.outputs.skip == 'false' && steps.check.outputs.count != '0'
+        env:
+          RUN: ${{ steps.run.outputs.run }}
+        run: |
+          set -euo pipefail
+          npm run --silent images:after-bump -- record --digests in/images-digests.json --run "$RUN" --run-pins in/run-pins.json --apply
+          mkdir out
+          git --no-pager diff -- pins.json PINS_LOG.md > "out/record-$RUN.diff"
+          cp rec.json "out/record-$RUN.json"
+          { echo '```diff'; cat "out/record-$RUN.diff"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.run.outputs.skip == 'false' && steps.check.outputs.count != '0'
+        with:
+          name: record-${{ steps.run.outputs.run }}
+          path: out/
+          if-no-files-found: error
+
+      - name: Open or update the issue a maintainer applies the change from
+        if: steps.run.outputs.skip == 'false' && steps.check.outputs.count != '0' && steps.run.outputs.dry == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.run.outputs.run }}
+          HEAD_SHA: ${{ steps.run.outputs.head_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad head sha"; exit 1; }
+          what=$(jq -r '[.record[] | .kind + " " + .tag] | join(", ")' rec.json)
+          list=$(jq -r '.record[] | "- " + .image + ":" + .tag + " = " + .digest' rec.json)
+          kinds=$(jq -r '[.record[] | .kind] | join("+")' rec.json)
+          open=$(gh issue list --state open --limit 50 --json number,title,author \
+            --jq '[.[] | select(.author.is_bot) | select(.title | startswith("Record image digests: "))] | first | .number // empty')
+          d=/tmp/record-$RUN
+          {
+            echo "images.yml run $RUN ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN) published these images. The images-record"
+            echo "workflow checked each digest against the pin on \`$DEFAULT_BRANCH\` and each tag resolved to its digest in the registry:"
+            echo; echo "$list"; echo
+            echo "The workflow does not commit: the commit needs a maintainer's own \`Signed-off-by\`. To record them, from a clean"
+            echo "checkout (if a record pull request from this issue is still open, switch to its branch instead of creating one):"
+            echo; echo '```sh'
+            echo "git fetch origin && git switch -c pins/record-image-digests-$RUN origin/$DEFAULT_BRANCH"
+            echo "mkdir -p $d && gh run download $RUN -R $GITHUB_REPOSITORY -n images-digests -D $d"
+            echo "git show $HEAD_SHA:pins.json > $d/run-pins.json"
+            echo "npm run images:after-bump -- record --digests $d/images-digests.json --run $RUN --run-pins $d/run-pins.json --apply"
+            echo "git diff   # compare with the diff below (the PINS_LOG.md date is the day you apply it)"
+            echo "git commit -s -am 'Record the published image digests ($what)'"
+            echo "git push -u origin HEAD && gh pr create --fill"
+            echo '```'; echo
+            echo "The change as the workflow wrote it on \`$DEFAULT_BRANCH\` (also in the \`record-$RUN\` artifact of run $GITHUB_RUN_ID):"
+            echo; echo '```diff'; cat "out/record-$RUN.diff"; echo '```'; echo
+            echo "The pull request runs the required \`test\` and \`pins-gate\` checks; \`pins-gate\` pulls the new digests and runs"
+            echo "images:verify. Close this issue when it merges. Do not announce the pin bump before then: until it merges the pins name"
+            echo "an image that IMAGES=auto cannot pull by digest."
+          } > issue.md
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file issue.md
+            echo "commented on issue #$open" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh issue create --title "Record image digests: $kinds (images.yml run $RUN)" --body-file issue.md
+            echo "opened an issue for run $RUN" >> "$GITHUB_STEP_SUMMARY"
+          fi
