@@ -165,8 +165,10 @@ phone (connect, confirm, restart, revoke). It needs a mediator, which this start
 
 What 3a and 3b prove: the kit's HCP client and the two school sites connect to a real VTA through a real mediator, get a grant, read,
 and see a revoke, **with a stand-in for the phone**. What they do not prove: Keyring, a phone, or a person's real consent screen.
-The consent request the VTA sends (0.111.0) names neither the school nor its sentence: it says "Agent …xxxxxxxx, operated by
-Client Operator not configured", and for the purpose "Carry out a task you asked the agent to do".
+The consent request the VTA sends (0.111.0) says "Agent …xxxxxxxx, operated by OpenVTI starter lab (demo)", that it asks on
+behalf of the school (stated by the agent, not verified), and the school's purpose sentence. This needs a developer kit whose
+HCP library sends `purposeDescriptions` and `requestingParty` (OpenVTC/vta-developer-kit PR #1), and a VTA volume made by
+the current `vta-entrypoint.sh`.
 
 ## What is real and what is not
 
