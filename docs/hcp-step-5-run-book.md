@@ -1,5 +1,7 @@
 # Run-book: the school sites on the native library, with a real phone
 
+With no phone, use `npm run demo:hcp` instead ([two-use-cases.md](two-use-cases.md), section 3b).
+
 Back to the [docs index](README.md). This is the acceptance run for step 5 of the native HCP plan.
 
 **Step 5 is NOT done on the plan's terms until this run has been made and its results recorded below.** The plan says:
@@ -45,7 +47,9 @@ Open the site (http://localhost:8788/ or :8789/) on the computer. Tick each line
 
 **A. Connect**
 1. Type the VTA's address, press **Fill with Keyring**. The page says it is waiting for your approval.
-2. On the phone, open Requests. The request names the school and the purpose (`SCHOOL_PURPOSE_TEXT`) and the
+2. On the phone, open Requests. **Expect the request not to name the school or its sentence**: seen with VTA 0.111.0 (stand-in
+   phone), it says "Agent …xxxxxxxx, operated by Client Operator not configured", "read: profile", and for the purpose "Carry out
+   a task you asked the agent to do". It must ask for no other category and no write. Record what Keyring shows. Approve it.
    categories. It must name nothing else (no other categories, no write). Approve it.
 3. Within a few seconds the page changes to **Is this yours? Check what arrived**.
 
@@ -96,8 +100,8 @@ Step 5 is done only when both rows read pass on A to D, and line 6 of the setup 
 
 - **"Your VTA could not be reached"** at once: the library refuses a host that breaks VTI-LNK-060 (a name with a port,
   `localhost`, an IP, one label). In tunnel mode the names are public, so this means the address was typed wrong or the
-  tunnel is down: `npm run tunnel:probe`. For a lab on private names, start the sites with `HCP_SITE_ALLOW_INSECURE=1`
-  (demo only); this relaxes the egress policy of the mediator link, and the host rules for the VTA DID still apply.
+  tunnel is down: `npm run tunnel:probe`. For a lab on private names, start the sites with `HCP_SITE_ALLOW_PRIVATE=1`
+  (demo only; `ALLOW_INSECURE` would resolve DIDs over plain http). The host rules for the VTA DID still apply.
 - **Waiting forever:** the request is held at the VTA until the phone decides. Check the phone's Requests list, then the VTA's log (`npm run vta:logs`).
 - **Arrived list empty:** the category (setup 4).
 - **Restart asks again:** `visits/identity-*` must be the same folder across the stop and start, and the grant must not have ended.

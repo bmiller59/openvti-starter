@@ -6,7 +6,7 @@ set -eu
 
 PORT="${OIDC_PORT:-18443}"
 HOST="${OIDC_ISSUER_HOST:-oidc-lab.test}"
-DIR=/var/lib/oidc
+DIR=${OIDC_DIR:-/var/lib/oidc}
 CONFIG=$DIR/provider.toml
 KEY=$DIR/setup-key.json
 CTX=oidc-provider
@@ -35,7 +35,12 @@ backend = "plaintext"
 allow_plaintext = true
 TOML
   echo "waiting for the VTA grant and the template; retrying phase 2 every 5s" >&2
-  until vti-oidc-provider setup --from /tmp/setup.toml; do sleep 5; done
+  # The state is in memory, so a restarted container (a reboot, \`docker restart\`) has a new setup key that nobody has
+  # granted yet. The provider's own error names \`pnm\`, which this starter does not use: say what works here.
+  until vti-oidc-provider setup --from /tmp/setup.toml; do
+    echo "Not set up yet. If \`npm run oidc:up\` is running, this clears in a few seconds. If this container restarted (for example after a reboot), its earlier state is gone: on the host, run \`npm run oidc:up\` again. Ignore any \`pnm\` command above." >&2
+    sleep 5
+  done
   # One demo client (app-1) whose secret is shown once: keep the digest in provider.toml and the secret in client.json
   # (read by `npm run oidc:up` for the demo school page; dev only).
   OUT=$(vti-oidc-provider clients new-secret --client-id app-1)

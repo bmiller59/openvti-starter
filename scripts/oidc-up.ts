@@ -34,7 +34,7 @@ if (process.argv[2] === "down") {
 }
 
 if (spawnSync("docker", ["image", "inspect", IMAGE], { stdio: "ignore" }).status !== 0) {
-  die(`the image ${IMAGE} is not here. Build it (a Rust build, about 30 minutes; docs/IMAGES.md "Build requirements"):\n  npm run images:build oidc-provider   (or: npm run images:pull oidc-provider, once its GHCR package is public)\nor set OIDC_PROVIDER_IMAGE to an image you were given.`);
+  die(`the image ${IMAGE} is not here. Build it (a Rust build, about 30 minutes; docs/IMAGES.md "Build requirements"):\n  npm run images:build oidc-provider   (or, quicker: npm run images:pull oidc-provider)\nor set OIDC_PROVIDER_IMAGE to an image you were given.`);
 }
 
 // The stand-in wallet's persona is the one DID on the allow list (the demo's "alice", from the vendored VTI lab).

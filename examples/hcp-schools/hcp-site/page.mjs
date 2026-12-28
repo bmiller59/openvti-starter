@@ -19,6 +19,8 @@ const COLOR = env("SCHOOL_COLOR", "#0b3d2e");
 const ACCENT = env("SCHOOL_ACCENT", "#f5c542");
 const TOWN = env("SCHOOL_TOWN", "Round Rock, Texas");
 export const FIELDS = env("SCHOOL_FIELDS", "name,grade,courses").split(",").map((f) => f.trim());
+/** The school's own reason, shown to the visitor. It is not sent: the request's purpose is a URI (server.mjs). */
+const PURPOSE_TEXT = env("SCHOOL_PURPOSE_TEXT", "");
 export const OPERATOR = `${SITE_NAME} (fictional)`;
 
 export const FIELD_INFO = {
@@ -178,30 +180,34 @@ ${state === "filled" ? `<button class="primary" type="submit">Submit application
 <div id="done" class="done" hidden><b>Application received.</b> Thank you. The Admissions Office will be in touch. <span class="muted">(Demo: nothing was sent anywhere.)</span></div>`;
 }
 
-function steps(active) {
-  const names = ["Scan with Keyring", "Approve on your phone", "Your form fills in", "Submit"];
+function steps(active, scan) {
+  const names = [scan ? "Scan with Keyring" : "Enter your VTA's address", "Approve on your phone", "Your form fills in", "Submit"];
   return `<ol class="steps">${names.map((n, i) => `<li class="${i < active ? "done" : i === active ? "now" : ""}">${esc(n)}</li>`).join("")}</ol>`;
 }
 
 /** A re-ask with no scan: the request went straight to the person's phone. */
 function askedAgain(s) {
-  return `${steps(1)}
+  return `${steps(1, false)}
 <section class="card">
 <h2>Request sent to your phone</h2>
-<p>We asked to read your profile again. Open <b>Keyring</b>: the request is waiting for you.</p>
-<p>If it asks for a number, type:</p><p class="number">${esc(s.matchNumber ?? "····")}</p>
-<p class="muted">Waiting for your approval…</p>
+<p>We asked to read your profile${s.again ? " again" : ""}. Open <b>Keyring</b>: the request is waiting for you.</p>
+${s.matchNumber ? `<p>If it asks for a number, type:</p><p class="number">${esc(s.matchNumber)}</p>\n` : ""}<p class="muted">Waiting for your approval…</p>
 </section>`;
 }
 
 function body(s) {
+  const scan = s.mode ? s.mode === "one-scan" : Boolean(s.oneScan);
   switch (s.phase) {
     case "idle": {
       const error = s.error ? `<p class="error">${esc(s.error)}</p>` : "";
-      return `${steps(0)}
+      return `${steps(0, scan)}
 <section class="card">
 <h2>Enroll with Keyring</h2>
-<p>No typing, no account. Scan once with Keyring and we fill in this form from your own profile, only after you approve.</p>
+<p>${
+        s.oneScan
+          ? "No typing, no account. Scan once with Keyring and we fill in this form from your own profile, only after you approve."
+          : "No account. Paste your VTA's address, approve on your phone, and we fill in this form from your own profile."
+      }</p>${PURPOSE_TEXT ? `\n<p class="muted">Why we ask: ${esc(PURPOSE_TEXT)}.</p>` : ""}
 ${form({}, "empty")}
 ${
   s.oneScan
@@ -216,10 +222,10 @@ ${error}
 </section>`;
     }
     case "starting":
-      return `${steps(0)}<section class="card"><h2>Preparing your code…</h2><p class="muted">One moment.</p></section>`;
+      return `${steps(0, scan)}<section class="card"><h2>${scan ? "Preparing your code…" : "Sending your request…"}</h2><p class="muted">One moment.</p></section>`;
     case "asking":
       if (s.mode === "paste") return askedAgain(s);
-      return `${steps(0)}
+      return `${steps(0, scan)}
 <section class="card split">
 <div class="qr">${s.qr ? qrSvg(s.qr, 5) : `<p class="muted">Code coming…</p>`}</div>
 <div><h2>Scan with Keyring</h2>
@@ -231,17 +237,17 @@ ${error}
 ${form({}, "empty")}`;
     case "waiting":
       if (s.mode === "paste") return askedAgain(s);
-      return `${steps(1)}
+      return `${steps(1, scan)}
 <section class="card">
 <h2>Approve on your phone</h2>
 <p>Keyring shows our request: <b>${esc(SITE_NAME)}</b> wants to read your profile for enrollment.</p>
-${s.mode === "one-scan" ? `<p>If it asks for a number, type:</p><p class="number">${esc(s.matchNumber ?? "····")}</p>` : ""}
+${s.mode === "one-scan" && s.matchNumber ? `<p>If it asks for a number, type:</p><p class="number">${esc(s.matchNumber)}</p>` : ""}
 <p class="muted">Waiting for your approval…</p>
 </section>
 ${form({}, "empty")}`;
     case "arrived": {
       const texts = readTexts(s);
-      return `${steps(2)}
+      return `${steps(2, scan)}
 <section class="card">
 <p class="badge ok">✓ Access granted until ${esc(hhmm(s.grant?.until))}</p>
 <h2>Is this yours? Check what arrived</h2>
@@ -260,7 +266,7 @@ ${form({}, "empty")}`;
       const sources = done?.sources ?? {};
       // "Filling in your form…" until the first answers, and, with a model, until it has read them the first time.
       const reading = (s.answers ?? []).length === 0 || (Boolean(s.ai) && !s.extracted);
-      return `${steps(reading ? 2 : 3)}
+      return `${steps(reading ? 2 : 3, scan)}
 <section class="card">
 <p class="badge ok">✓ Access granted until ${esc(hhmm(s.grant?.until))}</p>
 <h2>${reading ? "Filling in your form…" : "Check your details"}</h2>
@@ -300,6 +306,7 @@ export function renderPage(s, { trace } = {}) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(SITE_NAME)} · Enroll</title>
+<link rel="icon" href="data:,">
 <style>
 :root{--c:${COLOR};--a:${ACCENT};--ink:#1c1f24;--muted:#5d6470;--line:#e3e6ea;--bg:#f7f6f2}
 *{box-sizing:border-box}

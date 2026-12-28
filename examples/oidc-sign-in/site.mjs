@@ -74,7 +74,7 @@ function failureMessage(e) {
 
 function page(school, body, title) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="same-origin"><title>${esc(title)} - ${esc(school)}</title>
+<meta name="referrer" content="same-origin"><link rel="icon" href="data:,"><title>${esc(title)} - ${esc(school)}</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1b1b1b}
 header{border-bottom:3px solid #7a1f2b;margin-bottom:1.5rem}h1{color:#7a1f2b;margin:.2rem 0}
 a.button,button{display:inline-block;background:#7a1f2b;color:#fff;border:0;border-radius:6px;padding:.7rem 1.1rem;font:inherit;text-decoration:none;cursor:pointer}

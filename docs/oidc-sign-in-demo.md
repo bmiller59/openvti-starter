@@ -17,7 +17,7 @@ separate binary run next to a VTA, and it holds no VTA credential (the VTA only 
 - Since the pin moved to `vta-service-v0.111.0` (`pins.json`), the VTA serves `provision/integration` 0.5, so the provider's `setup` works against
   the starter's own VTA container. The old pin (0.100.0) served 0.3 and `setup --from` stopped with a version-skew error (finding F2 in the VTI lab results).
 - The provider has an image and a Dockerfile **here** ([`docker/oidc-provider.Dockerfile`](../docker/oidc-provider.Dockerfile), pin `vti.oidcProvider`, pulled with
-  `npm run images:pull oidc-provider` once the GHCR package is public, or built with `npm run images:build oidc-provider`), run by the opt-in compose override `docker-compose.oidc.yml`. VTI itself still has no provider image or Dockerfile.
+  `npm run images:pull oidc-provider`, or built with `npm run images:build oidc-provider`), run by the opt-in compose override `docker-compose.oidc.yml`. VTI itself still has no provider image or Dockerfile.
 - The section "B. Against the real provider (the lab run)" below is the earlier route with host binaries built from the VTI branch; it still works and needs no Docker.
 
 ## What each piece is, real or not
@@ -79,7 +79,11 @@ ends the session. It writes `$LAB_DIR/oidc-demo-results.json`.
 
 What you should see: lines beginning `ok` for each of those steps, then `PASS`.
 
-### The same, by hand, in a browser (not run)
+### In a browser on this machine, with no phone
+
+`npm run demo:browser` ([two-use-cases.md](two-use-cases.md), section 2a).
+
+### The same, by hand, on a public name (not run)
 
 Needs what the lab does not have: an `https://` issuer on a DNS name without a port (the provider refuses anything else), so a
 TLS front such as a tunnel, and a real wallet to scan the QR. In `provider.toml` add a `[[clients]]` table whose

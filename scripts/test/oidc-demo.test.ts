@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { pins } from "../pins.js";
 
@@ -44,4 +46,19 @@ test("the vendored VTI lab names the commit the provider is pinned to", () => {
 test("the pinned VTA serves provision/integration 0.5 or newer (the provider's setup dispatches 0.5)", () => {
   const [maj, min] = pins().vti.vta.version.split(".").map(Number);
   assert.ok(maj > 0 || min >= 111, "vta-service 0.111.0 is the first pin known to serve 0.5 in this kit");
+});
+
+test("after a restart the provider's loop says to run `npm run oidc:up`, not the pnm command its own error names", () => {
+  const dir = mkdtempSync(join(tmpdir(), "oidc-entry-"));
+  const stub = (name: string, body: string) => {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  };
+  // Phase 1 writes the setup key; phase 2 fails like an ungranted key does, and the stubbed sleep ends the loop.
+  stub("vti-oidc-provider", 'case "$*" in *--setup-key-out*) exit 0;; *) echo "run pnm acl create" >&2; exit 1;; esac');
+  stub("wget", `echo '{"id":"did:webvh:abc:localhost"}' > "$2"`);
+  stub("sleep", 'kill "$PPID"');
+  const r = spawnSync("sh", ["oidc-provider-entrypoint.sh"], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, OIDC_DIR: dir }, encoding: "utf8", timeout: 20_000 });
+  rmSync(dir, { recursive: true, force: true });
+  assert.match(r.stderr, /run pnm acl create[\s\S]*run `npm run oidc:up` again/);
 });

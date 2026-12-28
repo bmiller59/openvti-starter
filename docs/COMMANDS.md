@@ -35,7 +35,7 @@ muscle memory keep working; a test fails if a script is missing from this page.
 
 ## The two demos (OIDC sign-in and HCP)
 
-`oidc:up` (opt-in: starts the OIDC provider beside the VTA), `oidc:down`, `demo:check` (smoke test of both flows against the running stack): [two-use-cases.md](two-use-cases.md).
+`oidc:up` (opt-in: starts the OIDC provider beside the VTA), `oidc:down`, `demo:check` (smoke test of both flows against the running stack), `demo:browser` (the OIDC sign-in in a real browser, your terminal as the phone), `demo:hcp` (the school sites against a lab VTA and mediator, your terminal as the phone): [two-use-cases.md](two-use-cases.md).
 
 ## Roles, approvals, security
 

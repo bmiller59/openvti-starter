@@ -3,7 +3,7 @@
 // The visit itself, on the developer kit's library and its fake VTA, is native.test.mjs.
 // The model that fills the form is a fake too; with no key set, the site never loads the SDK or calls out.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,7 +14,7 @@ import { checkAnswer, DEFAULT_MODEL, extractFields, formFields, modelCaller, SYS
 import { esc, fill, OPERATOR, renderPage, SITE_NAME } from "./page.mjs";
 import { parseTerminalQr, qrSvg } from "./qr.mjs";
 import { clean, createTraceLog, STEP, TRACE_CAP, traceSidebar } from "./trace.mjs";
-import { createSite, isVtaAddress, requestAllowed, schoolRequest } from "./server.mjs";
+import { createSite, isVtaAddress, netPolicyFromEnv, requestAllowed, schoolRequest } from "./server.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // A key in the shell that runs the tests must not reach a real model: every visit here uses the rules or a fake.
@@ -644,4 +644,42 @@ test("trace: a line with markup cannot close the sidebar's script; lines are dra
   assert.ok(!page.includes(evil));
   assert.match(page, /\\u003c\/script>\\u003cimg/);
   assert.doesNotMatch(page, /innerHTML/, "the sidebar never parses a line as HTML");
+});
+
+test("egress: private names stay https; only ALLOW_INSECURE turns on plain http", () => {
+  assert.equal(netPolicyFromEnv({}), undefined);
+  assert.deepEqual(netPolicyFromEnv({ HCP_SITE_ALLOW_PRIVATE: "1" }), { allowPrivate: true });
+  assert.deepEqual(netPolicyFromEnv({ HCP_SITE_ALLOW_INSECURE: "1" }), { allowInsecure: true, allowPrivate: true });
+});
+
+test("page: the pasted-address flow never says scan, again, or shows a number that is not there", () => {
+  const base = { mode: "paste", answers: [], refused: [], oneScan: false };
+  const idle = renderPage({ phase: "idle", answers: [], refused: [], oneScan: false });
+  assert.doesNotMatch(idle, /[Ss]can /);
+  assert.match(idle, /Enter your VTA&#39;s address/);
+  const first = renderPage({ ...base, phase: "waiting" });
+  assert.match(first, /We asked to read your profile\. Open/);
+  assert.doesNotMatch(first, /profile again|If it asks for a number|····|[Ss]can /);
+  const again = renderPage({ ...base, phase: "waiting", again: true, matchNumber: "1234" });
+  assert.match(again, /We asked to read your profile again/);
+  assert.match(again, /If it asks for a number, type:<\/p><p class="number">1234/);
+  assert.match(renderPage({ ...base, phase: "starting" }), /Sending your request/);
+  assert.match(idle, /<link rel="icon" href="data:,">/);
+});
+
+test("page: the school's sentence is shown to the visitor", () => {
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", 'const { renderPage } = await import("./page.mjs"); process.stdout.write(renderPage({ phase: "idle", answers: [], refused: [] }));'], {
+    cwd: here,
+    env: { ...process.env, SCHOOL_PURPOSE_TEXT: "Transfer enrollment: your name" },
+    encoding: "utf8",
+  });
+  assert.match(r.stdout, /Why we ask: Transfer enrollment: your name\./);
+});
+
+test("Ask to read again tells the new visit it is a repeat", async () => {
+  const opts = [];
+  const site = createSite({ makeSession: (v, _t, o) => (opts.push(o), { vta: () => v, start() {}, stop() {}, snapshot: () => ({ phase: "ended", answers: [], refused: [] }) }) });
+  await request(site, "POST", "/start", { body: "vta=did:webvh:QmA:a.example.invalid" });
+  await request(site, "POST", "/ask-again-phone");
+  assert.deepEqual(opts, [undefined, { again: true }]);
 });

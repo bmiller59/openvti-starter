@@ -55,6 +55,9 @@ dependency outside the Docker build context, so it cannot be installed in the im
 nothing the image could run until A5-1's fallback exists. **Fallback:** restore a Dockerfile that `npm ci`s the published
 package. `schools-start.sh` is the supported way to run.
 
+**Changed 2026-12-28:** the purpose sent is a URI (`SCHOOL_PURPOSE_URI`); the sentence is only shown on the page, because the kit
+and the VTA take a URI. `HCP_SITE_ALLOW_PRIVATE` (A5-12) covers a private-name https lab.
+
 **A5-5. What the sites ask for.** `SCHOOL_CATEGORIES` (default `profile`) and a purpose equal to `SCHOOL_PURPOSE_TEXT`
 (the library sends the purpose's code as its own description, so the phone shows that text). Actions: read only. Reason:
 HCP categories are free strings and the old binary used the person's agent memory instead; no registry of purposes exists
