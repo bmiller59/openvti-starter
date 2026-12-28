@@ -17,7 +17,8 @@ exercised (the issuer is `https://oidc-lab.test`, a made-up name). Details in [W
 
 ## 0. What you need
 
-- Linux or macOS with Docker (with buildx), Node 22 or newer, `git`, `curl`. About 25 GB free disk; 16 GB RAM or more for the
+- Linux or macOS with Docker (with buildx), Node 22 or newer with **npm 10 or newer** (npm 9, as some distributions package it, fails on the kit with a 404 for
+  `@vta-developer-kit/interface`), `git`, `curl`, `openssl`. About 25 GB free disk; 16 GB RAM or more for the
   VTA build ([IMAGES.md](IMAGES.md#build-requirements)).
 - **The VTA, VTC and OIDC provider images for these pins are published** (`images.available` is `true`): `npm run images:pull`
   fetches the VTA and VTC by digest (`npm run up` does it when they are absent), `npm run images:pull oidc-provider` the provider,

@@ -42,7 +42,7 @@ key, or on any error, a rule-based reader fills the form, and nothing is sent to
 - A VTA that serves HCP (built with the `hcp` feature), which you hold, with entries filed under the categories the
   school asks for (`SCHOOL_CATEGORIES`, default `profile`).
 - Keyring on your phone, linked to that VTA.
-- Node 22+ and the kit checked out beside this repository: `package.json` names it as a local path dependency (`file:` to the
+- Node 22+ with npm 10+ (npm 9 fails with a 404 for `@vta-developer-kit/interface`) and the kit checked out beside this repository: `package.json` names it as a local path dependency (`file:` to the
   kit's `packages/hcp`, which must be built). Today: `git clone https://github.com/bmiller59/vta-developer-kit` next to this
   repository, then install and build it ([two-use-cases](../../docs/two-use-cases.md), section 3a).
 - The VTA's DID and mediator must meet the links specification's host rules (a public DNS name of two or more labels,
