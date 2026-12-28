@@ -66,15 +66,23 @@ browser `Origin` header, so the server sees an ordinary client. The credential s
 **DID** (`recipient`), not for a URL, and the DID is read from `/.well-known/did.jsonl` through the same proxy **[client code read; farm mode already signs in this way; verified live 2026-10-30 (one machine, one run) in local mode: the status panel signs in through `/__vta`]**. The rest of this section is for code that
 calls the VTA/VTC directly, and for the mediator, which cannot be proxied (its URL comes from its DID document).
 
-A web page that talks to the mediator directly (the TSP browser client) needs two things the defaults do not give:
+**Wallets send an Origin too.** A React Native wallet (Tessero Keyring) sends an `Origin` header on the mediator WebSocket: the mediator's own
+https origin, `https://<mediator host>`. A mediator that does not list it answers 403 `Origin not permitted by CORS policy`, and linking the phone
+fails with "socket failed to open" **[seen on an Android phone 2026-12-28; adding the origin fixed it, unknown origins still got 403]**. **Whoever
+operates a VTA's mediator must list the mediator's own origin in `[security] cors_allow_origin`**, on a farm or any other deployment too.
+This kit's tunnel mediator always does (`mediator-entrypoint.sh`); local mode runs no mediator, and in farm mode the mediator is the operator's.
+A stack that is already running picks this up when its mediator container is recreated (the command below, no volume reset).
+
+A web page that talks to the mediator directly (the TSP browser client) needs one thing the defaults do not give:
 
 - **Mediator:** set `MEDIATOR_CORS_ALLOW_ORIGIN` before `npm run up` (it is applied on every boot, no volume reset). To change it on a running tunnel
   stack, recreate only the mediator; compose needs its tunnel host too, which is the last part of the mediator's `did:webvh` (`mediatorDid` in
   `.vta/tunnel.json`): `MEDIATOR_PUBLIC_HOST=<mediator host> MEDIATOR_CORS_ALLOW_ORIGIN=<origin> docker compose --profile messaging up -d mediator`
-  (same host, so it keeps its DID; the VTA and VTC reconnect on their own) **[verified live 2026-10-30 (one machine, one run): the mediator DID stayed the same, `npm run tunnel:probe` passed afterwards]**. It becomes `[security] cors_allow_origin` and takes one exact origin such as `http://localhost:5173`, a
-  `https://*.suffix` pattern, or `*`. **Unset (the default) means off**: responses carry no `Access-Control-Allow-Origin`, and the mediator also
-  refuses a WebSocket upgrade that carries a browser `Origin` header (403). Prefer an exact origin; `*` is tolerable only because the mediator
-  authenticates with a bearer token, not cookies. Anything outside letters, digits and `: / . * -` is refused at boot.
+  (same host, so it keeps its DID; the VTA and VTC reconnect on their own) **[verified live 2026-10-30 (one machine, one run): the mediator DID stayed the same, `npm run tunnel:probe` passed afterwards]**. It is added, after the mediator's own origin, to `[security] cors_allow_origin`, and takes a
+  comma-separated list of exact origins such as `http://localhost:5173` and `https://*.suffix` patterns; `*` means any origin and replaces the
+  list. **Unset (the default) means the mediator's own origin only**: no other page gets `Access-Control-Allow-Origin`, and a WebSocket upgrade
+  from any other `Origin` is refused (403). Clients that send no `Origin` are unaffected. Prefer exact origins; `*` is tolerable only because the
+  mediator authenticates with a bearer token, not cookies. Anything outside letters, digits, spaces and `: / . * - ,` is refused at boot.
 - **VTA and VTC:** their REST endpoints allow, by default, `http://localhost` and `http://127.0.0.1` on ports 3000-3009, 3050, 4000-4009,
   4173, 5173-5183 and 8000-8009 (exact origins, loopback only: the servers take no wildcard, and nothing outside this machine is admitted).
   For another origin use `CORS_ORIGINS_TOML` (VTA) and `VTC_CORS_ORIGINS_TOML` (VTC), **first boot only** (a stack made before this list
@@ -130,8 +138,7 @@ _Verified live:_ with `MEDIATOR_CORS_ALLOW_ORIGIN=http://localhost:3000` the med
   is **unknown**; it depends on that mediator's ACL mode. The Farm provisions its own VTAs, which says nothing about external ones. Ask the
   operator which mode it runs. This kit supports only a self-run, open mediator for now.
 - **The phone leg is not tested.** Neither a mobile wallet reaching these URLs nor `did:webvh` resolution from a device was exercised.
-  If a phone connects to the mediator directly, set `MEDIATOR_CORS_ALLOW_ORIGIN` (see Browser access above); a React Native WebSocket sends an Origin
-  header too **[unverified for a phone; the browser-Origin refusal itself was reproduced in the TSP spike]**.
+  A React Native WebSocket sends an `Origin` header (the mediator's own https origin), which this kit's mediator allows (see Browser access above).
 - **The trigger-link sign-in (auth/oob) was not tested.** No path with that name exists in the VTA or VTC OpenAPI documents we read
   **[verified absent]**; whether it is a Trust Task or a wallet-side concept is **unknown**.
 

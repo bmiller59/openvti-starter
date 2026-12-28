@@ -155,18 +155,18 @@ test("entrypoints are valid sh and say what tunnel mode is", () => {
 });
 
 // The CORS block of mediator-entrypoint.sh, run against a throwaway config (the rest of the script needs the image).
-function runCorsBlock(origin: string | undefined, config: string): { status: number | null; stderr: string; out: string } {
+function runCorsBlock(origin: string | undefined, config: string, host = "med-x.trycloudflare.com"): { status: number | null; stderr: string; out: string } {
   const sh = read("mediator-entrypoint.sh");
-  const start = sh.indexOf('if [ -n "${MEDIATOR_CORS_ALLOW_ORIGIN:-}" ]');
-  const end = sh.indexOf("echo \"DEV ONLY");
+  const start = sh.indexOf("# BEGIN mediator-cors");
+  const end = sh.indexOf("# END mediator-cors");
   assert.ok(start > 0 && end > start, "CORS block present");
   const dir = mkdtempSync(join(tmpdir(), "med-cors-"));
   try {
     const cfg = join(dir, "mediator.toml");
     writeFileSync(cfg, config);
-    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, CONFIG: cfg };
+    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, CONFIG: cfg, MEDIATOR_HOST: host };
     if (origin !== undefined) env.MEDIATOR_CORS_ALLOW_ORIGIN = origin;
-    const r = spawnSync("sh", ["-c", `set -eu\n${sh.slice(start, end)}`], { encoding: "utf8", env });
+    const r = spawnSync("sh", ["-c", `set -eu\n${sh.slice(start, end)}`], { encoding: "utf8", env, cwd: dir });
     return { status: r.status, stderr: r.stderr, out: readFileSync(cfg, "utf8") };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -174,25 +174,40 @@ function runCorsBlock(origin: string | undefined, config: string): { status: num
 }
 const medConfig = '[security]\n# cors_allow_origin = "https://affinidi.com"\njwt_mode = "generate"\n';
 
-test("mediator CORS: unset leaves the config alone (cross-origin access stays off)", () => {
-  const r = runCorsBlock(undefined, medConfig);
-  assert.equal(r.status, 0);
-  assert.equal(r.out, medConfig);
+const OWN = "https://med-x.trycloudflare.com";
+/** The value the entrypoint writes; also checks it left exactly one active key. */
+function corsValue(origin: string | undefined, config = medConfig): string {
+  const r = runCorsBlock(origin, config);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.match(/cors_allow_origin/g)?.length, 1);
+  const value = /^cors_allow_origin = "(.*)"$/m.exec(r.out)?.[1];
+  assert.ok(value !== undefined, r.out);
+  return value;
+}
+
+test("mediator CORS: the mediator's own origin is always allowed (React Native wallets send it on the WebSocket)", () => {
+  assert.equal(corsValue(undefined), OWN);
+  assert.equal(corsValue(""), OWN);
   assert.match(read("docker-compose.yml"), /MEDIATOR_CORS_ALLOW_ORIGIN: "\$\{MEDIATOR_CORS_ALLOW_ORIGIN:-\}"/, "compose default is empty");
 });
 
-test("mediator CORS: an origin replaces the commented key, and a later change replaces the active one", () => {
-  const a = runCorsBlock("http://localhost:5173", medConfig);
-  assert.equal(a.status, 0, a.stderr);
-  assert.match(a.out, /^cors_allow_origin = "http:\/\/localhost:5173"$/m);
-  assert.equal(a.out.match(/cors_allow_origin/g)?.length, 1);
-  const b = runCorsBlock("https://*.example.org", a.out);
-  assert.match(b.out, /^cors_allow_origin = "https:\/\/\*\.example\.org"$/m);
-  assert.equal(b.out.match(/cors_allow_origin/g)?.length, 1);
+test("mediator CORS: MEDIATOR_CORS_ALLOW_ORIGIN adds to the own origin, without duplicates", () => {
+  assert.equal(corsValue("http://localhost:5173"), `${OWN},http://localhost:5173`);
+  assert.equal(corsValue("http://localhost:5173, https://*.example.org,,http://localhost:5173"), `${OWN},http://localhost:5173,https://*.example.org`);
+  assert.equal(corsValue(`${OWN},http://localhost:3000`), `${OWN},http://localhost:3000`);
+});
+
+test('mediator CORS: a "*" entry means any origin and is written alone', () => {
+  for (const v of ["*", "http://localhost:5173,*", "*, http://localhost:5173"]) assert.equal(corsValue(v), "*", v);
+});
+
+test("mediator CORS: every boot rewrites the active key, so a removed origin goes away", () => {
+  const first = runCorsBlock("http://localhost:5173", medConfig);
+  assert.equal(corsValue(undefined, first.out), OWN);
 });
 
 test("mediator CORS: values that could break the TOML are refused, and a config without the key fails loudly", () => {
-  for (const bad of ['http://a"b', "a b", "x\ny", "a|b", "$(id)"]) {
+  for (const bad of ['http://a"b', "a b", "http://a,b c", "x\ny", "a|b", "a&b", "$(id)"]) {
     const r = runCorsBlock(bad, medConfig);
     assert.notEqual(r.status, 0, JSON.stringify(bad));
     assert.equal(r.out, medConfig);

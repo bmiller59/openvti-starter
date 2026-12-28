@@ -108,7 +108,7 @@ Tunnel URLs and DIDs die with the run; what each mode gives and every caveat: [M
 | `MEDIATOR_IMAGE`, `REDIS_IMAGE` | compose | `MODE=tunnel` only: default `mediator:local` and `redis:7.4.6-alpine` |
 | `APPROVER_DID` | `.env` | Set by `npm run approvals:setup`; makes a fresh VTA require a second key's approval for a gated task ([APPROVALS.md](APPROVALS.md)) |
 | `VTA_PORT` | compose | Port, default 8100; baked into the VTA DID on first boot |
-| `MEDIATOR_CORS_ALLOW_ORIGIN` | compose | Tunnel mode: one origin, `*.suffix` or `*` for browser access to the mediator (`tsp-ping` page: `http://localhost:3000`; the dashboard's "Credential frames" panel: its origin, usually `http://localhost:5173`); unset = off; applied every boot ([MODES.md](MODES.md#browser-access-cors) has the recreate-only-the-mediator command) |
+| `MEDIATOR_CORS_ALLOW_ORIGIN` | compose | Tunnel mode: extra origins for browser access to the mediator, comma-separated, with `scheme://*.suffix` or `*` (`tsp-ping` page: `http://localhost:3000`; the dashboard's "Credential frames" panel: its origin, usually `http://localhost:5173`). The mediator's own https origin is always allowed (React Native wallets send it; any other mediator operator must list it in `cors_allow_origin`). Applied every boot ([MODES.md](MODES.md#browser-access-cors) has the recreate-only-the-mediator command) |
 | `CORS_ORIGINS_TOML` | compose | TOML array body of allowed origins, e.g. `'"http://localhost:4200"'`; first boot only; replaces the default loopback list |
 | `ENV_FILE` | provision/hello | Alternate env file, e.g. `.env.agent` |
 | `APP_ROLE` | provision | ACL role for the app, default `application` |
