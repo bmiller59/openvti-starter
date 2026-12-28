@@ -8,7 +8,7 @@ VTA, through your phone (Keyring), to read part of your profile, and fills its f
 | Round Rock High School, transfer enrollment | http://localhost:8788/ | name, grade, courses |
 | Riverside STEM Academy, Summer Robotics Program | http://localhost:8789/ | name, grade, activities, awards |
 
-Each one says why it asks ("Transfer enrollment: your name, grade and courses", "Summer
+Each one says on its page why it asks ("Transfer enrollment: your name, grade and courses", "Summer
 program application: your name, grade, activities and awards"). The schools, the people and the data are made up.
 
 ## How the sites work
@@ -42,11 +42,17 @@ key, or on any error, a rule-based reader fills the form, and nothing is sent to
 - A VTA that serves HCP (built with the `hcp` feature), which you hold, with entries filed under the categories the
   school asks for (`SCHOOL_CATEGORIES`, default `profile`).
 - Keyring on your phone, linked to that VTA.
-- Node 20+ and the kit checked out beside this repository: `package.json` names it as a local path
-  dependency (`file:` to the kit's `packages/hcp`, which must be built: its README says how). Fallback,
-  once the kit repository exists: a published package.
+- Node 22+ and the kit checked out beside this repository: `package.json` names it as a local path dependency (`file:` to the
+  kit's `packages/hcp`, which must be built). Today: `git clone https://github.com/bmiller59/vta-developer-kit` next to this
+  repository, then install and build it ([two-use-cases](../../docs/two-use-cases.md), section 3a).
 - The VTA's DID and mediator must meet the links specification's host rules (a public DNS name of two or more labels,
-  https/wss). For a local stack on private names, set `HCP_SITE_ALLOW_INSECURE=1` (and see the run-book).
+  https/wss). For a local lab on private names over https, set `HCP_SITE_ALLOW_PRIVATE=1`. `HCP_SITE_ALLOW_INSECURE=1` also allows plain http,
+  and then resolves DIDs over http, so it does not work against an https-only stack.
+
+## Try it with no phone
+
+From the repository root: `npm run demo:hcp` brings up a real VTA and mediator and plays the phone in your terminal
+([two-use-cases](../../docs/two-use-cases.md), section 3b).
 
 ## Run it
 
@@ -66,8 +72,8 @@ Stop with `./schools-stop.sh`. The sites close their connections and exit; the k
 image and compose file are gone for now: the image installed the old helper binary, and the kit is not yet a package it
 could install (assumption A5-4, in `docs/`).
 
-Settings are in [.env.example](.env.example): `SCHOOL_CATEGORIES`, `HCP_SITE_ALLOW_INSECURE`, `SCHOOL_TRACE`,
-`ANTHROPIC_API_KEY` and `SCHOOL_FILL_MODEL`. Each school's name, colours, fields and purpose are set in
+Settings are in [.env.example](.env.example): `SCHOOL_CATEGORIES`, `HCP_SITE_ALLOW_PRIVATE`, `HCP_SITE_ALLOW_INSECURE`, `SCHOOL_TRACE`,
+`ANTHROPIC_API_KEY` and `SCHOOL_FILL_MODEL`. Each school's name, colours, fields and reason are set in
 [schools-start.sh](schools-start.sh).
 
 ## Show what is happening (optional, off by default)

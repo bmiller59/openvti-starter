@@ -6,7 +6,8 @@
 # visits/identity-* hold each school's key, the key its records are sealed under and the sealed grants, so a restart
 # takes a grant back: visits/ is git-ignored. Never share or commit it.
 # SCHOOL_TRACE=1 ./schools-start.sh adds the "What is happening" sidebar to both schools' pages (off by default; README).
-# HCP_SITE_ALLOW_INSECURE=1 lets the library reach a VTA or mediator on a private name or plain http (a local stack).
+# HCP_SITE_ALLOW_PRIVATE=1 lets the library reach a VTA or mediator on a private name (a local lab);
+# HCP_SITE_ALLOW_INSECURE=1 also allows plain http.
 S="$(cd "$(dirname "$0")" && pwd)"
 cd "$S/hcp-site"
 mkdir -p "$S/visits/identity-roundrock" "$S/visits/identity-riverside"

@@ -1,5 +1,6 @@
 // Started by `npm run demo:hcp` (not on its own): the stand-in phone for the school sites, against the lab's real VTA.
 // STAND-IN, not Keyring: it decides with the VTA's admin did:key, as the kit's lab does.
+import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
 import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";

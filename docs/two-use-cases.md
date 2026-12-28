@@ -8,18 +8,20 @@ Back to the [docs index](README.md). Written 2026-12-24 from a run on one Linux 
 | Standard it speaks | OpenID Connect (code + PKCE), so any OIDC library or product can use it | HCP (Human Context Protocol) Trust Tasks over DIDComm or TSP |
 | Server side | `vti-oidc-provider`, a separate service beside the VTA (opt-in here) | The VTA itself (built with the `hcp` feature) |
 | App side | [`examples/oidc-sign-in`](../examples/oidc-sign-in/README.md) (no dependencies) | [`examples/hcp-schools`](../examples/hcp-schools/README.md), on the developer kit's TypeScript library |
-| One command that checks it | `npm run demo:check` (after `npm run oidc:up`) | `npm run demo:check` (the headless part), and the kit's lab (section 3b) for a real VTA |
+| One command that checks it | `npm run demo:check` (after `npm run oidc:up`) | `npm run demo:check` (the headless part) |
+| Try it in a browser, no phone | `npm run demo:browser` (section 2a) | `npm run demo:hcp` (section 3b) |
 
-**What is a stand-in.** There is no phone and no real browser in anything below. The wallet is a scripted `did:key` person
-(the VTI repository's own lab code, vendored here); the browser is the provider's real page script run under Node with a cookie
-jar. TLS and DNS are not exercised (the provider's issuer is `https://oidc-lab.test`, served as plain http on 127.0.0.1 with the
-`Host` header set). Details in [What is real and what is not](#what-is-real-and-what-is-not).
+**What is a stand-in.** There is no phone and no Keyring anywhere below: the wallet is a scripted `did:key` person, and in
+`demo:browser` and `demo:hcp` your terminal plays the phone. `demo:check` also has no real browser. No public TLS or DNS is
+exercised (the issuer is `https://oidc-lab.test`, a made-up name). Details in [What is real and what is not](#what-is-real-and-what-is-not).
 
 ## 0. What you need
 
 - Linux or macOS with Docker (with buildx), Node 22 or newer, `git`, `curl`. About 25 GB free disk; 16 GB RAM or more for the
   VTA build ([IMAGES.md](IMAGES.md#build-requirements)).
-- **The VTA and VTC images for these pins are published** (`images.available` is `true`), so `npm run images:pull` fetches them by digest and `npm run up` pulls them if absent. **The OIDC provider image is published** (`images.yml` run 51706016989, digest in `pins.json`): `npm run images:pull oidc-provider`, then `npm run images:verify oidc-provider`. Anonymous pulls work only after the GHCR package `oidc-provider` is made public (the owner does that in GitHub package settings; a new package starts private). Until then, build it locally with `npm run images:build oidc-provider`. To build everything locally instead of pulling:
+- **The VTA, VTC and OIDC provider images for these pins are published** (`images.available` is `true`): `npm run images:pull`
+  fetches the VTA and VTC by digest (`npm run up` does it when they are absent), `npm run images:pull oidc-provider` the provider,
+  and `npm run images:pull mediator` the mediator the HCP lab needs. No login. To build everything locally instead:
 
 ```sh
 git clone <this repository> openvti-starter && cd openvti-starter
@@ -94,81 +96,105 @@ a DNS name, refusal paths against the real provider (an unlisted DID, a decline:
 tokens, `/userinfo`. By hand with a real phone and browser you need an `https` issuer on a DNS name without a port; see
 [oidc-sign-in-demo.md](oidc-sign-in-demo.md).
 
+### 2a. In a real browser, with no phone
+
+```sh
+npm run up && npm run oidc:up
+npm run demo:browser                 # --as=bob: a person who is not on the allow list; --no-open: print the browser command
+```
+
+A Chromium-family browser (Chrome or Chromium; `BROWSER_BIN` picks one) opens on the school page with a **throwaway profile**.
+Press **Sign in with your VTA**. The terminal says a sign-in request arrived; type the number the page shows, then press
+**Continue** in the browser. You get the signed-in page with the ID token's claims; **Log out** works.
+
+How it works, and what it does not touch: a TLS front on `127.0.0.1:19443` with a self-signed certificate made for this run;
+the throwaway browser maps only `oidc-lab.test` and `app-1.oidc-lab.test` to it and trusts only that certificate, by its
+public-key pin. No sudo, no hosts file, no system or personal trust store. Ctrl-C stops it and removes the profile.
+**The terminal is a stand-in for Keyring**, not a wallet.
+
 Without any provider: `node --test examples/oidc-sign-in/*.test.mjs` (24 tests against a mock provider; part of `npm test`).
 
 ## 3. Use case 2: HCP consent
 
 HCP is served by the VTA itself, so the stack from section 1 already has it (`demo:check` row `hcp-served`). The app side is the developer kit.
 
-**3a. The school sites on the kit library (headless, the kit's fake VTA).** The kit is not in this repository and not published yet; the school sites
-depend on it by a local path, `../vta-developer-kit` next to this repository.
+**3a. The developer kit.** It is not in this repository and not published as a package; the school sites depend on it by a local
+path, `../vta-developer-kit` next to this repository. Clone the fork's `main`, which has the code:
 
 ```sh
-git clone https://github.com/OpenVTC/vta-developer-kit ../vta-developer-kit    # see "What still needs publishing": until its PR #1 merges the code is on that PR's branch
+git clone https://github.com/bmiller59/vta-developer-kit ../vta-developer-kit
 npm --prefix ../vta-developer-kit install && npm --prefix ../vta-developer-kit run build
-(cd examples/hcp-schools && npm install && npm test)                          # 42 tests, the kit's fake VTA
+(cd examples/hcp-schools && npm install && npm test)                          # the sites against the kit's fake VTA
 npm run demo:check                                                            # the hcp-site row now runs
 ```
 
-**3b. The kit against a real VTA and a real mediator, with a stand-in wallet (no phone).** The kit repository has its own lab. It uses this
-repository's images (it never builds or pulls) and brings up its own stack (VTA, mediator, redis, a Caddy front with its own CA):
+The upstream repository ([OpenVTC/vta-developer-kit](https://github.com/OpenVTC/vta-developer-kit)) has only a README on `main` until
+its PR #1 merges. Do not clone it for this yet.
 
-Stop the provider first (`npm run oidc:down`): the lab's Caddy front uses port 18443, the provider's port.
+**3b. The school sites against a real VTA and a real mediator (no phone).**
 
 ```sh
-npm run images:build mediator                       # once; the lab needs mediator:0.57.0-f00e34d5 (or: IMAGES=registry npm run images:pull mediator)
-docker pull redis:7.4.6-alpine                      # and the Caddy image named in lab/stack.sh, if you do not have them
-cd ../vta-developer-kit
-STARTER=<path to this repository> VTA_IMAGE=vta:0.111.0-34414d8f LAB_DIR=/var/tmp/hcplab bash lab/run.sh --skip-rust
+npm run oidc:down && npm run down       # if the starter's stack is or was up: it holds ports the lab needs (18443, 18100)
+npm run images:pull mediator            # once (the VTA image: npm run images:pull)
+npm run demo:hcp                        # q quits and removes the lab; --keep leaves it; `npm run demo:hcp -- down` removes it
 ```
 
-Recorded result on these pins: **15 pass, 0 fail, 5 not run.** Connect by number (the wallet approves; the wallet declines), connect by scan (DIDComm and TSP), create
-entry with an idempotency key, confirm then restart on the sealed store (same grant, no new request), revoke while the client is down, persistent grant.
-The 5 not run are listed with reasons in the kit's `lab/RESULTS.md` (token renewal at 24 hours, a known-VTA scan, fetch-request 0.2, the connect service and Python, the Rust e2e).
-The lab's own `lab/RESULTS.md` header text still names the old pin (`vta:0.100.0-0faeda7d`); the rows are from the run.
+It starts the kit's lab (VTA and mediator from this repository's pinned images, redis, a TLS front with its own CA; the redis
+and front images are pulled if missing), sets the made-up person's HCP context and profile, and starts both sites. Paste the
+VTA address it prints into http://localhost:8788/ or :8789/. **The terminal is the phone** (a stand-in, not Keyring): `y`
+approves, `n` declines, `r` revokes. Check: the page shows what arrived, **Confirm** fills the form, `r` ends the access.
+
+`npm run oidc:down` alone is not enough: the VTA container keeps publishing 18443 until `npm run down`.
+If it says the lab's VTA cannot be reached over TLS, your `node` ignores `NODE_EXTRA_CA_CERTS` (a binary with file
+capabilities does): run it with another `node` first on `PATH`.
+
+The kit's own checks of its library against the same kind of stack are its `lab/run.sh` (16 cases and reasons for the rest,
+in the kit's `lab/RESULTS.md`):
+
+```sh
+cd ../vta-developer-kit
+STARTER=<path to this repository> VTA_IMAGE=vta:0.111.0-34414d8f MEDIATOR_IMAGE=mediator:0.57.0-f00e34d5 LAB_DIR=/var/tmp/hcplab bash lab/run.sh --skip-rust
+```
+
+It needs the redis image and the front image named in its `lab/stack.sh` pulled first (`npm run demo:hcp` does that), and it rewrites
+the tracked `lab/RESULTS.md` (`git checkout lab/RESULTS.md` afterwards).
 
 **3c. With a real phone.** Not run. The run-book is [hcp-step-5-run-book.md](hcp-step-5-run-book.md): the two school sites against a local VTA and mediator with Keyring on a
 phone (connect, confirm, restart, revoke). It needs a mediator, which this starter's default local stack does not have (`MODE=tunnel` does, [MODES.md](MODES.md)).
 
-What 3a and 3b prove: the kit's HCP client connects to a real VTA through a real mediator, gets a grant, reads and writes entries, survives a restart and sees a revoke,
-**with a scripted wallet standing in for the phone**. What they do not prove: Keyring, a phone, a person's real consent screen, or the school sites' own flow against a
-real VTA (the sites ran only against the kit's fake).
+What 3a and 3b prove: the kit's HCP client and the two school sites connect to a real VTA through a real mediator, get a grant, read,
+and see a revoke, **with a stand-in for the phone**. What they do not prove: Keyring, a phone, or a person's real consent screen.
+The consent request the VTA sends (0.111.0) names neither the school nor its sentence: it says "Agent …xxxxxxxx, operated by
+Client Operator not configured", and for the purpose "Carry out a task you asked the agent to do".
 
 ## What is real and what is not
 
 | Piece | Real? |
 |---|---|
-| VTA container at 0.111.0 (provisions the provider, serves HCP) | real, built by `npm run images:build vta` |
+| VTA container at 0.111.0 (provisions the provider, serves HCP) | real |
 | `vti-oidc-provider` process | real, built from VTI `e9d91767a` |
 | School page and its OIDC code (`oidc-rp.mjs`, `site.mjs`) | real code |
-| The wallet (OIDC and HCP legs) | **stand-in**: scripted `did:key` person; no phone, no Keyring |
-| The browser | **stand-in**: the provider's page script under Node; no browser engine |
-| TLS, DNS name, QR scan | **not exercised** (plain http on loopback, `Host` set) |
-| Mediator (HCP lab) | real, 0.57.0; the OIDC flow uses none |
-| HCP school sites against a real VTA | **not run** (only against the kit's fake) |
+| The wallet (OIDC and HCP) | **stand-in**: scripted `did:key` person or your terminal; no phone, no Keyring |
+| The browser | real Chromium in `demo:browser` and for the school sites; **stand-in** (the page script under Node) in `demo:check` |
+| Public TLS, DNS, a phone scanning the QR | **not exercised** |
+| Mediator (HCP) | real, 0.57.0; the OIDC flow uses none |
 
 ## Known limits
 
-- The developer kit's limits and supported versions: [KNOWN-LIMITS.md](https://github.com/OpenVTC/vta-developer-kit/blob/main/docs/KNOWN-LIMITS.md) (`docs/KNOWN-LIMITS.md` in the kit repository; until its PR #1 merges it is on branch `feat/bring-in-kit`).
+- The developer kit's limits and supported versions: [KNOWN-LIMITS.md](https://github.com/OpenVTC/vta-developer-kit/blob/feat/bring-in-kit/docs/KNOWN-LIMITS.md) (on the branch of its PR #1 until that merges).
 - The OIDC demo's own: [oidc-sign-in-demo.md](oidc-sign-in-demo.md) and the assumptions file dated 2026-12-21.
 - Logout ends only the school's session (the provider has no RP-initiated logout; back-channel logout is not wired in this demo).
 - `npm run up` after `npm run oidc:up` recreates the VTA and drops the provider's port: run `npm run oidc:down` first, then `up`, then `oidc:up`.
-- The provider's state is in memory (tmpfs): removing its container starts it again from scratch (a new provider DID in the same VTA context).
+- The provider's state is in memory (tmpfs): a reboot or container restart loses it, and the provider waits, saying so, until you run
+  `npm run oidc:up` again. It then has a **new DID**, and each app sees a **different `sub`** for the same person.
 - `npm test` skips the HCP school sites' tests, with a message, when the kit is not installed beside this repository (so a fresh clone stays green); `demo:check` reports the same case as `not run`.
 - The `agent-connect` unit test fails when a `.env` from a previous `npm run up` is present (it reads `VTA_URL`); `npm run reset` removes it.
 
-## What still needs publishing (nothing below was run)
+## What still needs publishing
 
-Published 2026-12-24 (`images.yml` runs 51681620093 and 51692675492): the VTA and VTC images; their digests are in `pins.json`, so an outsider runs `npm run images:pull` instead of building two images. Still open, each needing the owner's approval:
-
-```sh
-# 1. The provider image (opt-in, never part of images=all) has its own leg in .github/workflows/images.yml (built from docker/oidc-provider.Dockerfile
-#    at vti.oidcProvider.ref). Its first run (51697245711) failed on amd64 (runner out of memory); the Dockerfile now limits cargo jobs (BUILD_JOBS=1).
-#    Published by run 51706016989 and its digest is recorded in pins.json. Still owed (owner): make the `oidc-provider` GHCR package public;
-#    then `npm run images:pull oidc-provider` works anonymously (and `npm run oidc:up` finds the pulled tag).
-# 2. Merge OpenVTC/vta-developer-kit PR #1 (the kit's `git clone` in 3a then works and its docs/KNOWN-LIMITS.md link resolves), then replace the
-#    sibling-path dependency in examples/hcp-schools/package.json with the published package.
-```
+The VTA, VTC, mediator and OIDC provider images are published and pull anonymously; their digests are in `pins.json`.
+Still open: merge OpenVTC/vta-developer-kit PR #1, then point 3a at upstream and replace the sibling-path dependency in
+`examples/hcp-schools/package.json` with a published package.
 
 ## Assumptions
 
