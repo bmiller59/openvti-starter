@@ -105,6 +105,8 @@ export function createNativeSession({
     if (stopped || state.phase === "ended") return;
     state.phase = "failed";
     state.failure = failureFromError(e);
+    // The page says it in plain words; the site's log keeps the library's code (never an address or a value).
+    console.error(`hcp-site: not connected (${e?.code ?? e?.name ?? "error"}${e?.reason ? `, ${e.reason}` : ""})`);
     note(STEP.failed({ words: state.failure.words }));
     release();
   };

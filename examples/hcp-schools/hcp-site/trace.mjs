@@ -114,7 +114,7 @@ export const STEP = {
   approvedOnPhone: () => ({
     from: "phone",
     to: "vta",
-    say: "You checked the number and approved on your phone.",
+    say: "You approved on your phone.",
     label: "Trust Task",
     tech: "task-consent/decision/0.2",
     reported: true,
