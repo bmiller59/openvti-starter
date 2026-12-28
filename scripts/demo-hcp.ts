@@ -23,7 +23,8 @@ const stackScript = join(kit, "lab/stack.sh");
 if (!existsSync(stackScript)) die(`the developer kit is not at ${kit}. See docs/two-use-cases.md, section 3a (or set KIT_DIR).`);
 const p = pins();
 const images = labImages({ vta: p.vti.vta, mediator: p.messaging.mediator });
-const env = { ...process.env, STARTER: process.cwd(), LAB_DIR: labDir, VTA_IMAGE: images.vta, MEDIATOR_IMAGE: images.mediator };
+// The lab is its own compose project: a COMPOSE_PROJECT_NAME set for this repository's stack would make it reuse that stack's volumes.
+const env = { ...process.env, COMPOSE_PROJECT_NAME: "hcplab", STARTER: process.cwd(), LAB_DIR: labDir, VTA_IMAGE: images.vta, MEDIATOR_IMAGE: images.mediator };
 const stack = (cmd: string) => spawnSync("bash", [stackScript, cmd], { stdio: "inherit", env }).status === 0;
 
 if (process.argv.includes("down")) {
