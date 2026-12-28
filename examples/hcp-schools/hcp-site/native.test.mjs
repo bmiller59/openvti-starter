@@ -423,10 +423,23 @@ test("the site: /confirm and /decline reach the visit, and a restart is taken ba
   assert.ok(typed);
 });
 
+test("the school's request says who asks and why", () => {
+  const env = { SCHOOL_NAME: "Riverside STEM Academy", SCHOOL_PURPOSE_URI: "urn:example:p", SCHOOL_PURPOSE_TEXT: "Summer program application" };
+  const { request } = schoolRequest(env);
+  assert.deepEqual(request.purposeDescriptions, { "urn:example:p": "Summer program application" });
+  assert.deepEqual(request.requestingParty, {
+    type: "organization",
+    id: "urn:openvti-starter:school:riverside-stem-academy",
+    name: "Riverside STEM Academy",
+  });
+  assert.equal(request.label, "Riverside STEM Academy");
+  assert.equal("purposeDescriptions" in schoolRequest({}).request, false);
+});
+
 test("the school's request: its purpose and categories come from the environment, read only", () => {
   const r = schoolRequest({ SCHOOL_PURPOSE_TEXT: "Transfer enrollment: your name, grade and courses", SCHOOL_CATEGORIES: "profile, courses" });
   assert.deepEqual(r.request.purposes, [r.purpose]);
-  assert.equal(r.purpose, DEFAULT_PURPOSE_URI, "the sentence is for the page; the code sent is a URI");
+  assert.equal(r.purpose, DEFAULT_PURPOSE_URI, "the code sent is a URI; the sentence is its description");
   assert.equal(schoolRequest({ SCHOOL_PURPOSE_URI: "https://example.org/purpose/1" }).purpose, "https://example.org/purpose/1");
   assert.throws(() => schoolRequest({ SCHOOL_PURPOSE_URI: "to fill a form" }), /must be a URI/);
   assert.deepEqual(r.request.categories, ["profile", "courses"]);

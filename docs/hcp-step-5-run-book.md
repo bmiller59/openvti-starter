@@ -47,10 +47,11 @@ Open the site (http://localhost:8788/ or :8789/) on the computer. Tick each line
 
 **A. Connect**
 1. Type the VTA's address, press **Fill with Keyring**. The page says it is waiting for your approval.
-2. On the phone, open Requests. **Expect the request not to name the school or its sentence**: seen with VTA 0.111.0 (stand-in
-   phone), it says "Agent …xxxxxxxx, operated by Client Operator not configured", "read: profile", and for the purpose "Carry out
-   a task you asked the agent to do". It must ask for no other category and no write. Record what Keyring shows. Approve it.
-   categories. It must name nothing else (no other categories, no write). Approve it.
+2. On the phone, open Requests. Seen with VTA 0.111.0 (stand-in phone) on a lab made by the current `vta-entrypoint.sh`:
+   "Agent …xxxxxxxx (did:key:…), operated by OpenVTI starter lab (demo), asks to use your context. The agent says it asks on
+   behalf of Round Rock High School (stated by the agent, not verified).", "read: profile.", "For: Transfer enrollment: your name,
+   grade and courses." It must ask for no other category and no write. Record what Keyring shows. Approve it. A VTA set up
+   before this wording keeps its config (first boot only): it names no operator.
 3. Within a few seconds the page changes to **Is this yours? Check what arrived**.
 
 **B. Confirm (the gate)**

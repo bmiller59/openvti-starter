@@ -115,6 +115,24 @@ TOML
     grep -q '^enforcement = true$' "$CONFIG" || { echo "approvals demo: could not switch policy.enforcement on; refusing to start with a rule that gates nothing" >&2; exit 1; }
     echo "approvals demo: consent required for vta/contexts/update/1.0, approver set = $(printf '%s' "$APPROVER_DID" | sed -e 's/[[:space:]]//g' -e 's/,/, /g'), enforcement on" >&2
   fi
+  # HCP consent wording (examples/hcp-schools): who operates the clients, and what the two demo schools' purposes mean.
+  # The person is shown these instead of "Client Operator not configured" and a bare URI. First boot only. DEV ONLY.
+  # The operator is one value for the whole VTA, so it names this lab, never one school. These purposes are added to the
+  # ones the generated config already lists; the descriptions match schools-start.sh.
+  cat >> "$CONFIG" <<TOML
+
+[hcp.client_operator]
+id   = "urn:openvti-starter:operator"
+name = "OpenVTI starter lab (demo)"
+
+[[hcp.purposes]]
+code        = "urn:openvti-starter:purpose:transfer-enrollment"
+description = "Transfer enrollment: your name, grade and courses"
+
+[[hcp.purposes]]
+code        = "urn:openvti-starter:purpose:summer-program-application"
+description = "Summer program application: your name, grade, activities and awards"
+TOML
   echo "$PUBLIC_URL" > "$MARKER"
 fi
 

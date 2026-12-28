@@ -39,7 +39,8 @@ HCP_SITE_IDENTITY=<a folder of its own> node examples/hcp-schools/hcp-site/serve
 
 It listens on `127.0.0.1:8787` (`HCP_SITE_PORT` changes the port, `HCP_SITE_HOST` the address). The school's look and
 request come from `SCHOOL_NAME`, `SCHOOL_PROGRAM`, `SCHOOL_INITIALS`, `SCHOOL_COLOR`, `SCHOOL_ACCENT`, `SCHOOL_TOWN`,
-`SCHOOL_FIELDS`, `SCHOOL_PURPOSE_TEXT` (the purpose the phone shows) and `SCHOOL_CATEGORIES` (default `profile`).
+`SCHOOL_FIELDS`, `SCHOOL_PURPOSE_URI` and `SCHOOL_PURPOSE_TEXT` (the purpose and the
+sentence the phone shows, unless the VTA has its own for that URI) and `SCHOOL_CATEGORIES` (default `profile`).
 The old `SCHOOL_EXPIRES` is gone: the kit's request has no duration field, so the VTA and the person decide.
 
 `HCP_SITE_IDENTITY` (required) is a folder private to the site (mode 0700) holding the site's key (`identity.seed`), the

@@ -17,7 +17,7 @@
  * HCP_SITE_IDENTITY (required) keeps the site's key, the key its records are sealed under, and the sealed grants. It
  * holds secret keys: private to the site, never in an image or in version control.
  * SCHOOL_PURPOSE_URI is the purpose code the site asks under (a URI); SCHOOL_PURPOSE_TEXT is the school's own sentence,
- * shown on its page only; SCHOOL_CATEGORIES (comma list, default "profile") what it asks to read.
+ * shown on its page and sent as the purpose's description; SCHOOL_CATEGORIES (comma list, default "profile") what it asks to read.
  * HCP_SITE_ALLOW_PRIVATE=1 lets the library reach a VTA or mediator on a private name over https/wss (a local lab);
  * HCP_SITE_ALLOW_INSECURE=1 also allows plain http. Neither is for a real person.
  * With ANTHROPIC_API_KEY set, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the notes into the
@@ -216,14 +216,26 @@ export function createSite({ makeSession, resumeSession, oneScan = false, allowe
 export const DEFAULT_PURPOSE_URI = "https://registry.trustoverip.org/dtg/purpose/task-execution/1";
 
 /**
- * The request the school makes, from the environment (the same for every visit). The purpose it sends is a URI; the
- * school's own sentence (SCHOOL_PURPOSE_TEXT) is only shown on its page, never sent.
+ * The request the school makes, from the environment (the same for every visit). The purpose it sends is a URI, with
+ * the school's own sentence (SCHOOL_PURPOSE_TEXT) as its description, and the school named as the requesting party.
+ * The VTA shows the name as the client's own, unverified statement, and its own description of a URI it has configured.
  */
 export function schoolRequest(env = process.env) {
   const purpose = (env.SCHOOL_PURPOSE_URI || "").trim() || DEFAULT_PURPOSE_URI;
   if (!/^[a-z][a-z0-9+.-]*:\S+$/i.test(purpose)) throw new Error("SCHOOL_PURPOSE_URI must be a URI, e.g. " + DEFAULT_PURPOSE_URI);
   const categories = (env.SCHOOL_CATEGORIES || "profile").split(",").map((c) => c.trim()).filter(Boolean);
-  return { purpose, request: { label: SITE_NAME, categories, purposes: [purpose], actions: ["read"] } };
+  const text = (env.SCHOOL_PURPOSE_TEXT || "").trim();
+  const name = (env.SCHOOL_NAME || "").trim() || SITE_NAME;
+  const id = "urn:openvti-starter:school:" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const request = {
+    label: name,
+    categories,
+    purposes: [purpose],
+    ...(text ? { purposeDescriptions: { [purpose]: text } } : {}),
+    requestingParty: { type: "organization", id, name },
+    actions: ["read"],
+  };
+  return { purpose, request };
 }
 
 /**

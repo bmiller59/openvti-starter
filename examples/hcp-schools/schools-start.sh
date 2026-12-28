@@ -25,9 +25,9 @@ if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
 else
   echo "form fill: the rules (no ANTHROPIC_API_KEY)"
 fi
-SCHOOL_PURPOSE_TEXT="Transfer enrollment: your name, grade and courses" HCP_SITE_PORT=8788 HCP_SITE_IDENTITY=$S/visits/identity-roundrock nohup node server.mjs > $S/visits/roundrock.log 2>&1 &
+SCHOOL_PURPOSE_URI="urn:openvti-starter:purpose:transfer-enrollment" SCHOOL_PURPOSE_TEXT="Transfer enrollment: your name, grade and courses" HCP_SITE_PORT=8788 HCP_SITE_IDENTITY=$S/visits/identity-roundrock nohup node server.mjs > $S/visits/roundrock.log 2>&1 &
 echo $! > $S/visits/roundrock.pid
-SCHOOL_NAME="Riverside STEM Academy" SCHOOL_PROGRAM="Summer Robotics Program · June 2027" SCHOOL_INITIALS="RS" SCHOOL_COLOR="#1d3c78" SCHOOL_ACCENT="#7fd3f7" SCHOOL_TOWN="Riverside, Oregon" SCHOOL_FIELDS="name,grade,activities,awards" SCHOOL_PURPOSE_TEXT="Summer program application: your name, grade, activities and awards" \
+SCHOOL_NAME="Riverside STEM Academy" SCHOOL_PROGRAM="Summer Robotics Program · June 2027" SCHOOL_INITIALS="RS" SCHOOL_COLOR="#1d3c78" SCHOOL_ACCENT="#7fd3f7" SCHOOL_TOWN="Riverside, Oregon" SCHOOL_FIELDS="name,grade,activities,awards" SCHOOL_PURPOSE_URI="urn:openvti-starter:purpose:summer-program-application" SCHOOL_PURPOSE_TEXT="Summer program application: your name, grade, activities and awards" \
 HCP_SITE_PORT=8789 HCP_SITE_IDENTITY=$S/visits/identity-riverside nohup node server.mjs > $S/visits/riverside.log 2>&1 &
 echo $! > $S/visits/riverside.pid
 for i in $(seq 1 20); do curl -s -m 2 -o /dev/null http://127.0.0.1:8789/ && curl -s -m 2 -o /dev/null http://127.0.0.1:8788/ && break; sleep 0.5; done
