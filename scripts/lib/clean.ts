@@ -320,7 +320,7 @@ export function planTars(path: string | undefined, cwd: string, fs: CleanFs): Pl
 
 // stack + other checkouts' volumes ---------------------------------------------------------------------------------
 
-const VOLUME_SHAPE = /^(.+)_(vta-data|vtc-data|mediator-data)$/;
+const VOLUME_SHAPE = /^(.+)_(vta-data|vtc-data|mediator-data|did-host-data)$/;
 export function projectVolumes(volumes: Volume[], project: string): Volume[] {
   return volumes.filter((v) => { const m = VOLUME_SHAPE.exec(v.name); return m !== undefined && m !== null && m[1] === project; });
 }

@@ -20,7 +20,8 @@ const ISSUER_HOST = process.env.OIDC_ISSUER_HOST ?? "oidc-lab.test";
 const PORT = Number(process.env.OIDC_PORT ?? 18443);
 // `oidc-provider:local` (images:build), else the pinned tag a pull leaves (images:pull oidc-provider), else `:local` for the message below.
 const spec = imageSpecs(pins()).oidcProvider;
-const IMAGE = process.env.OIDC_PROVIDER_IMAGE ?? (!realDocker.has(spec.local) && realDocker.has(`${spec.name}:${spec.version}-${spec.ref.slice(0, 8)}`) ? `${spec.name}:${spec.version}-${spec.ref.slice(0, 8)}` : spec.local);
+const pick = () => process.env.OIDC_PROVIDER_IMAGE ?? (!realDocker.has(spec.local) && realDocker.has(`${spec.name}:${spec.version}-${spec.ref.slice(0, 8)}`) ? `${spec.name}:${spec.version}-${spec.ref.slice(0, 8)}` : spec.local);
+let IMAGE = pick();
 const FILES = ["-f", "docker-compose.yml", "-f", "docker-compose.oidc.yml"];
 
 const dc = (args: string[], extra: NodeJS.ProcessEnv = {}) =>
@@ -33,7 +34,13 @@ if (process.argv[2] === "down") {
   process.exit(r.status === 0 ? 0 : 1);
 }
 
-if (spawnSync("docker", ["image", "inspect", IMAGE], { stdio: "ignore" }).status !== 0) {
+const here = () => spawnSync("docker", ["image", "inspect", IMAGE], { stdio: "ignore" }).status === 0;
+// Not here yet: fetch the published image (a no-op with IMAGES=local; a failure leaves the message below).
+if (!here() && !process.env.OIDC_PROVIDER_IMAGE) {
+  spawnSync("npm", ["run", "--silent", "images:pull", "oidc-provider"], { stdio: "inherit" });
+  IMAGE = pick();
+}
+if (!here()) {
   die(`the image ${IMAGE} is not here. Build it (a Rust build, about 30 minutes; docs/IMAGES.md "Build requirements"):\n  npm run images:build oidc-provider   (or, quicker: npm run images:pull oidc-provider)\nor set OIDC_PROVIDER_IMAGE to an image you were given.`);
 }
 
@@ -44,7 +51,10 @@ const aliceDid: string = lab.persona("alice (listed)", 21).did;
 // The provider's port is published on the vta service, which compose recreates once; the VTC shares the vta's network
 // namespace, so a VTC that is already running is recreated with it (it keeps its volume).
 const hasVtc = dc(["ps", "-a", "-q", "vtc"]).stdout.trim() !== "";
-const up = dc(["up", "-d", "vta", ...(hasVtc ? ["vtc"] : []), "oidc-provider"], { OIDC_ALLOW_DIDS: aliceDid, OIDC_PORT: String(PORT), OIDC_ISSUER_HOST: ISSUER_HOST });
+// On a public name (OIDC_PUBLIC=1, `npm run start:oidc-phone`) nobody is allowed by default: the stand-in's key comes from a
+// fixed seed in this repository, so anyone could sign in as it.
+const allow = process.env.OIDC_PUBLIC === "1" ? "" : aliceDid;
+const up = dc(["up", "-d", "vta", ...(hasVtc ? ["vtc"] : []), "oidc-provider"], { OIDC_ALLOW_DIDS: allow, OIDC_PORT: String(PORT), OIDC_ISSUER_HOST: ISSUER_HOST });
 if (up.status !== 0) die(`could not start the provider:\n${up.stderr}\nIs the VTA up? Run \`npm run up\` first.`);
 
 let did = "";
@@ -86,4 +96,4 @@ const serviceDid = /service_did\s*=\s*"([^"]+)"/.exec(toml)?.[1];
 if (!serviceDid) die("provider.toml has no service_did.");
 mkdirSync(".vta", { recursive: true });
 writeFileSync(OIDC_ENV_FILE, JSON.stringify({ port: PORT, issuerHost: ISSUER_HOST, serviceDid, clients: { "app-1": { secret: client.secret, redirectUri: client.redirectUri } } }, null, 1), { mode: 0o600 });
-console.log(`the OIDC provider is serving on 127.0.0.1:${PORT} (issuer https://${ISSUER_HOST}, provider DID ${serviceDid})\nwrote ${OIDC_ENV_FILE}\nTry it: npm run demo:check`);
+console.log(`the OIDC provider is serving on 127.0.0.1:${PORT} (issuer https://${ISSUER_HOST}, provider DID ${serviceDid})\nwrote ${OIDC_ENV_FILE}${process.env.OIDC_PUBLIC === "1" ? "" : "\nTry it: npm run demo:check"}`);

@@ -13,18 +13,19 @@
 import { spawnSync } from "node:child_process";
 import type { Pins } from "../pins.js";
 
-export type ImageKind = "vta" | "vtc" | "mediator" | "oidcProvider";
+export type ImageKind = "vta" | "vtc" | "mediator" | "oidcProvider" | "didHost";
 /** The images every user needs or may need: what `all`, `needed` and the gate work on. The OIDC provider is NOT in it (opt-in). */
 export const IMAGE_KINDS: readonly ImageKind[] = ["vta", "vtc", "mediator"];
 /** Opt-in images: only handled when named (`npm run images:pull oidc-provider`), never by `all`. */
-export const OPTIN_KINDS: readonly ImageKind[] = ["oidcProvider"];
+export const OPTIN_KINDS: readonly ImageKind[] = ["oidcProvider", "didHost"];
 /** A kind from a command-line word (`oidc-provider` is the image and build name), or undefined. */
 export function kindFromArg(s: string): ImageKind | undefined {
   if (s === "oidc-provider") return "oidcProvider";
+  if (s === "did-host") return "didHost";
   return [...IMAGE_KINDS, ...OPTIN_KINDS].find((k) => k === s);
 }
 /** The word to type for a kind. */
-export const kindArg = (k: ImageKind): string => (k === "oidcProvider" ? "oidc-provider" : k);
+export const kindArg = (k: ImageKind): string => (k === "oidcProvider" ? "oidc-provider" : k === "didHost" ? "did-host" : k);
 export type ImagesMode = "auto" | "local" | "registry";
 
 /** pins.json images.available: can participants pull the prebuilt images? (docs/IMAGES.md) */
@@ -67,14 +68,15 @@ export interface ImageSpec {
   buildCmd: string;
 }
 
-export const REF_LABEL = { vta: "org.buildathon.vti-ref", vtc: "org.buildathon.vti-ref", mediator: "org.buildathon.mediator-ref", oidcProvider: "org.buildathon.oidc-provider-ref" } as const;
+export const REF_LABEL = { vta: "org.buildathon.vti-ref", vtc: "org.buildathon.vti-ref", mediator: "org.buildathon.mediator-ref", oidcProvider: "org.buildathon.oidc-provider-ref", didHost: "org.buildathon.did-host-ref" } as const;
 export const FEATURES_LABEL = "org.buildathon.vta-features";
-const ENV_VAR = { vta: "VTA_IMAGE", vtc: "VTC_IMAGE", mediator: "MEDIATOR_IMAGE", oidcProvider: "OIDC_PROVIDER_IMAGE" } as const;
+const ENV_VAR = { vta: "VTA_IMAGE", vtc: "VTC_IMAGE", mediator: "MEDIATOR_IMAGE", oidcProvider: "OIDC_PROVIDER_IMAGE", didHost: "DID_HOST_IMAGE" } as const;
 const BUILD_CMD = {
   vta: "npm run images:build vta",
   vtc: "npm run images:build vtc",
   mediator: "npm run images:build mediator",
   oidcProvider: "npm run images:build oidc-provider",
+  didHost: "npm run images:build did-host",
 } as const;
 
 /** `IMAGES` value; throws on anything but auto|local|registry. */
@@ -111,11 +113,13 @@ export function imageSpecs(p: Pins, registryOverride?: string): Record<ImageKind
   const { vta, vtc } = p.vti;
   const m = p.messaging.mediator;
   const o = p.vti.oidcProvider;
+  const d = p.messaging.didHost;
   return {
     vta: make("vta", vta.image, vta.ref, vta.version),
     vtc: make("vtc", vtc.image, vtc.ref, vtc.version),
     mediator: make("mediator", m.image, m.ref, m.version),
     oidcProvider: make("oidcProvider", o?.image ?? "oidc-provider", o?.ref ?? "0".repeat(40), o?.version ?? "0.0.0"),
+    didHost: make("didHost", d?.image ?? "did-host", d?.ref ?? "0".repeat(40), d?.version ?? "0.0.0"),
   };
 }
 
@@ -292,7 +296,7 @@ export const ORIGIN_LABEL = "org.buildathon.build-origin";
  */
 export function buildLabels(kind: ImageKind, p: Pins, o: { dockerfileSha256: string; ref?: string }): Record<string, string> {
   const spec = imageSpecs(p)[kind];
-  const upstream = kind === "mediator" ? p.messaging.mediator.repo : p.vti.repo;
+  const upstream = kind === "mediator" ? p.messaging.mediator.repo : kind === "didHost" ? (p.messaging.didHost?.repo ?? "") : p.vti.repo;
   const labels: Record<string, string> = {
     "org.buildathon.upstream-source": upstream,
     "org.buildathon.pinned-ref": o.ref ?? spec.ref,

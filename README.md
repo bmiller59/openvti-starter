@@ -12,6 +12,24 @@ disposable local VTA and VTC in Docker (or a hosted VTA from VTA Farm), small cl
 runnable templates: a signed-document inbox, a browser app, and a React community dashboard.
 It is for developers who want to see a signed Trust Task round trip working in minutes, then build on it.
 
+## What do you want to build?
+
+One command starts only what that work needs. Do `npm ci` once, then pick a row. The first four run **on your machine, with no
+phone and nothing public**: start there. The last two use a real phone over **public Cloudflare quick tunnels**.
+
+| I want to | Start | It starts | Needs | Public tunnels | Stop | Guide |
+|---|---|---|---|---|---|---|
+| Try HCP consent, my terminal as the phone | `npm run start:hcp` | lab VTA, mediator, redis, TLS front, two school sites | Docker, git, npm 10 (the developer kit is cloned and built for you) | no | `npm run stop:hcp` | [two-use-cases](docs/two-use-cases.md#3-use-case-2-hcp-consent) |
+| Try "Sign in with your VTA" (OIDC), scripted wallet | `npm run start:oidc` | VTA, OIDC provider | Docker | no | `npm run stop:oidc` | [two-use-cases](docs/two-use-cases.md#2-use-case-1-sign-in-with-your-vta) |
+| Work with a VTA | `npm run start:vta` | VTA | Docker | no | `npm run stop:vta` | [Quick start](#quick-start) |
+| Work with a community (VTC) too | `npm run start:vtc` | VTA, VTC | Docker | no | `npm run stop:vtc` | [VTC](docs/VTC.md) |
+| Sign in from a real phone (Tessero Keyring) | `npm run start:oidc-phone` | VTA, mediator, DID host, OIDC provider, demo page | Docker, `cloudflared`, a phone with Keyring | **yes, 5** | `npm run stop:oidc-phone` | [phone-sign-in](docs/phone-sign-in.md) |
+| HCP consent from a real phone | `npm run start:hcp-phone` | VTA, mediator; you start the school sites | Docker, `cloudflared`, a phone with Keyring | **yes, 2** | `npm run stop:hcp-phone` | [run-book](docs/hcp-step-5-run-book.md) |
+
+A stop keeps local data (`npm run reset` wipes it). A tunnel stack is deleted when it stops: it cannot be resumed.
+Quick tunnels are for a try-out only, with a new address every time. **A setup that stays up should use a real domain** with
+its own TLS and DNS, and real key storage ([SECURITY.md](docs/SECURITY.md)).
+
 ## Prerequisites
 
 - Node 20+ and npm 10+, Docker with Compose v2

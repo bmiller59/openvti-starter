@@ -34,6 +34,8 @@ allow_file     = "$DIR/allow.toml"
 backend = "plaintext"
 allow_plaintext = true
 TOML
+  # A registered DID-hosting server publishes the provider's DID log; top-level keys must come before [secrets].
+  [ -z "${OIDC_WEBVH_SERVER:-}" ] || sed -i "1i webvh_server   = \"$OIDC_WEBVH_SERVER\"" /tmp/setup.toml
   echo "waiting for the VTA grant and the template; retrying phase 2 every 5s" >&2
   # The state is in memory, so a restarted container (a reboot, \`docker restart\`) has a new setup key that nobody has
   # granted yet. The provider's own error names \`pnm\`, which this starter does not use: say what works here.
@@ -47,7 +49,7 @@ TOML
   SECRET=$(printf '%s\n' "$OUT" | sed -n 's/.*client_secret = \([^ ]*\).*/\1/p' | head -1)
   DIGEST=$(printf '%s\n' "$OUT" | sed -n 's/.*client_secret_sha256 = "\{0,1\}\([0-9a-f]\{64\}\).*/\1/p' | head -1)
   [ -n "$SECRET" ] && [ -n "$DIGEST" ] || { echo "could not read the client secret from: $OUT" >&2; exit 1; }
-  RU="https://app-1.$HOST/callback"
+  RU="${OIDC_REDIRECT_URI:-https://app-1.$HOST/callback}"
   cat >> "$CONFIG" <<TOML
 
 [[clients]]

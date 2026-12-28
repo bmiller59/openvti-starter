@@ -122,7 +122,31 @@ services:
       retries: 20
       start_period: 5s
 
+  # MODE=tunnel with a phone only (the real-phone sign-in start command): the server that publishes the did:webvh DIDs the VTA mints for
+  # other people's apps (a wallet's per-app identity, the sign-in provider's own DID). Build or pull it first
+  # (`npm run images:build did-host`). Self-managed; its access list holds the VTA's DID only. DEV ONLY (plaintext keys).
+  did-host:
+    profiles: ["didhost"]
+    image: ${DID_HOST_IMAGE:-did-host:local}
+    entrypoint: ["/bin/sh", "/did-host-entrypoint.sh"]
+    command: []
+    environment:
+      DID_HOST_PUBLIC_HOST: "${DID_HOST_PUBLIC_HOST:-}"
+      DID_HOST_ADMIN_DID: "${DID_HOST_ADMIN_DID:-}"
+    ports:
+      - "127.0.0.1:${DID_HOST_PORT:-8534}:8534"
+    volumes:
+      - did-host-data:/var/lib/did-host
+      - ./did-host-entrypoint.sh:/did-host-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8534/livez >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
 volumes:
   vta-data:
   vtc-data:
   mediator-data:
+  did-host-data:

@@ -44,7 +44,7 @@ test("compose environment names the hosts, the mediator DID and turns the loopba
 test("profiles: tunnel always adds messaging and vtc; local adds vtc only on request", () => {
   assert.deepEqual(profileArgs("local", false), []);
   assert.deepEqual(profileArgs("local", true), ["--profile", "vtc"]);
-  assert.deepEqual(profileArgs("tunnel", false), ["--profile", "vtc", "--profile", "messaging"]);
+  assert.deepEqual(profileArgs("tunnel", false), ["--profile", "vtc", "--profile", "messaging", "--profile", "didhost"]);
 });
 
 test("volumes are matched by compose project name", () => {

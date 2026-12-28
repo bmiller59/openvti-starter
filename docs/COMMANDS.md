@@ -4,6 +4,22 @@ Part of the [docs index](README.md). Every root `npm run` script, grouped by who
 (`npm run hello -- --help`). The groups are a naming convention in this page rather than a prefix in the script names, so older notes and
 muscle memory keep working; a test fails if a script is missing from this page.
 
+## One command per kind of work
+
+Each starts only what that work needs ([the table](../README.md#what-do-you-want-to-build) says what that is). Local first, then real phone.
+
+| Start | Stop | For |
+|---|---|---|
+| `npm run start:hcp` | `npm run stop:hcp` | HCP consent, your terminal as the phone |
+| `npm run start:oidc` | `npm run stop:oidc` | "Sign in with your VTA", scripted wallet |
+| `npm run start:vta` | `npm run stop:vta` | A VTA only |
+| `npm run start:vtc` | `npm run stop:vtc` | A VTA and a VTC |
+| `npm run start:oidc-phone` | `npm run stop:oidc-phone` | Sign-in from a real phone, over public tunnels ([phone-sign-in.md](phone-sign-in.md)) |
+| `npm run start:hcp-phone` | `npm run stop:hcp-phone` | HCP from a real phone, over public tunnels ([run-book](hcp-step-5-run-book.md)) |
+
+The pieces behind them: `phone:oidc` (the whole real-phone sign-in stack), `oidc:allow -- <did>` (let a person into the
+running provider; `-- list` shows who is allowed), `hcp:kit` (clone and build the developer kit and install the school sites).
+
 ## Everyday (hour one)
 
 | Command | Does |
@@ -49,7 +65,7 @@ muscle memory keep working; a test fails if a script is missing from this page.
 
 ## Organiser
 
-`pins:update [-- --apply --log]` (dry run by default: propose the newest upstream VTA/VTC release pins; refuses on a dirty tree, split commits, a missing tag or a downgrade; [PINS.md](PINS.md#advancing-never-automatic)), `pins:verify [-- --plan] [-- --images build|pull|auto]` (the live Docker gate after a pin change; prints a PINS_LOG line only if everything passes; CI runs it as the `pins-gate` check: [PINS.md](PINS.md#the-gate-in-ci)), `images:pull [vta|vtc|mediator|all]` (pull the prebuilt images by pinned digest and tag them locally `<ref8>` and `<version>-<ref8>`, never `:local`; [IMAGES.md](IMAGES.md#image-names-and-tags)), `images:build [vta|vtc|mediator|all|needed]`, `images:export` / `images:import -- file.tar` (share the images you built with another machine, no registry; [IMAGES.md](IMAGES.md)), `images:verify [vta|vtc|mediator|all]` (`-- --local` for your own build) and `images:compare` ([VERIFY.md](VERIFY.md)), `clean` / `clean:dry` (reclaim disk: superseded images, the build cache, orphan source exports, image tars; a dry run unless `-- --apply`; [IMAGES.md](IMAGES.md#reclaiming-disk)), `pins:check` ([PINS.md](PINS.md)); `farm:setup`, `farm:check`, `farm:probe`, `farm:canary` ([FARM.md](FARM.md), [EVENT.md](EVENT.md)).
+`pins:update [-- --apply --log]` (dry run by default: propose the newest upstream VTA/VTC release pins; refuses on a dirty tree, split commits, a missing tag or a downgrade; [PINS.md](PINS.md#advancing-never-automatic)), `pins:verify [-- --plan] [-- --images build|pull|auto]` (the live Docker gate after a pin change; prints a PINS_LOG line only if everything passes; CI runs it as the `pins-gate` check: [PINS.md](PINS.md#the-gate-in-ci)), `images:pull [vta|vtc|mediator|oidc-provider|did-host|all]` (pull the prebuilt images by pinned digest and tag them locally `<ref8>` and `<version>-<ref8>`, never `:local`; [IMAGES.md](IMAGES.md#image-names-and-tags)), `images:build [vta|vtc|mediator|oidc-provider|did-host|all|needed]`, `images:export` / `images:import -- file.tar` (share the images you built with another machine, no registry; [IMAGES.md](IMAGES.md)), `images:verify [vta|vtc|mediator|all]` (`-- --local` for your own build) and `images:compare` ([VERIFY.md](VERIFY.md)), `clean` / `clean:dry` (reclaim disk: superseded images, the build cache, orphan source exports, image tars; a dry run unless `-- --apply`; [IMAGES.md](IMAGES.md#reclaiming-disk)), `pins:check` ([PINS.md](PINS.md)); `farm:setup`, `farm:check`, `farm:probe`, `farm:canary` ([FARM.md](FARM.md), [EVENT.md](EVENT.md)).
 
 ## Maintainer
 

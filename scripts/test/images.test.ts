@@ -36,7 +36,7 @@ test("pins.json images section: registry, platforms, digests null or sha256", ()
   const p = pins();
   assert.match(p.images.registry, /^ghcr\.io\/[a-z0-9-]+$/);
   assert.deepEqual(p.images.platforms, ["linux/amd64", "linux/arm64"]);
-  for (const k of ["vta", "vtc", "mediator", "oidcProvider"] as const) {
+  for (const k of ["vta", "vtc", "mediator", "oidcProvider", "didHost"] as const) {
     const d = p.images[k]!.digest;
     assert.ok(d === null || /^sha256:[0-9a-f]{64}$/.test(d), `${k} digest`);
   }

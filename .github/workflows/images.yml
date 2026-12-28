@@ -32,7 +32,7 @@
 # like the VTC leg, and its digest is recorded in pins.json images.oidcProvider.digest. NOT yet run in CI (a dry run, push: false, first).
 #
 # Triggers: manual (Actions tab > images > Run workflow) or pushing a tag named images-* (for example images-2026-11-01).
-#   Manual inputs: images (all|vta|vtc|mediator|oidc-provider), push (false = build and smoke-test only, push nothing),
+#   Manual inputs: images (all|vta|vtc|mediator|oidc-provider|did-host), push (false = build and smoke-test only, push nothing),
 #   registry (default: pins.json images.registry; must be under ghcr.io/ because the login uses GITHUB_TOKEN).
 #   There is no pull_request trigger, on purpose: a pull request must not be able to publish.
 #
@@ -64,9 +64,9 @@ on:
   workflow_dispatch:
     inputs:
       images:
-        description: Which images to build (all = vta, vtc and mediator; oidc-provider is opt-in and never part of all)
+        description: Which images to build (all = vta, vtc and mediator; oidc-provider and did-host are opt-in and never part of all)
         type: choice
-        options: [all, vta, vtc, mediator, oidc-provider]
+        options: [all, vta, vtc, mediator, oidc-provider, did-host]
         default: all
       push:
         description: Push to the registry (false = build and smoke-test only)
@@ -109,7 +109,11 @@ jobs:
           PUSH: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.push) || 'true' }}
         run: |
           set -euo pipefail
-          case "$SELECT" in all|vta|vtc|mediator|oidc-provider) ;; *) echo "::error::images must be all, vta, vtc, mediator or oidc-provider"; exit 1;; esac
+          case "$SELECT" in all|vta|vtc|mediator|oidc-provider|did-host) ;; *) echo "::error::images must be all, vta, vtc, mediator, oidc-provider or did-host"; exit 1;; esac
+          if [ "$SELECT" = did-host ]; then
+            jq -e '.messaging.didHost.ref | test("^[0-9a-f]{40}$")' pins.json >/dev/null \
+              || { echo "::error::pins.json has no valid messaging.didHost.ref"; exit 1; }
+          fi
           if [ "$SELECT" = oidc-provider ]; then
             jq -e '.vti.oidcProvider.ref | test("^[0-9a-f]{40}$")' pins.json >/dev/null \
               || { echo "::error::pins.json has no valid vti.oidcProvider.ref"; exit 1; }
@@ -144,9 +148,14 @@ jobs:
                 file: "docker/oidc-provider.Dockerfile", context: "src", needs_src: true, bin: .vti.oidcProvider.binary, timeout: 120,
                 cargo_jobs: "", builder_opts: "",
                 ref_label: "org.buildathon.oidc-provider-ref", extra_labels: "",
-                build_args: ("VTI_REF=" + .vti.oidcProvider.ref) }
+                build_args: ("VTI_REF=" + .vti.oidcProvider.ref) },
+              { kind: "didHost", name: .messaging.didHost.image, ref: .messaging.didHost.ref, version: .messaging.didHost.version,
+                upstream: .messaging.didHost.repo, file: "docker/did-host.Dockerfile", context: "docker", needs_src: false, bin: "did-hosting-daemon", timeout: 120,
+                cargo_jobs: "", builder_opts: "",
+                ref_label: "org.buildathon.did-host-ref", extra_labels: "",
+                build_args: ("DID_HOST_REF=" + .messaging.didHost.ref) }
             ]
-            | map(select(($sel == "all" and .kind != "oidcProvider") or .kind == $sel or ($sel == "oidc-provider" and .kind == "oidcProvider")))
+            | map(select(($sel == "all" and .kind != "oidcProvider" and .kind != "didHost") or .kind == $sel or ($sel == "oidc-provider" and .kind == "oidcProvider") or ($sel == "did-host" and .kind == "didHost")))
             | map(. + { repo: ($reg + "/" + .name), short: .ref[0:8] })' pins.json)
           matrix=$(jq -c --argjson kinds "$kinds" '
             .images.platforms as $pl

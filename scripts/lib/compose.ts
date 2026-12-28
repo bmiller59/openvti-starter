@@ -88,8 +88,16 @@ export function stopTunnels(pids: number[]): number {
       n++;
     } catch { /* gone, or no /proc on this OS */ }
   }
-  for (const f of existsSync(".vta") ? ["vta", "vtc", "mediator"] : []) rmSync(`.vta/cloudflared-${f}.log`, { force: true });
+  for (const f of existsSync(".vta") ? ["vta", "vtc", "mediator", "did-host", "oidc", "app"] : []) rmSync(`.vta/cloudflared-${f}.log`, { force: true });
   return n;
+}
+
+/** Stop the demo app `start:oidc-phone` started, but only if the pid still is that app. */
+export function stopApp(pid: number | undefined): void {
+  if (!pid) return;
+  try {
+    if (readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("oidc-sign-in")) process.kill(pid);
+  } catch { /* gone, or no /proc on this OS */ }
 }
 
 /** GET until 200 or the deadline; for public tunnel hosts, whose DNS can lag a few seconds. */

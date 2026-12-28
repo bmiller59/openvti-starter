@@ -14,6 +14,21 @@
     "apps/*"
   ],
   "scripts": {
+    "start:hcp": "tsx scripts/start.ts hcp",
+    "stop:hcp": "tsx scripts/start.ts hcp down",
+    "start:oidc": "tsx scripts/start.ts oidc",
+    "stop:oidc": "tsx scripts/start.ts oidc down",
+    "start:vta": "tsx scripts/start.ts vta",
+    "stop:vta": "tsx scripts/start.ts vta down",
+    "start:vtc": "tsx scripts/start.ts vtc",
+    "stop:vtc": "tsx scripts/start.ts vtc down",
+    "start:oidc-phone": "tsx scripts/start.ts oidc-phone",
+    "stop:oidc-phone": "tsx scripts/start.ts oidc-phone down",
+    "start:hcp-phone": "tsx scripts/start.ts hcp-phone",
+    "stop:hcp-phone": "tsx scripts/start.ts hcp-phone down",
+    "phone:oidc": "tsx scripts/phone-oidc.ts",
+    "hcp:kit": "tsx scripts/hcp-kit.ts",
+    "oidc:allow": "tsx scripts/oidc-allow.ts",
     "up": "tsx scripts/up.ts",
     "doctor": "tsx scripts/doctor.ts",
     "down": "tsx scripts/up.ts down",
@@ -95,6 +110,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.5",
+    "qrcode-generator": "2.0.4",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

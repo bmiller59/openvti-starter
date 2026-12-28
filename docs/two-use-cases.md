@@ -15,6 +15,10 @@ Back to the [docs index](README.md). Written 2026-12-24 from a run on one Linux 
 `demo:browser` and `demo:hcp` your terminal plays the phone. `demo:check` also has no real browser. No public TLS or DNS is
 exercised (the issuer is `https://oidc-lab.test`, a made-up name). Details in [What is real and what is not](#what-is-real-and-what-is-not).
 
+**Shortest way in:** `npm run start:oidc` (use case 1) or `npm run start:hcp` (use case 2), both local and with no phone;
+`stop:` with the same name ends them. For a real phone, after that: [phone-sign-in.md](phone-sign-in.md). The sections below
+do the same steps one at a time.
+
 ## 0. What you need
 
 - Linux or macOS with Docker (with buildx), Node 22 or newer with **npm 10 or newer** (npm 9, as some distributions package it, fails on the kit with a 404 for
