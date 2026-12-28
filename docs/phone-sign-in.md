@@ -57,6 +57,12 @@ npm run stop:oidc-phone
 It stops the tunnels, the demo page and the containers, and deletes their volumes and keys. Nothing can be resumed: the next
 start has new addresses and new DIDs, so **remove the agent and the app's identity in Keyring** and link again.
 
+## Signing in again
+
+The provider keeps its own session in the browser after a sign-in, so the next **Sign in** goes straight through without the
+phone. **Log out** on the demo page ends only the demo page's session. To be asked again, use a private window, or press
+**Not me** on the provider's page.
+
 ## Limits
 
 - Quick tunnels: no uptime promise, new names every start, and Cloudflare may rate-limit starting many in a short time.
