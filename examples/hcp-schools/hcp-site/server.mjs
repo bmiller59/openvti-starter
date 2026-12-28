@@ -16,9 +16,10 @@
  *
  * HCP_SITE_IDENTITY (required) keeps the site's key, the key its records are sealed under, and the sealed grants. It
  * holds secret keys: private to the site, never in an image or in version control.
- * SCHOOL_PURPOSE_TEXT is the purpose the site asks under (the phone shows it); SCHOOL_CATEGORIES (comma list, default
- * "profile") what it asks to read. HCP_SITE_ALLOW_INSECURE=1 lets the library reach a mediator or VTA on a private
- * name or plain http (a local stack); never for a real person.
+ * SCHOOL_PURPOSE_URI is the purpose code the site asks under (a URI); SCHOOL_PURPOSE_TEXT is the school's own sentence,
+ * shown on its page only; SCHOOL_CATEGORIES (comma list, default "profile") what it asks to read.
+ * HCP_SITE_ALLOW_PRIVATE=1 lets the library reach a VTA or mediator on a private name over https/wss (a local lab);
+ * HCP_SITE_ALLOW_INSECURE=1 also allows plain http. Neither is for a real person.
  * With ANTHROPIC_API_KEY set, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the notes into the
  * form, the rules as the fallback (model-fill.mjs); without it, the rules alone.
  *
@@ -80,7 +81,7 @@ function readBody(req) {
  */
 export function createSite({ makeSession, resumeSession, oneScan = false, allowedHosts = LOCAL_HOSTS, trace = false }) {
   const log = trace ? createTraceLog() : null;
-  const newSession = (vta) => makeSession(vta, log ?? undefined);
+  const newSession = (vta, opts) => makeSession(vta, log ?? undefined, opts);
   let session = null;
   let error = null;
   let stopping = null; // a visit being stopped by shutdown()
@@ -180,7 +181,7 @@ export function createSite({ makeSession, resumeSession, oneScan = false, allowe
       session?.stop();
       error = null;
       log?.add(STEP.askAgain());
-      session = newSession(vta);
+      session = newSession(vta, { again: true });
       void session.start();
       return redirect(res);
     }
@@ -211,11 +212,28 @@ export function createSite({ makeSession, resumeSession, oneScan = false, allowe
   return handler;
 }
 
-/** The request the school makes, from the environment (the same for every visit). */
+/** The purpose code the sites name unless SCHOOL_PURPOSE_URI sets another: the VTA and the kit accept a URI only. */
+export const DEFAULT_PURPOSE_URI = "https://registry.trustoverip.org/dtg/purpose/task-execution/1";
+
+/**
+ * The request the school makes, from the environment (the same for every visit). The purpose it sends is a URI; the
+ * school's own sentence (SCHOOL_PURPOSE_TEXT) is only shown on its page, never sent.
+ */
 export function schoolRequest(env = process.env) {
-  const purpose = (env.SCHOOL_PURPOSE_TEXT || "").trim() || `${SITE_NAME}: read your profile to fill this form`;
+  const purpose = (env.SCHOOL_PURPOSE_URI || "").trim() || DEFAULT_PURPOSE_URI;
+  if (!/^[a-z][a-z0-9+.-]*:\S+$/i.test(purpose)) throw new Error("SCHOOL_PURPOSE_URI must be a URI, e.g. " + DEFAULT_PURPOSE_URI);
   const categories = (env.SCHOOL_CATEGORIES || "profile").split(",").map((c) => c.trim()).filter(Boolean);
   return { purpose, request: { label: SITE_NAME, categories, purposes: [purpose], actions: ["read"] } };
+}
+
+/**
+ * The library's egress policy from the environment. HCP_SITE_ALLOW_PRIVATE=1: private names and addresses, still https
+ * and wss (a local lab with its own CA). HCP_SITE_ALLOW_INSECURE=1: also plain http and ws; DIDs are then resolved over
+ * http://, so it does not work against a stack that serves https only.
+ */
+export function netPolicyFromEnv(env = process.env) {
+  if (env.HCP_SITE_ALLOW_INSECURE === "1") return { allowInsecure: true, allowPrivate: true };
+  return env.HCP_SITE_ALLOW_PRIVATE === "1" ? { allowPrivate: true } : undefined;
 }
 
 /** Read the environment, refuse what is missing, build the library's client, and serve. */
@@ -233,12 +251,12 @@ async function main() {
     process.exit(2);
   });
   const { createResolver } = await import("@openvtc/vti-didcomm-js");
-  const netPolicy = process.env.HCP_SITE_ALLOW_INSECURE === "1" ? { allowInsecure: true, allowPrivate: true } : undefined;
+  const netPolicy = netPolicyFromEnv();
   const { createNativeHost } = await import("../lib/nativeHost.mjs");
   const native = createNativeHost({ kit, dir: identityDir, resolver: createResolver(), netPolicy });
   const { purpose, request } = schoolRequest();
-  const makeSession = (vtaDid, trace) =>
-    createNativeSession({ client: native.client, request, purpose, vtaDid, rememberVta: native.rememberVta, trace });
+  const makeSession = (vtaDid, trace, opts) =>
+    createNativeSession({ client: native.client, request, purpose, vtaDid, rememberVta: native.rememberVta, trace, ...opts });
   const handler = createSite({
     allowedHosts: [...LOCAL_HOSTS, ...extraHosts],
     oneScan: false,

@@ -12,7 +12,7 @@ import test from "node:test";
 import { createNativeHost } from "../lib/nativeHost.mjs";
 import { renderPage } from "./page.mjs";
 import { createNativeSession, READ_QUESTION } from "./native-session.mjs";
-import { createSite, schoolRequest } from "./server.mjs";
+import { createSite, DEFAULT_PURPOSE_URI, schoolRequest } from "./server.mjs";
 import { createTraceLog } from "./trace.mjs";
 
 delete process.env.ANTHROPIC_API_KEY;
@@ -113,6 +113,17 @@ test("connect, then confirm: what arrived is shown and unused until the visitor 
   assert.equal(done.extracted.by, "rules");
   assert.match(renderPage(done), /Check your details/);
   assert.equal(await s.confirm(), false, "a second confirm is a no-op");
+  s.stop();
+  k.client.close();
+});
+
+test("the school's own request, with its sentence set, reaches the VTA (the kit refuses a sentence as a purpose)", { skip }, async () => {
+  const w = world();
+  const k = w.boot();
+  const { purpose, request } = schoolRequest({ SCHOOL_PURPOSE_TEXT: "Transfer enrollment: your name, grade and courses" });
+  const s = visit(w, k, { request: { ...request, categories: ["travel_preferences"] }, purpose });
+  await s.start();
+  assert.equal(s.snapshot().phase, "waiting", JSON.stringify(s.snapshot().failure));
   s.stop();
   k.client.close();
 });
@@ -415,6 +426,9 @@ test("the site: /confirm and /decline reach the visit, and a restart is taken ba
 test("the school's request: its purpose and categories come from the environment, read only", () => {
   const r = schoolRequest({ SCHOOL_PURPOSE_TEXT: "Transfer enrollment: your name, grade and courses", SCHOOL_CATEGORIES: "profile, courses" });
   assert.deepEqual(r.request.purposes, [r.purpose]);
+  assert.equal(r.purpose, DEFAULT_PURPOSE_URI, "the sentence is for the page; the code sent is a URI");
+  assert.equal(schoolRequest({ SCHOOL_PURPOSE_URI: "https://example.org/purpose/1" }).purpose, "https://example.org/purpose/1");
+  assert.throws(() => schoolRequest({ SCHOOL_PURPOSE_URI: "to fill a form" }), /must be a URI/);
   assert.deepEqual(r.request.categories, ["profile", "courses"]);
   assert.deepEqual(r.request.actions, ["read"]);
   assert.deepEqual(schoolRequest({}).request.categories, ["profile"]);

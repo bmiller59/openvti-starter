@@ -29,7 +29,7 @@ export const READ_QUESTION = "What this school may read about the student";
 export function failureFromError(e) {
   const code = e?.code ?? "unreachable";
   const reason = e?.reason;
-  if (code === "declined") return { code, words: "You said no on your phone. This site was not told your VTA's address." };
+  if (code === "declined") return { code, words: "You said no on your phone. This site was given no access and read nothing." };
   if (code === "expired")
     return { code, words: "Your phone did not answer before the request expired. Start over for a new one." };
   if (code === "not-connected" && reason === "denied")
@@ -46,7 +46,8 @@ const grantOver = (e) => ["revoked", "invalid-token", "expired"].includes(e?.cod
  * A visit. `client` is the kit's `HcpKitClient`. `request` is `{ label, categories, purposes, actions }` (no target).
  * `purpose` is the purpose every read names. Either `vtaDid` (the address the person typed), or `startScan(request)`
  * (the kit's `startConnectScan` with the site's mediator and inbox) with `qr(link)` (rows of booleans, or null) for one
- * scan. `rememberVta(did)` is told which VTA a grant came from, so a restart can find it. `callModel`, `fillTimeoutMs`,
+ * scan. `again` says this visit asks a VTA that was asked before (the page words it so). `rememberVta(did)` is told
+ * which VTA a grant came from, so a restart can find it. `callModel`, `fillTimeoutMs`,
  * `now`, `pollMs` (how often the grant is checked at the VTA, 0 never) are for tests. `trace` (optional) gets one line
  * per step, never a value, a note, a DID or a link.
  */
@@ -58,6 +59,7 @@ export function createNativeSession({
   startScan,
   qr,
   rememberVta,
+  again = false,
   now = () => new Date(),
   pollMs = 5000,
   callModel = modelCaller(),
@@ -68,6 +70,7 @@ export function createNativeSession({
   if (!vtaDid && !startScan) throw new Error("createNativeSession needs vtaDid or startScan");
   const state = {
     mode: vtaDid ? "paste" : "one-scan",
+    again,
     phase: "idle",
     link: null,
     matchNumber: null,
