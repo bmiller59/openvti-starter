@@ -11,7 +11,7 @@ import { openSync, readFileSync } from "node:fs";
 import qrcode from "qrcode-generator";
 import { VtaClient } from "@starter/vta-client";
 import { die, env, loadAdmin, reachable } from "./env.js";
-import { composeEnvNow, readTunnel, startTunnel, waitFor200, writeTunnel } from "./lib/compose.js";
+import { composeEnvNow, readTunnel, startTunnel, tunnelNames, waitFor200, writeTunnel } from "./lib/compose.js";
 import { kindArg, useImages } from "./lib/images.js";
 import { appEnv, DID_HOST_ID, phoneEnv, REGISTER_SERVER_TASK } from "./lib/phone.js";
 import { composeFor, webvhAtHost } from "./lib/tunnel.js";
@@ -53,6 +53,7 @@ for (const [key, name, port] of [["didHost", "did-host", DID_HOST_PORT], ["oidcH
     writeTunnel(state);
   } catch (e) { fail((e as Error).message); }
 }
+await tunnelNames([state.didHost!, state.oidcHost!, state.appHost!]).catch((e) => fail(e.message));
 const extra = phoneEnv({ didHost: state.didHost!, oidcHost: state.oidcHost!, appHost: state.appHost!, vtaDid });
 Object.assign(process.env, extra);
 

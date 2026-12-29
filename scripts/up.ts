@@ -17,7 +17,7 @@ import { anyRunFiles, requireBinaries, resolveNow, startVta, stopBinaries } from
 import { confirm } from "./lib/prompt.js";
 import { modeLine, parseModeFlags } from "./lib/modes.js";
 import {
-  clearStackFiles, dc, existingStackVolumes, have, imageLabel, readStackMode, readTunnel, sleep, startTunnel, stopTunnels, waitFor200,
+  clearStackFiles, dc, existingStackVolumes, have, imageLabel, readStackMode, readTunnel, sleep, startTunnel, stopTunnels, tunnelNames, waitFor200,
   writeStackMode, writeTunnel, stopApp,
 } from "./lib/compose.js";
 import { currentMode, imagesAvailable, imageSpecs, imageStatus, realDocker, useImages, type ImageKind } from "./lib/images.js";
@@ -75,7 +75,7 @@ async function tunnelUp(): Promise<void> {
 
   npm("vta:keygen");
   removeEnv(TUNNEL_ENV_KEYS);
-  console.log("starting 3 quick tunnels (about 15 s)...");
+  console.log(`starting ${wantVtc ? 3 : 2} quick tunnels...`);
   const state: TunnelState = { vtaHost: "", vtcHost: "", medHost: "", startedAt: new Date().toISOString(), pids: [] };
   try {
     // 1. tunnels first: every DID and config below names these hostnames.
@@ -96,7 +96,8 @@ async function tunnelUp(): Promise<void> {
     state.mediatorDid = mediatorDidFromToml(line ?? "");
     if (!state.mediatorDid) throw new Error("could not read the mediator DID from its config.");
     writeTunnel(state);
-    if (!(await waitFor200(`${urls.mediator}/mediator/v1/livez`, 90_000))) throw new Error(`the mediator is up but ${urls.mediator} does not answer through the tunnel (DNS can lag; try the probe again in a minute).`);
+    await tunnelNames([state.vtaHost, state.medHost, ...(state.vtcHost ? [state.vtcHost] : [])]);
+    if (!(await waitFor200(`${urls.mediator}/mediator/v1/livez`, 90_000))) throw new Error(`the mediator is up but ${urls.mediator} does not answer through the tunnel; see .vta/cloudflared-mediator.log.`);
     // The mediator's DID is a did:webvh that the VTA, the VTC and every client resolve at its tunnel host: wait until it is served.
     if (!(await waitFor200(`${urls.mediator}/.well-known/did.jsonl`, 90_000))) throw new Error(`the mediator's DID log is not reachable at ${urls.mediator}/.well-known/did.jsonl.`);
     // 3. VTA, then check its did:webvh resolves at the public host before anything else needs it.

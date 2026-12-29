@@ -30,6 +30,41 @@ export function hostFromLog(text: string): string | undefined {
   return undefined;
 }
 
+/** Why cloudflared printed no host, when its log says so. Old and new versions report a 429 only as a JSON parse error on "error code: 1015". */
+export function tunnelRefusal(log: string): string | undefined {
+  return /invalid character 'e' looking for beginning of value|error code: 1015|\b429\b|Too Many Requests/.test(log)
+    ? "Cloudflare refused a new quick tunnel: too many were requested from this network (HTTP 429, error 1015). The block lasts up to about an hour, and asking again does not shorten it."
+    : undefined;
+}
+
+/** Cloudflare can take this long to publish a new tunnel's name; 2 to 22 minutes was common in December 2026 (cloudflared issue 1835). */
+export const NAME_WAIT_MS = 30 * 60_000;
+
+/**
+ * Wait until every host has a DNS record. The tunnel works as soon as its name is published, so a late name is waited for,
+ * never answered with a new tunnel: that starts the wait again and soon meets the limit on new tunnels.
+ * `published` must not throw. Returns the hosts still missing at the deadline.
+ */
+export async function waitForNames(hosts: string[], published: (host: string) => Promise<boolean>, o: {
+  timeoutMs?: number; everyMs?: number; say?: (line: string) => void; now?: () => number; sleep?: (ms: number) => Promise<unknown>;
+} = {}): Promise<string[]> {
+  const { timeoutMs = NAME_WAIT_MS, everyMs = 5000, say = console.log, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = o;
+  const t0 = now();
+  let missing = hosts;
+  let nextSay = 15_000;
+  for (;;) {
+    const found = await Promise.all(missing.map(published));
+    missing = missing.filter((_, i) => !found[i]);
+    const waited = now() - t0;
+    if (!missing.length || waited >= timeoutMs) return missing;
+    if (waited >= nextSay) {
+      say(`waiting for Cloudflare to publish ${missing.length} tunnel name(s), ${Math.round(waited / 1000)} s so far. This can take 20 minutes; leave it running, a restart begins the wait again.`);
+      nextSay = waited + 60_000;
+    }
+    await sleep(everyMs);
+  }
+}
+
 /**
  * The mediator's own DID from its generated mediator.toml (`mediator_did = "did://<did>"`). In MODE=tunnel it is a short
  * did:webvh bound to the mediator's tunnel host (mediator-entrypoint.sh); a did:peer is still accepted.

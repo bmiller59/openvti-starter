@@ -88,7 +88,8 @@ asks for the phone again. A private window also starts afresh.
 
 ## Limits
 
-- Quick tunnels: no uptime promise, new names every start, and Cloudflare may rate-limit starting many in a short time.
+- Quick tunnels: no uptime promise, new names every start, and Cloudflare may refuse new ones for up to an hour after many starts.
+  A new name can take 20 minutes to be published: leave the start running ([MODES.md](MODES.md#troubleshooting)).
 - Anyone who learns the demo page's or provider's address can open it while it runs. Only DIDs on the allow list can sign in.
   The stand-in wallet used by the local demo is **not** allowed here: its key comes from a fixed seed in this repository.
 - The DID host's admin is your VTA. Its secrets are plaintext on its volume.
