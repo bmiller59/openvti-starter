@@ -15,3 +15,7 @@ test("nothing is run when it is all there, and an unbuilt kit is not cloned agai
   assert.deepEqual(kitSteps("/k", "/s", () => true), []);
   assert.deepEqual(kitSteps("/k", "/s", (p) => p === "/k" || p.startsWith("/s/")), [["npm", "--prefix", "/k", "install"], ["npm", "--prefix", "/k", "run", "build"]]);
 });
+
+test("sites installed before they used the kit's interface package are installed again", () => {
+  assert.deepEqual(kitSteps("/k", "/s", (p) => !p.endsWith("@vta-developer-kit/interface")), [["npm", "--prefix", "/s", "install"]]);
+});

@@ -252,7 +252,7 @@ ${form({}, "empty")}`;
 <p class="badge ok">✓ Access granted until ${esc(hhmm(s.grant?.until))}</p>
 <h2>Is this yours? Check what arrived</h2>
 <p>This is what your VTA sent ${esc(SITE_NAME)}. <b>We have not used it.</b> Nothing is filled in until you confirm.</p>
-<ul class="arrived">${texts.map((t) => `<li>${esc(t)}</li>`).join("") || "<li class=muted>Nothing was sent.</li>"}</ul>
+<ul class="arrived">${texts.map((t) => `<li>${esc(t)}</li>`).join("") || "<li class=muted>Nothing was sent: your VTA has no notes of the kind this school asked for.</li>"}</ul>
 <form method="post" action="/confirm" class="inline"><button class="primary big" type="submit">Yes, this is mine: confirm</button></form>
 <form method="post" action="/decline" class="inline"><button type="submit" class="link">No, give the access back</button></form>
 </section>

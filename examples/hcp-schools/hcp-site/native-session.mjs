@@ -47,7 +47,8 @@ const grantOver = (e) => ["revoked", "invalid-token", "expired"].includes(e?.cod
  * `purpose` is the purpose every read names. Either `vtaDid` (the address the person typed), or `startScan(request)`
  * (the kit's `startConnectScan` with the site's mediator and inbox) with `qr(link)` (rows of booleans, or null) for one
  * scan. `again` says this visit asks a VTA that was asked before (the page words it so). `rememberVta(did)` is told
- * which VTA a grant came from, so a restart can find it. `callModel`, `fillTimeoutMs`,
+ * which VTA a grant came from, so a restart can find it. `matchNumber(threadId, clientDid)` is the kit's: with `vtaDid`,
+ * the site shows that number and the person types it on the phone (one scan has its own, `scan.number`). `callModel`, `fillTimeoutMs`,
  * `now`, `pollMs` (how often the grant is checked at the VTA, 0 never) are for tests. `trace` (optional) gets one line
  * per step, never a value, a note, a DID or a link.
  */
@@ -59,6 +60,7 @@ export function createNativeSession({
   startScan,
   qr,
   rememberVta,
+  matchNumber,
   again = false,
   now = () => new Date(),
   pollMs = 5000,
@@ -68,6 +70,7 @@ export function createNativeSession({
 }) {
   if (!client || !request || !purpose) throw new Error("createNativeSession needs client, request and purpose");
   if (!vtaDid && !startScan) throw new Error("createNativeSession needs vtaDid or startScan");
+  if (vtaDid && !matchNumber) throw new Error("createNativeSession needs matchNumber (the kit's) with vtaDid: the phone asks for the number");
   const state = {
     mode: vtaDid ? "paste" : "one-scan",
     again,
@@ -238,6 +241,8 @@ export function createNativeSession({
         if (vtaDid) {
           const info = await client.requestAccess({ ...request, target: { vta: vtaDid } });
           conn = info.id;
+          // The phone works out the same number from the request it was sent, and approves only when the person types it.
+          state.matchNumber = matchNumber(client.threadOf(info.id), client.identity.did);
           void settle(info).catch(fail);
         } else {
           scan = await startScan(request);
