@@ -19,6 +19,8 @@ export interface ImagesPin {
   mediator: { digest: string | null };
   /** The opt-in OIDC provider image (vti.oidcProvider). Absent or null digest = not published. */
   oidcProvider?: { digest: string | null };
+  /** The DID hosting server image (messaging.didHost), for a phone's sign-in. Absent or null digest = not published. */
+  didHost?: { digest: string | null };
 }
 export interface OidcProviderPin { image: string; binary: string; ref: string; version: string; note: string }
 export interface Pins {
@@ -26,6 +28,8 @@ export interface Pins {
   vti: { repo: string; vta: ImagePin; vtc: ImagePin; oidcProvider?: OidcProviderPin; pinnedOn: string; why: string; note: string };
   messaging: {
     mediator: MediatorPin;
+    /** affinidi/affinidi-webvh-service `did-hosting-daemon` (`npm run start:oidc-phone`). */
+    didHost?: MediatorPin;
     redis: { image: string; tag: string };
     cloudflared: { validated: string; note: string };
     why: string;

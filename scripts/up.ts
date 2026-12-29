@@ -9,7 +9,7 @@
 //                .env, provision.
 import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { devBanner, tunnelBanner } from "./banner.js";
 import { die, ENV_FILE, LOCAL_VTC_URL, env, modeInfo, removeEnv, runtime, updateEnv, vtcChoice, withVtc } from "./env.js";
 import { runtimeModeError } from "./lib/binary.js";
@@ -18,7 +18,7 @@ import { confirm } from "./lib/prompt.js";
 import { modeLine, parseModeFlags } from "./lib/modes.js";
 import {
   clearStackFiles, dc, existingStackVolumes, have, imageLabel, readStackMode, readTunnel, sleep, startTunnel, stopTunnels, waitFor200,
-  writeStackMode, writeTunnel,
+  writeStackMode, writeTunnel, stopApp,
 } from "./lib/compose.js";
 import { currentMode, imagesAvailable, imageSpecs, imageStatus, realDocker, useImages, type ImageKind } from "./lib/images.js";
 import { composeArgv, composeEnv, mediatorDidFromToml, tunnelUrls, TUNNEL_FILE, volumeGuard, type TunnelState } from "./lib/tunnel.js";
@@ -125,8 +125,10 @@ async function tunnelUp(): Promise<void> {
 function tunnelDown(): void {
   const t = readTunnel();
   dc("tunnel", true, ["down", "-v", "--remove-orphans"], { inherit: true });
+  stopApp(t?.appPid);
   const n = stopTunnels(t?.pids ?? []);
   clearStackFiles();
+  rmSync(".vta/oidc-lab-env.json", { force: true });
   removeEnv(TUNNEL_ENV_KEYS);
   console.log(`stopped ${n} tunnel(s); deleted the tunnel volumes (their DIDs were bound to hosts that are gone) and the tunnel keys in .env.`);
 }

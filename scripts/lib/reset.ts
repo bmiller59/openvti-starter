@@ -3,7 +3,7 @@
 import { rmSync } from "node:fs";
 import { clearGeneratedEnv, ENV_FILE, runtime } from "../env.js";
 import { anyRunFiles, resetBinaries } from "./binary-run.js";
-import { clearStackFiles, dc, have, readTunnel, stopTunnels } from "./compose.js";
+import { clearStackFiles, dc, have, readTunnel, stopApp, stopTunnels } from "./compose.js";
 
 /** Everything: stop the stack and any tunnels, delete the volumes, the generated keys (`.vta/`) and the kit's own `.env` keys. Works in every mode. */
 export async function resetAll(): Promise<void> {
@@ -15,6 +15,7 @@ export async function resetAll(): Promise<void> {
     const r = dc("tunnel", true, ["down", "-v", "--remove-orphans"], { inherit: true });
     if (r.status !== 0) console.error("docker compose down -v did not finish cleanly (is Docker running?). Volumes may remain: docker volume ls.");
   }
+  stopApp(t?.appPid);
   const n = stopTunnels(t?.pids ?? []);
   clearStackFiles();
   rmSync(".vta", { recursive: true, force: true });

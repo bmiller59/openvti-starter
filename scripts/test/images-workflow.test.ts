@@ -22,7 +22,7 @@ test("triggers: manual and images-* tags only, never pull requests", () => {
   assert.deepEqual(Object.keys(wf.on).sort(), ["push", "workflow_dispatch"]);
   assert.deepEqual(wf.on.push, { tags: ["images-*"] });
   assert.ok(!/pull_request/.test(raw.replace(/^\s*#.*$/gm, "")), "no pull_request trigger");
-  assert.deepEqual(wf.on.workflow_dispatch.inputs.images.options, ["all", "vta", "vtc", "mediator", "oidc-provider"]);
+  assert.deepEqual(wf.on.workflow_dispatch.inputs.images.options, ["all", "vta", "vtc", "mediator", "oidc-provider", "did-host"]);
   assert.equal(wf.on.workflow_dispatch.inputs.push.default, true);
 });
 
@@ -95,7 +95,7 @@ test("build step: by-digest push, labels pins:check reads, repository link, no p
 test("the workflow records the same label keys that images:build records", () => {
   const w = wf.jobs.build!.steps.find((s) => s.id === "build")!.with as Record<string, string>;
   const p = pins();
-  for (const kind of ["vta", "vtc", "mediator", "oidcProvider"] as const) {
+  for (const kind of ["vta", "vtc", "mediator", "oidcProvider", "didHost"] as const) {
     for (const key of Object.keys(buildLabels(kind, p, { dockerfileSha256: "0".repeat(64) }))) {
       // the ref label and (VTA only) the features label are templated through the plan matrix
       const templated = key === "org.buildathon.vta-features" ? "matrix.extra_labels" : key.endsWith("-ref") && key !== "org.buildathon.pinned-ref" ? "matrix.ref_label" : key;
@@ -311,4 +311,16 @@ test("the digests summary names the opt-in provider's pins.json key (images.oidc
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /'\.images\.oidcProvider\.digest = \$d' pins\.json/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("plan step: the DID host is opt-in: never in `all`, selectable by name, built from its own pin and Dockerfile", { skip: !have("jq") }, () => {
+  const d = pins().messaging.didHost!;
+  const r = plan({ SELECT: "did-host" });
+  assert.equal(r.status, 0, r.stderr);
+  const m = JSON.parse(r.out.matrix!) as Array<Record<string, string>>;
+  assert.deepEqual(m.map((l) => `${l.kind}/${l.arch}`).sort(), ["didHost/amd64", "didHost/arm64"]);
+  assert.equal(m[0]!.ref, d.ref);
+  assert.equal(m[0]!.file, "docker/did-host.Dockerfile");
+  assert.equal(m[0]!.bin, "did-hosting-daemon");
+  assert.equal(m[0]!.build_args, `DID_HOST_REF=${d.ref}`);
 });

@@ -40,6 +40,14 @@
       "features": "tsp,secrets-aws",
       "service": "affinidi-messaging-mediator"
     },
+    "didHost": {
+      "image": "did-host",
+      "repo": "https://github.com/affinidi/affinidi-webvh-service",
+      "ref": "57167b670ae7fdd0d7030f2502b80ff82a537080",
+      "version": "0.12.0",
+      "features": "keyring,store-fjall,did-methods",
+      "note": "OPT-IN (compose profile `didhost`, docs/phone-sign-in.md). did-hosting-daemon at tag v0.12.0, self-managed, no web console. Build it with `npm run images:build did-host`."
+    },
     "redis": {
       "image": "redis",
       "tag": "7.4.6-alpine"
@@ -77,6 +85,9 @@
     },
     "oidcProvider": {
       "digest": "sha256:292d49462f49dd1c0089215ac8d6c7ebb3e78cdfb3067ad7e7820d3f67631362"
+    },
+    "didHost": {
+      "digest": null
     }
   },
   "farm": {

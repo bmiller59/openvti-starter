@@ -23,6 +23,10 @@ services:
       OIDC_PORT: "${OIDC_PORT:-18443}"
       # The issuer's DNS name. The provider requires https and no port; nothing resolves it here (the stand-in sets Host).
       OIDC_ISSUER_HOST: "${OIDC_ISSUER_HOST:-oidc-lab.test}"
+      # Set by `npm run start:oidc-phone`: the DID-hosting server registered at the VTA (empty: the DID log is not published),
+      # and the demo app's public redirect URI (empty: https://app-1.<issuer>/callback).
+      OIDC_WEBVH_SERVER: "${OIDC_WEBVH_SERVER:-}"
+      OIDC_REDIRECT_URI: "${OIDC_REDIRECT_URI:-}"
       # Comma-separated DIDs allowed to sign in (the stand-in wallet's persona); `npm run oidc:up` sets it.
       OIDC_ALLOW_DIDS: "${OIDC_ALLOW_DIDS:-}"
     # State lives in memory only: removing the container (`npm run oidc:down`) removes it, so it can never outlive the VTA

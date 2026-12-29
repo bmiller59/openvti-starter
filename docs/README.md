@@ -4,6 +4,8 @@ Back to the [repo README](../README.md). Everything here is for a local playgrou
 
 ## Start here
 
+- [What do you want to build?](../README.md#what-do-you-want-to-build): one start command per kind of work.
+- [phone-sign-in.md](phone-sign-in.md): sign in to the demo page from a real phone (Tessero Keyring), over public tunnels.
 - [TRY-THIS.md](TRY-THIS.md): guided exercises, easy to advanced, with expected output.
 - [TRACKS.md](TRACKS.md): project ideas and which template fits each.
 - [EVENT.md](EVENT.md): checklist for organisers running a build day.

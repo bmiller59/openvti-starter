@@ -13,6 +13,11 @@ export interface TunnelState {
   medHost: string;
   mediatorDid?: string;
   startedAt: string;
+  /** `npm run start:oidc-phone` only: the DID host, OIDC provider and demo app tunnels, and the demo app's process. */
+  didHost?: string;
+  oidcHost?: string;
+  appHost?: string;
+  appPid?: number;
   /** cloudflared process ids, so `npm run down` can stop exactly what `up` started. */
   pids: number[];
 }
@@ -63,7 +68,8 @@ export const tunnelUrls = (s: TunnelState) => ({
 /** `docker compose` profile flags for a mode (always includes vtc so down/exec see the VTC). */
 export function profileArgs(mode: "local" | "tunnel", withVtc: boolean): string[] {
   const a = withVtc || mode === "tunnel" ? ["--profile", "vtc"] : [];
-  return mode === "tunnel" ? [...a, "--profile", "messaging"] : a;
+  // `didhost` so that `down` sees the DID host (compose leaves a service of an inactive profile running).
+  return mode === "tunnel" ? [...a, "--profile", "messaging", "--profile", "didhost"] : a;
 }
 
 /**
@@ -82,7 +88,7 @@ export function composeProject(cwd: string, override = process.env.COMPOSE_PROJE
   return override || basename(cwd).toLowerCase().replace(/[^a-z0-9_-]/g, "");
 }
 
-const VOLUMES = ["vta-data", "vtc-data", "mediator-data"] as const;
+const VOLUMES = ["vta-data", "vtc-data", "mediator-data", "did-host-data"] as const;
 /** Which of this stack's volumes exist, from `docker volume ls -q` output lines. */
 export function existingVolumes(all: string[], project: string): string[] {
   return VOLUMES.filter((v) => all.includes(`${project}_${v}`));

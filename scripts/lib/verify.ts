@@ -226,7 +226,7 @@ export const dockerArch = (a: string = process.arch) => (a === "x64" ? "amd64" :
 // --- images:compare ---------------------------------------------------------------------------------------------------
 
 /** Labels that say what an image was built from. A local build and the published image of the same pin should agree on these. */
-export const COMPARE_LABELS = ["org.buildathon.upstream-source", "org.buildathon.pinned-ref", "org.buildathon.vti-ref", "org.buildathon.mediator-ref", "org.buildathon.oidc-provider-ref", FEATURES_LABEL, DOCKERFILE_LABEL] as const;
+export const COMPARE_LABELS = ["org.buildathon.upstream-source", "org.buildathon.pinned-ref", "org.buildathon.vti-ref", "org.buildathon.mediator-ref", "org.buildathon.oidc-provider-ref", "org.buildathon.did-host-ref", FEATURES_LABEL, DOCKERFILE_LABEL] as const;
 /** Labels that are expected to differ (who built it). */
 export const EXPECTED_DIFF = [ORIGIN_LABEL, "org.opencontainers.image.revision", "org.opencontainers.image.source", "org.opencontainers.image.created", "org.opencontainers.image.title", "org.opencontainers.image.description", "org.opencontainers.image.version", "org.opencontainers.image.licenses"] as const;
 

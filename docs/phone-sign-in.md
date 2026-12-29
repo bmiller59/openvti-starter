@@ -1,0 +1,74 @@
+# Sign in from a real phone (Tessero Keyring)
+
+Back to the [docs index](README.md). Do the local, no-phone version first ([two-use-cases.md](two-use-cases.md), or
+`npm run start:oidc`): it needs no tunnels and shows the same sign-in with a scripted wallet.
+
+> **Lab only, and public.** This opens public addresses to a VTA, a DID host, an OIDC provider and a demo page on your
+> machine, with keys in plaintext. Use made-up data, and stop it when you are done. **A setup that stays up should use a real
+> domain** with its own TLS and DNS, and real key storage ([SECURITY.md](SECURITY.md)), not quick tunnels.
+
+## What you need
+
+- Docker with Compose v2, Node 20+, npm 10+, `cloudflared`, about 20 GB free disk.
+- A phone with a Tessero Keyring build that has **add a new sign-in app** (tessero-keyring PR 101 or later).
+- A second screen (the computer) to show the sign-in code.
+
+## Start
+
+```sh
+npm ci
+npm run start:oidc-phone
+```
+
+Images are pulled when published and built here when not (the DID host is not published yet: the first start builds it, a
+Rust build). The command then:
+
+1. runs the stack in tunnel mode (VTA and mediator, no VTC);
+2. opens three more quick tunnels: the DID host, the OIDC provider and the demo page;
+3. starts the DID host (`did-hosting-daemon`, self-managed) and registers it at the VTA. Keyring makes a separate identity
+   for each app it signs in to, and the VTA needs a host to publish that identity's DID on;
+4. starts the OIDC provider with its public address, its DID published on the same host, and an **empty allow list**;
+5. starts the demo school page, prints its address, and your VTA's address as text and as a QR code.
+
+## On the phone
+
+1. **Link your agent**: "No code? Use your agent's address", and paste the VTA address. (The printed QR holds the same text;
+   the phone's camera app can read it so you can copy it.)
+2. Keyring shows **Send this code to your agent's admin**. On the computer: `npm run agent-connect:link -- <code>`, then tap
+   **I've been added**.
+3. Open the demo page on the computer, press **Sign in with your VTA**, scan the code with Keyring, then **Check it** and
+   **Continue**.
+4. The first try is refused, because nobody is on the allow list. Keyring shows the identifier it made for this app (a
+   `did:webvh:...`), with a **Copy** button.
+5. Let that identifier in, then start the sign-in again:
+
+   ```sh
+   npm run oidc:allow -- did:webvh:...      # npm run oidc:allow -- list   shows who is allowed
+   ```
+
+The page then shows the ID token's claims. The app sees a pairwise `sub`, not your DID.
+
+## Stop
+
+```sh
+npm run stop:oidc-phone
+```
+
+It stops the tunnels, the demo page and the containers, and deletes their volumes and keys. Nothing can be resumed: the next
+start has new addresses and new DIDs, so **remove the agent and the app's identity in Keyring** and link again.
+
+## Signing in again
+
+The provider keeps its own session in the browser after a sign-in, so the next **Sign in** goes straight through without the
+phone. **Log out** on the demo page ends only the demo page's session. To be asked again, use a private window, or press
+**Not me** on the provider's page.
+
+## Limits
+
+- Quick tunnels: no uptime promise, new names every start, and Cloudflare may rate-limit starting many in a short time.
+- Anyone who learns the demo page's or provider's address can open it while it runs. Only DIDs on the allow list can sign in.
+  The stand-in wallet used by the local demo is **not** allowed here: its key comes from a fixed seed in this repository.
+- The DID host's admin is your VTA. Its secrets are plaintext on its volume.
+- The provider's state is in memory: if its container restarts, run `npm run stop:oidc-phone` and start again.
+- Running beside another copy of the stack: set `COMPOSE_PROJECT_NAME`, `VTA_PORT`, `VTC_PORT`, `MEDIATOR_PORT`,
+  `OIDC_PORT`, `DID_HOST_PORT` and `OIDC_SITE_PORT` to free values, and keep them set for the stop.

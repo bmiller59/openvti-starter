@@ -12,6 +12,7 @@ export const BUILD_ESTIMATE: Record<ImageKind, string> = {
   vtc: "25 to 40 min cold",
   mediator: "about 12 min cold",
   oidcProvider: "about 15 min cold",
+  didHost: "about 10 min cold",
 };
 
 /** The ways to get images without a heavy local build; shown wherever a machine is too small. Details: docs/IMAGES.md#build-requirements. */

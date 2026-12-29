@@ -47,7 +47,7 @@ if (limitFlags.error) die(limitFlags.error);
 const flags = parseModeFlags(limitFlags.rest);
 if (flags.error) die(flags.error);
 const { which, clone } = parseBuildArgs(flags.rest);
-if (!["vta", "vtc", "mediator", "oidc-provider", "all", "needed"].includes(which)) die("usage: npm run images:build [vta|vtc|mediator|oidc-provider|all|needed] [--clone] [--memory 8g] [--cpus 4] [--no-limits] [--force]   (npm run setup = needed; mode flags --local/--tunnel/--no-vtc apply to `needed`)");
+if (!["vta", "vtc", "mediator", "oidc-provider", "did-host", "all", "needed"].includes(which)) die("usage: npm run images:build [vta|vtc|mediator|oidc-provider|did-host|all|needed] [--clone] [--memory 8g] [--cpus 4] [--no-limits] [--force]   (npm run setup = needed; mode flags --local/--tunnel/--no-vtc apply to `needed`)");
 if (flags.mode) process.env.MODE = flags.mode;
 if (flags.vtc !== undefined) process.env.WITH_VTC = flags.vtc ? "1" : "0";
 const vti = pins().vti;
@@ -190,15 +190,27 @@ async function buildOidcProvider(): Promise<void> {
   }
 }
 
+/** The opt-in DID hosting server image (compose profile `didhost`, docs/phone-sign-in.md): never part of all/needed. */
+async function buildDidHost(): Promise<void> {
+  const d = pins().messaging.didHost;
+  if (!d) die("pins.json has no messaging.didHost pin.");
+  const tags = localRefs({ name: d.image, version: d.version, ref: d.ref }, { local: true });
+  const dockerfile = resolve("docker/did-host.Dockerfile");
+  const labels = labelArgs(buildLabels("didHost", pins(), { dockerfileSha256: sha256(dockerfile) }));
+  guardTags(tags);
+  console.log(`building ${tags.join(", ")} from ${d.repo} @ ${d.ref} (did-hosting-daemon ${d.version})`);
+  await dockerBuild(["-f", dockerfile, "--build-arg", `DID_HOST_REF=${d.ref}`, ...labels, ...tags.flatMap((t) => ["-t", t]), resolve("docker")]);
+}
+
 const mode = flags.mode ?? modeInfo().mode;
 let plan: ImageKind[];
-if (which === "oidc-provider") {
+if (which === "oidc-provider" || which === "did-host") {
   try { limits = limitsFromEnv({ BUILD_MEMORY: env("BUILD_MEMORY"), BUILD_CPUS: env("BUILD_CPUS"), BUILD_LIMITS: env("BUILD_LIMITS"), ...limitFlags.env }, effectiveCores(res), res, ["vtc"]); } catch (e) { die((e as Error).message); }
   console.log(limitsNote(limits) + (engine === "docker" ? "" : `  [engine: ${engine}]`));
   if (limits && engine === "docker") { const err = ensureBuilder(limits); if (err) die(err); }
   const t0 = Date.now();
-  await buildOidcProvider();
-  console.log(`oidc-provider: built in ${formatElapsed(Date.now() - t0)}`);
+  await (which === "did-host" ? buildDidHost() : buildOidcProvider());
+  console.log(`${which}: built in ${formatElapsed(Date.now() - t0)}`);
   process.exit(0);
 }
 if (which === "needed") {
