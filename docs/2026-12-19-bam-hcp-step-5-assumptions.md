@@ -59,7 +59,8 @@ package. `schools-start.sh` is the supported way to run.
 school's sentence as its description and the school as `requestingParty`. The lab VTA names the two URIs and its Client
 Operator (`vta-entrypoint.sh`, first boot). This replaces A5-5's purpose below. `HCP_SITE_ALLOW_PRIVATE` (A5-12) covers a private-name https lab.
 
-**A5-5. What the sites ask for.** `SCHOOL_CATEGORIES` (default `profile`) and a purpose equal to `SCHOOL_PURPOSE_TEXT`
+**A5-5. What the sites ask for.** (Changed 2026-12-28: the default is `general_preferences`, the category Keyring files every note
+under; with `profile`, which is not a registered HCP category, an approval arrived empty.) `SCHOOL_CATEGORIES` (then default `profile`) and a purpose equal to `SCHOOL_PURPOSE_TEXT`
 (the library sends the purpose's code as its own description, so the phone shows that text). Actions: read only. Reason:
 HCP categories are free strings and the old binary used the person's agent memory instead; no registry of purposes exists
 to cite. **Fallback:** set `SCHOOL_CATEGORIES` to what the phone files the entries under (the run-book's setup 4); a

@@ -17,7 +17,7 @@ for n in roundrock lincoln riverside; do # lincoln: a site started before the re
     echo "schools-start: $n is already running (pid $(cat "$S/visits/$n.pid")); run ./schools-stop.sh first"; exit 1
   fi
 done
-[ -d "$S/node_modules/@vta-developer-kit/hcp" ] || { echo "schools-start: run npm install in $S first (it links the developer kit's library)"; exit 2; }
+[ -d "$S/node_modules/@vta-developer-kit/hcp" ] && [ -d "$S/node_modules/@vta-developer-kit/interface" ] || { echo "schools-start: run npm install in $S first (it links the developer kit's library)"; exit 2; }
 # With ANTHROPIC_API_KEY in the environment, a Claude model (SCHOOL_FILL_MODEL, default claude-haiku-5-5) reads the
 # notes into each form. Without it, the rules fill the form.
 if [ -n "${ANTHROPIC_API_KEY:-}" ]; then

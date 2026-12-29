@@ -101,8 +101,11 @@ export function updateEnv(updates: Record<string, string | undefined>): void {
   writeFileSync(ENV_FILE, lines.join("\n") + "\n", { mode: 0o600 });
 }
 
-export const LOCAL_VTA_URL = "http://localhost:8100";
-export const LOCAL_VTC_URL = "http://localhost:8200";
+/** The local stack's base URL: the port compose publishes (`VTA_PORT` / `VTC_PORT`, from the environment or .env), else the default. */
+export const localUrl = (portVar: "VTA_PORT" | "VTC_PORT", get: (name: string) => string | undefined = env): string =>
+  `http://localhost:${get(portVar)?.trim() || (portVar === "VTA_PORT" ? "8100" : "8200")}`;
+export const LOCAL_VTA_URL = localUrl("VTA_PORT");
+export const LOCAL_VTC_URL = localUrl("VTC_PORT");
 
 /** Exit with a short actionable message instead of a stack trace. */
 export function die(msg: string): never {

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { parseMode } from "../env.js";
 import {
   composeEnv, composeProject, existingVolumes, hostFromLog, mediatorDidFromToml, memoryWarning, messagingVerdict, profileArgs, protocolsOf,
-  tunnelUrls, vtcMessagingVerdict, volumeGuard, webvhAtHost, type TunnelState,
+  tunnelRefusal, tunnelUrls, vtcMessagingVerdict, volumeGuard, waitForNames, webvhAtHost, type TunnelState,
 } from "../lib/tunnel.js";
 import { pins } from "../pins.js";
 
@@ -30,6 +30,35 @@ test("hostFromLog finds the quick-tunnel host and ignores the control plane", ()
   assert.equal(hostFromLog(log), "pretty-sample-words-here.trycloudflare.com");
   assert.equal(hostFromLog("only https://api.trycloudflare.com/tunnel"), undefined);
   assert.equal(hostFromLog(""), undefined);
+});
+
+test("tunnelRefusal explains the rate limit cloudflared reports as a JSON error", () => {
+  assert.match(tunnelRefusal("failed to unmarshal quick Tunnel: invalid character 'e' looking for beginning of value")!, /too many were requested/);
+  assert.match(tunnelRefusal("error code: 1015")!, /up to about an hour/);
+  assert.equal(tunnelRefusal("ERR failed to request quick Tunnel: Post \"https://api.trycloudflare.com/tunnel\": EOF"), undefined);
+});
+
+test("waitForNames keeps waiting for a late name, asks again only for the missing ones, and says so", async () => {
+  let clock = 0;
+  const asked: string[] = [], said: string[] = [];
+  const opts = { now: () => clock, sleep: async (ms: number) => { clock += ms; }, say: (l: string) => said.push(l) };
+  const late = async (h: string) => { asked.push(h); return h === "a" || clock >= 8 * 60_000; };
+  assert.deepEqual(await waitForNames(["a", "b"], late, opts), []);
+  assert.equal(clock, 9 * 60_000); // a minute more, for resolvers that remember "no such name"
+  assert.equal(asked.filter((h) => h === "a").length, 1);
+  assert.equal(said.length, 9);
+  assert.match(said[0]!, /publish 1 tunnel name.*leave it running/);
+});
+
+test("waitForNames says nothing when the names are there, and returns the missing ones at the deadline", async () => {
+  let clock = 0;
+  const said: string[] = [];
+  const opts = { now: () => clock, sleep: async (ms: number) => { clock += ms; }, say: (l: string) => said.push(l) };
+  assert.deepEqual(await waitForNames(["a"], async () => true, opts), []);
+  assert.deepEqual(said, []);
+  assert.equal(clock, 0);
+  assert.deepEqual(await waitForNames(["a", "b"], async (h) => h === "a", { ...opts, timeoutMs: 60_000 }), ["b"]);
+  assert.equal(clock, 60_000);
 });
 
 test("compose environment names the hosts, the mediator DID and turns the loopback allowance off", () => {

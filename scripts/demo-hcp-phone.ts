@@ -11,6 +11,8 @@ const kit = process.env.KIT_DIR!;
 const lab = await import(pathToFileURL(join(kit, "lab/node/lab.mjs")).href);
 const TT = (p: string) => `https://trusttasks.org/spec/${p}`;
 const PURPOSE = "https://registry.trustoverip.org/dtg/purpose/task-execution/1";
+/** Where Keyring files a person's notes, and what the sites ask for: the stand-in must match the real phone. */
+const CATEGORY = "general_preferences";
 const isConsent = (m: any) => (m?.body?.type ?? m?.type) === TT("task-consent/request/0.1");
 
 const s = lab.stack();
@@ -35,14 +37,14 @@ const decide = async (m: any, decision: "approve" | "deny") => {
 {
   const made = await wallet.task(TT("vta/contexts/create/1.0"), { id: "general", name: "General" });
   if (made?.payload?.code && !/exists|duplicate|conflict/i.test(JSON.stringify(made.payload))) throw new Error(`could not create the context: ${JSON.stringify(made.payload)}`);
-  const set = await wallet.task(TT("hcp/context-sources/set/0.1"), { sources: [{ contextId: "general", prefixes: [], defaultCategory: "general_preferences" }] });
+  const set = await wallet.task(TT("hcp/context-sources/set/0.1"), { sources: [{ contextId: "general", prefixes: [], defaultCategory: CATEGORY }] });
   if (set?.payload?.code) throw new Error(`could not set the person's HCP context: ${JSON.stringify(set.payload)}`);
 }
 
 // A made-up profile, written once per lab: the sites have something to read.
 {
   const seeder = lab.newClient();
-  const h = await seeder.requestAccess({ label: "Profile seeder", categories: ["profile"], purposes: [PURPOSE], actions: ["read", "write"], target: { vta: s.vtaDid } });
+  const h = await seeder.requestAccess({ label: "Profile seeder", categories: [CATEGORY], purposes: [PURPOSE], actions: ["read", "write"], target: { vta: s.vtaDid } });
   const m = await wallet.next(isConsent, 30);
   if (!m) throw new Error("the lab VTA sent no consent request for the profile seeder");
   await decide(m, "approve");
@@ -51,7 +53,7 @@ const decide = async (m: any, decision: "approve" | "deny") => {
   const held = await seeder.query(h.id, { purpose: PURPOSE });
   if (held.entries.length === 0) {
     for (const value of ["Name: Sam Rivera", "Grade: 10", "Courses: Algebra II (B), English (A)", "Activities: robotics club", "Awards: regional science fair, 2nd place"]) {
-      await seeder.createEntry(h.id, { category: "profile", value, purpose: PURPOSE, idempotencyKey: value });
+      await seeder.createEntry(h.id, { category: CATEGORY, value, purpose: PURPOSE, idempotencyKey: value });
     }
     console.log("seeded a made-up profile (Sam Rivera).");
   }
@@ -67,7 +69,7 @@ const started = spawnSync("examples/hcp-schools/schools-start.sh", {
     PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH}`,
     NODE_OPTIONS: `--import ${join(kit, "lab/node/hook.mjs")}`,
     HCP_SITE_ALLOW_PRIVATE: "1",
-    SCHOOL_CATEGORIES: "profile",
+    SCHOOL_CATEGORIES: CATEGORY,
   },
 });
 if (started.status !== 0) process.exit(1);

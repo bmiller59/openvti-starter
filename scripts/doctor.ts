@@ -8,14 +8,14 @@ import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
 import { resolve } from "node:path";
 import { devBanner } from "./banner.js";
-import { env, type Mode, modeInfo, runtime, vtcChoice } from "./env.js";
+import { env, LOCAL_VTA_URL, type Mode, modeInfo, runtime, vtcChoice } from "./env.js";
 import { composeArgv } from "./lib/tunnel.js";
 import { runtimeModeError } from "./lib/binary.js";
 import { anyRunning, binaryChecks } from "./lib/binary-run.js";
 import { modeLine, parseModeFlags } from "./lib/modes.js";
 import {
-  adbCheck, blocking, cloudflaredCheck, imagesToBuild, type Check, dockerCheck, DEV_PORTS, devPortCheck, formatChecks, imageChecks, imagesNeeded, CORS_PORTS, DEV_SCAN_RANGES, MEDIATOR_PORT, mediatorPortCheck, viteOriginCheck,
-  cpuCheck, diskCheck, dockerVmCheck, ramSwapCheck, memoryCheck, nodeCheck, STACK_PORTS, stackPortCheck, summary, vtiCheckout,
+  adbCheck, blocking, cloudflaredCheck, imagesToBuild, type Check, dockerCheck, DEV_PORTS, devPortCheck, formatChecks, imageChecks, imagesNeeded, CORS_PORTS, DEV_SCAN_RANGES, mediatorPort, mediatorPortCheck, viteOriginCheck,
+  cpuCheck, diskCheck, dockerVmCheck, ramSwapCheck, memoryCheck, nodeCheck, stackPorts, stackPortCheck, summary, vtiCheckout,
 } from "./lib/doctor.js";
 import { limitsFromEnv, type BuildLimits } from "./lib/build-limits.js";
 import { effectiveCores, realResources } from "./lib/host-resources.js";
@@ -117,8 +117,8 @@ export async function runChecks(o: DoctorOptions): Promise<Check[]> {
   const own = binary ? anyRunning() : daemon ? ownStackRunning() : false;
   const busyCache = new Map<number, boolean>();
   const busy = async (p: number) => { if (!busyCache.has(p)) busyCache.set(p, await portBusy(p)); return busyCache.get(p)!; };
-  for (const p of STACK_PORTS) {
-    if (p.port === 8200 && !o.withVtc) continue;
+  for (const p of stackPorts(env)) {
+    if (p.env === "VTC_PORT" && !o.withVtc) continue;
     const isBusy = await busy(p.port);
     let free: number | undefined;
     if (isBusy && !own) for (let c = p.port + 1; c < p.port + 30 && free === undefined; c++) if (!(await busy(c))) free = c;
@@ -126,16 +126,16 @@ export async function runChecks(o: DoctorOptions): Promise<Check[]> {
   }
   if (o.mode === "tunnel") {
     out.push(cloudflaredCheck(have("cloudflared")));
-    out.push(mediatorPortCheck(await busy(MEDIATOR_PORT) && !own));
+    out.push(mediatorPortCheck(await busy(mediatorPort(env)) && !own, mediatorPort(env)));
   }
   if (o.scope === "full") {
     const allowed = new Map<number, boolean>();
     for (const p of CORS_PORTS) allowed.set(p, await busy(p));
     const scan: number[] = [];
     for (const [lo, hi] of DEV_SCAN_RANGES) for (let p = lo; p <= hi; p++) scan.push(p);
-    const stackPorts: number[] = STACK_PORTS.map((s) => s.port);
-    const listening = (await Promise.all(scan.filter((p) => !stackPorts.includes(p)).map(async (p) => ((await busy(p)) ? p : 0)))).filter(Boolean);
-    const vtaUrl = process.env.VTA_URL ?? "http://localhost:8100";
+    const ownPorts = stackPorts(env).map((s) => s.port);
+    const listening = (await Promise.all(scan.filter((p) => !ownPorts.includes(p)).map(async (p) => ((await busy(p)) ? p : 0)))).filter(Boolean);
+    const vtaUrl = env("VTA_URL") ?? LOCAL_VTA_URL;
     for (const p of listening) {
       if (!(await isViteServer(p))) continue;
       const c = viteOriginCheck(p, await vtaAllowsOrigin(`http://localhost:${p}`, vtaUrl));

@@ -6,12 +6,12 @@ import "./lib/cli.js";
 import { existsSync, writeFileSync } from "node:fs";
 import { TASK_CONTEXT_UPDATE, VtaClient, buildDecision, extractRequests, fetchVtaDocument, submitDecision, verifyConsentRequest, withConsent } from "@starter/vta-client";
 import { devBanner } from "./banner.js";
-import { die, env, loadAdmin, mode, reachable } from "./env.js";
+import { LOCAL_VTA_URL, die, env, loadAdmin, mode, reachable } from "./env.js";
 import { APPROVER_FILE, loadApprover } from "./lib/approver.js";
 
 devBanner();
 if (mode() === "farm") die("the approvals demo needs your own VTA (MODE=local or MODE=tunnel). See docs/APPROVALS.md.");
-const url = env("VTA_URL") ?? "http://localhost:8100";
+const url = env("VTA_URL") ?? LOCAL_VTA_URL;
 const context = env("VTA_CONTEXT") ?? "my-app";
 const self = process.argv.includes("--self-approve");
 const phone = process.argv.includes("--phone");

@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { VtaClient, buildDecision, extractRequests, fetchVtaDocument, submitDecision, verifyConsentRequest } from "@starter/vta-client";
 import { devBanner } from "./banner.js";
-import { die, env, mode, reachable } from "./env.js";
+import { LOCAL_VTA_URL, die, env, mode, reachable } from "./env.js";
 import { loadApprover } from "./lib/approver.js";
 import { describeRequest } from "./lib/approvals.js";
 
@@ -18,7 +18,7 @@ const flag = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefine
 const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--match-code" && args[i - 1] !== "--deny") ?? ".vta/refusal.json";
 const deny = args.includes("--deny");
 if (mode() === "farm") die("the approvals demo needs your own VTA (MODE=local or MODE=tunnel). See docs/APPROVALS.md.");
-const url = env("VTA_URL") ?? "http://localhost:8100";
+const url = env("VTA_URL") ?? LOCAL_VTA_URL;
 const me = loadApprover();
 const input = JSON.parse(file === "-" ? readFileSync(0, "utf8") : readFileSync(file, "utf8"));
 const mine = extractRequests(input).filter((r: any) => r.recipient === me.did);

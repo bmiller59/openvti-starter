@@ -8,7 +8,7 @@ Back to the [docs index](README.md). This is the acceptance run for step 5 of th
 "Done when both pass connect, confirm, restart and revoke against a local VTA and mediator with a real phone, with no
 module." The headless tests (`node --test examples/hcp-schools/hcp-site/*.test.mjs`) run the same four steps against the
 developer kit's fake VTA and a simulated phone. They are evidence that the site's code is right, not that a real VTA,
-mediator or phone agrees. Nothing in this repository has been run against a real phone.
+mediator or phone agrees. Keyring itself has been run in an Android emulator, not on a physical phone.
 
 "No module" means: no connect service, no OIDC bridge, no helper program. The site is the only HCP client, in process.
 
@@ -25,33 +25,35 @@ mediator or phone agrees. Nothing in this repository has been run against a real
 
 ## Setup
 
-1. Start the lab: `npm ci && npm run images:pull && npm run up -- --tunnel`. It must end with the probe passing.
-2. Link the phone to the lab VTA as its owner, as in steps 2 and 3 of [agent-connect](../examples/agent-connect/README.md#steps)
-   (add the VTA in Keyring, give its code to the lab with `npm run agent-connect:link -- <code>`). Skip the plugin steps:
-   this run does not use the plugin or Claude Code. Write down the VTA's address (`VTA_DID` in `.env`): you type it into the sites.
-3. Put the library in the sites: `cd examples/hcp-schools && npm install`. Check that `node_modules/@vta-developer-kit/hcp` is a link
+1. Start the lab: `npm ci && npm run start:hcp-phone`. It must end with the probe passing. (A lab from `npm run start:oidc-phone`
+   works too; then also run `npm run hcp:kit`.)
+2. Link the phone to the lab VTA as its owner: steps 1 and 2 of [phone-sign-in.md](phone-sign-in.md#on-the-phone), where Keyring
+   shows **Your owner code** and `npm run agent-connect:link -- <code>` takes it. Leave Keyring open; it continues by itself. The
+   command must end with **this phone now answers HCP requests**. If it does not, run `npm run agent-connect:link -- name`: without it
+   the VTA has two administrators and refuses every request ([why](phone-sign-in.md#what-linking-does)).
+   Write down the VTA's address (`VTA_DID` in `.env`): you type it into the sites.
+3. The start command put the library in the sites (by hand: `cd examples/hcp-schools && npm install`). Check that `node_modules/@vta-developer-kit/hcp` is a link
    to the kit and that it loads: `node -e "import('@vta-developer-kit/hcp').then(m => console.log(typeof m.HcpKitClient))"` prints `function`.
-4. Put made-up data in the profile, in Keyring's "Your profile". For Round Rock: a name, a grade, completed courses with
-   grades. For Riverside: a name, a grade, activities, awards. Note, for each, the **category** the entry is filed under.
-   The sites ask for `SCHOOL_CATEGORIES` (default `profile`); if the arrived list in the run is empty or short, the category
-   name differs: set `SCHOOL_CATEGORIES=<the names, comma-separated>` and start again. Record what you used.
+4. Put made-up data in the profile: in Keyring, **AI agents**, **Your profile**, **Add a note**. For Round Rock: a name, a grade,
+   completed courses with grades. For Riverside: a name, a grade, activities, awards. Keyring files every note under the HCP category
+   `general_preferences`, which is what the sites ask for. For notes another app filed elsewhere, start the sites with
+   `SCHOOL_CATEGORIES=<the names, comma-separated>`; the VTA sends only notes in the categories that were asked for.
 5. Start the sites: `./schools-start.sh` (add `SCHOOL_TRACE=1` to see the "What is happening" log, which helps when
    something stops). Both must answer: it prints each site's title. Logs: `visits/roundrock.log`, `visits/riverside.log`.
-6. Confirm there is no module: in the kit, `ls modules/` shows nothing but a placeholder (or is absent); no connect-service
-   or bridge process runs (`ps aux | grep -i -E "connect-service|oidc"` finds nothing); and each site has no child process
-   (`pstree -p $(cat visits/roundrock.pid)` shows the node process alone).
+6. Confirm the site is the only HCP client: it has no child process (`pgrep -P "$(cat visits/roundrock.pid)"` prints nothing; the
+   same for `riverside.pid`). After `start:oidc-phone` an OIDC provider container also runs: it is the sign-in demo's, and takes no part here.
 
 ## The run, for each site (do Round Rock, then Riverside)
 
 Open the site (http://localhost:8788/ or :8789/) on the computer. Tick each line only when you saw it.
 
 **A. Connect**
-1. Type the VTA's address, press **Fill with Keyring**. The page says it is waiting for your approval.
-2. On the phone, open Requests. Seen with VTA 0.111.0 (stand-in phone) on a lab made by the current `vta-entrypoint.sh`:
-   "Agent …xxxxxxxx (did:key:…), operated by OpenVTI starter lab (demo), asks to use your context. The agent says it asks on
-   behalf of Round Rock High School (stated by the agent, not verified).", "read: profile.", "For: Transfer enrollment: your name,
-   grade and courses." It must ask for no other category and no write. Record what Keyring shows. Approve it. A VTA set up
-   before this wording keeps its config (first boot only): it names no operator.
+1. Type the VTA's address, press **Fill with Keyring**. The page says it is waiting for your approval and shows a **four-digit number**.
+2. On the phone, open **AI agents**, **Requests**, and the waiting line (it expires after about 5 minutes). Keyring asks for the number first:
+   type the one on the page. **You get one try**; a wrong number ends the request. Then it shows what is asked. Seen in an emulator (Keyring
+   b5109d203, VTA 0.111.0): "Let “Unnamed reader” read your profile?", the school's sentence, "Reads: general preferences", "For: 4 hours". It must
+   ask for no other category and no write. Record what Keyring shows, then press **Approve with fingerprint**.
+   **Do not press Android's Back on this screen: it counts as Decline**, and the site has to ask again.
 3. Within a few seconds the page changes to **Is this yours? Check what arrived**.
 
 **B. Confirm (the gate)**
@@ -104,6 +106,9 @@ Step 5 is done only when both rows read pass on A to D, and line 6 of the setup 
   tunnel is down: `npm run tunnel:probe`. For a lab on private names, start the sites with `HCP_SITE_ALLOW_PRIVATE=1`
   (demo only; `ALLOW_INSECURE` would resolve DIDs over plain http). The host rules for the VTA DID still apply.
 - **Waiting forever:** the request is held at the VTA until the phone decides. Check the phone's Requests list, then the VTA's log (`npm run vta:logs`).
-- **Arrived list empty:** the category (setup 4).
+- **"Your VTA could not be reached, or it refused the request"** and the VTA's log says `Ambiguous`, or **Your profile** does not load on the phone:
+  the phone was not named (setup 2): `npm run agent-connect:link -- name`.
+- **"You said no on your phone"** when you did not: Android's Back on the approve screen is a Decline. Ask again.
+- **"Nothing was sent"** after an approval: no note is filed under a category the site asked for (setup 4).
 - **Restart asks again:** `visits/identity-*` must be the same folder across the stop and start, and the grant must not have ended.
 - **No answer from DIDComm:** the library reaches the VTA over DIDComm through its mediator here; the TSP leg over a mediator is not provided by the kit yet.

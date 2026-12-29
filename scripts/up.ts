@@ -17,7 +17,7 @@ import { anyRunFiles, requireBinaries, resolveNow, startVta, stopBinaries } from
 import { confirm } from "./lib/prompt.js";
 import { modeLine, parseModeFlags } from "./lib/modes.js";
 import {
-  clearStackFiles, dc, existingStackVolumes, have, imageLabel, readStackMode, readTunnel, sleep, startTunnel, stopTunnels, waitFor200,
+  clearStackFiles, dc, existingStackVolumes, have, imageLabel, readStackMode, readTunnel, sleep, startTunnel, stopTunnels, tunnelNames, waitFor200,
   writeStackMode, writeTunnel, stopApp,
 } from "./lib/compose.js";
 import { currentMode, imagesAvailable, imageSpecs, imageStatus, realDocker, useImages, type ImageKind } from "./lib/images.js";
@@ -75,14 +75,14 @@ async function tunnelUp(): Promise<void> {
 
   npm("vta:keygen");
   removeEnv(TUNNEL_ENV_KEYS);
-  console.log("starting 3 quick tunnels (about 15 s)...");
+  console.log(`starting ${wantVtc ? 3 : 2} quick tunnels...`);
   const state: TunnelState = { vtaHost: "", vtcHost: "", medHost: "", startedAt: new Date().toISOString(), pids: [] };
   try {
     // 1. tunnels first: every DID and config below names these hostnames.
     const wanted: ["vtaHost" | "medHost" | "vtcHost", string, number][] = [["vtaHost", "vta", 8100], ["medHost", "mediator", 7037]];
     if (wantVtc) wanted.push(["vtcHost", "vtc", 8200]);
     for (const [key, name, port] of wanted) {
-      const t = await startTunnel(name, Number(process.env[`${name.toUpperCase()}_PORT`] ?? port));
+      const t = await startTunnel(name, Number(env(`${name.toUpperCase()}_PORT`) ?? port));
       state[key] = t.host;
       state.pids.push(t.pid);
     }
@@ -96,7 +96,8 @@ async function tunnelUp(): Promise<void> {
     state.mediatorDid = mediatorDidFromToml(line ?? "");
     if (!state.mediatorDid) throw new Error("could not read the mediator DID from its config.");
     writeTunnel(state);
-    if (!(await waitFor200(`${urls.mediator}/mediator/v1/livez`, 90_000))) throw new Error(`the mediator is up but ${urls.mediator} does not answer through the tunnel (DNS can lag; try the probe again in a minute).`);
+    await tunnelNames([state.vtaHost, state.medHost, ...(state.vtcHost ? [state.vtcHost] : [])]);
+    if (!(await waitFor200(`${urls.mediator}/mediator/v1/livez`, 90_000))) throw new Error(`the mediator is up but ${urls.mediator} does not answer through the tunnel; see .vta/cloudflared-mediator.log.`);
     // The mediator's DID is a did:webvh that the VTA, the VTC and every client resolve at its tunnel host: wait until it is served.
     if (!(await waitFor200(`${urls.mediator}/.well-known/did.jsonl`, 90_000))) throw new Error(`the mediator's DID log is not reachable at ${urls.mediator}/.well-known/did.jsonl.`);
     // 3. VTA, then check its did:webvh resolves at the public host before anything else needs it.
@@ -117,7 +118,14 @@ async function tunnelUp(): Promise<void> {
   }
   await sleep(1000);
   console.log("\nrunning the tunnel probe:");
-  const probe = spawnSync("npm", ["run", "--silent", "tunnel:probe"], { stdio: "inherit", env: { ...process.env, DEV_BANNER_SHOWN: "1", MODE: "tunnel" } });
+  const runProbe = () => spawnSync("npm", ["run", "--silent", "tunnel:probe"], { stdio: "inherit", env: { ...process.env, DEV_BANNER_SHOWN: "1", MODE: "tunnel" } });
+  let probe = runProbe();
+  if (probe.status !== 0) {
+    // The VTA may still be connecting to the mediator (it retries by itself).
+    console.log("\nchecking once more in 30 s...");
+    await sleep(30_000);
+    probe = runProbe();
+  }
   if (probe.status !== 0) die("the tunnel probe found a problem (above). The stack is left running; fix it or tear it down with npm run down.");
   console.log(`\nVTA ${tunnelUrls(state).vta}\n${wantVtc ? `VTC ${tunnelUrls(state).vtc}\n` : ""}These URLs are public and die with this run. Tear down: npm run down.`);
 }

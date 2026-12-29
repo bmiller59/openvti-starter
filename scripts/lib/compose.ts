@@ -1,11 +1,12 @@
 // Side-effecting helpers for MODE=tunnel and the compose stack (Docker, the file system, cloudflared).
 // The decisions they act on are pure and tested in ./tunnel.ts.
 import { spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { lookup, resolve4, resolveNs, Resolver } from "node:dns/promises";
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { pins } from "../pins.js";
 import { env } from "../env.js";
 import { IMAGE_KINDS, useImages } from "./images.js";
-import { composeEnv, composeFor, composeProject, existingVolumes, hostFromLog, MODE_FILE, TUNNEL_FILE, type StackMode, type TunnelState } from "./tunnel.js";
+import { composeEnv, composeFor, composeProject, existingVolumes, hostFromLog, MODE_FILE, tunnelRefusal, TUNNEL_FILE, waitForNames, type StackMode, type TunnelState } from "./tunnel.js";
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,7 +76,35 @@ export async function startTunnel(name: string, port: number, timeoutMs = 60_000
     await sleep(500);
   }
   if (child.pid) try { process.kill(child.pid); } catch { /* already gone */ }
-  throw new Error(`cloudflared did not print a tunnel host for the ${name} within ${timeoutMs / 1000} s (see ${log}). Quick tunnels can be flaky or rate limited: try again in a minute.`);
+  const why = tunnelRefusal(readFileSync(log, "utf8"));
+  throw new Error(why ? `no tunnel for the ${name}. ${why}` : `cloudflared did not print a tunnel host for the ${name} (see ${log}). Try again in a minute.`);
+}
+
+/**
+ * Whether a tunnel's name is published, asked of Cloudflare's own name servers: asking the usual resolver too early makes it
+ * remember "no such name" for a minute. Networks that block direct DNS fall back to the usual resolver.
+ */
+async function namePublished(host: string): Promise<boolean> {
+  zoneServers ??= Promise.all((await resolveNs("trycloudflare.com").catch(() => [])).map((ns) => resolve4(ns).catch(() => []))).then((ips) => ips.flat());
+  const servers = await zoneServers;
+  if (servers.length) {
+    try {
+      const r = new Resolver({ timeout: 3000, tries: 1 });
+      r.setServers(servers);
+      return (await r.resolve4(host)).length > 0;
+    } catch (e) {
+      if ((e as { code?: string }).code === "ENOTFOUND") return false;
+    }
+  }
+  zoneServers = undefined; // no direct answer: look the servers up again next time
+  return lookup(host).then(() => true, () => false);
+}
+let zoneServers: Promise<string[]> | undefined;
+
+/** Wait for the tunnels' names, or throw saying which never appeared. */
+export async function tunnelNames(hosts: string[]): Promise<void> {
+  const missing = await waitForNames(hosts, namePublished);
+  if (missing.length) throw new Error(`Cloudflare did not publish ${missing.join(", ")} within 30 minutes. Cloudflare created the tunnel but not its DNS record: npm run down, then try again later.`);
 }
 
 /** Stop the cloudflared processes `up` recorded, but only if the pid still is a cloudflared. */

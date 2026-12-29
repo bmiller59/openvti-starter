@@ -27,9 +27,9 @@ takes the grant back from its sealed store, without a new request.
 One scan (a code the phone reads) is built into the session and tested against the kit's fake, but off in the sites:
 it needs an inbox on a mediator, which the kit does not provide yet.
 
-**Status.** The headless tests pass against the kit's fake VTA. The plan's step 5 is **not done** until the sites have
-passed connect, confirm, restart and revoke against a local VTA and mediator with a real phone, with no module. That
-run has not been made; its exact steps are in [../../docs/hcp-step-5-run-book.md](../../docs/hcp-step-5-run-book.md).
+**Status.** The headless tests pass against the kit's fake VTA. With the Keyring app in an Android emulator, connect, confirm, restart and
+revoke passed for Round Rock, and connect and giving the access back for Riverside (2026-12-28). The plan's step 5 is **not done** until the full
+run-book has passed on a physical phone: [../../docs/hcp-step-5-run-book.md](../../docs/hcp-step-5-run-book.md).
 
 The form can be filled by a Claude model reading the notes the site may read: set `ANTHROPIC_API_KEY` (and optionally
 `SCHOOL_FILL_MODEL`, default `claude-haiku-5-5`). The model is asked only for the school's fields, and a value is kept
@@ -40,7 +40,7 @@ key, or on any error, a rule-based reader fills the form, and nothing is sent to
 ## What you need
 
 - A VTA that serves HCP (built with the `hcp` feature), which you hold, with entries filed under the categories the
-  school asks for (`SCHOOL_CATEGORIES`, default `profile`).
+  school asks for (`SCHOOL_CATEGORIES`, default `general_preferences`, where Keyring files your notes).
 - Keyring on your phone, linked to that VTA.
 - Node 22+ with npm 10+ (npm 9 fails with a 404 for `@vta-developer-kit/interface`) and the kit checked out beside this repository: `package.json` names it as a local path dependency (`file:` to the
   kit's `packages/hcp`, which must be built). Today: `git clone https://github.com/bmiller59/vta-developer-kit` next to this

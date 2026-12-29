@@ -14,6 +14,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "1.12.0",
     "@vta-developer-kit/hcp": "file:../../../vta-developer-kit/packages/hcp",
+    "@vta-developer-kit/interface": "file:../../../vta-developer-kit/packages/interface",
     "@openvtc/vti-didcomm-js": "0.18.0"
   }
 }

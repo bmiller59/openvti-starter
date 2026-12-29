@@ -207,14 +207,16 @@ VTA build features. Two changes to the images you already know:
 | Symptom | Likely cause | What to do |
 |---|---|---|
 | `up` says `cloudflared` is missing | not on PATH | Install it (see the error text); no account needed |
-| "cloudflared did not print a tunnel host" | quick tunnels flaky or rate limited | wait a minute and run `npm run down` then `up` |
+| "Cloudflare refused a new quick tunnel" | too many requested from this network (HTTP 429, error 1015) | `npm run down`, wait up to an hour, then `up`; asking again sooner does not help |
+| "cloudflared did not print a tunnel host" | quick tunnels are flaky | wait a minute and run `npm run down` then `up` |
+| "waiting for Cloudflare to publish" | Cloudflare publishes the names of new quick tunnels late: 2 to 22 minutes was common in December 2026 ([cloudflared issue 1835](https://github.com/cloudflare/cloudflared/issues/1835)) | leave it running (it waits up to 30 minutes); a restart begins the wait again and uses up the limit above |
 | "no usable image" | not pulled or built | `npm run images:pull`, or `npm run setup` (add `-- --tunnel` for the mediator), or the `images:build` commands in the message; `npm run doctor` lists them with times |
 | "refusing to start ... volume was set up for" | stale volume for another host | `npm run down`, then `up` |
 | probe: "DID names a different host" | a tunnel restarted under a live VTA | the DID is bound to the old host: `down`, then `up` |
 | probe: MESSAGING DEGRADED / VTA reports REST only | mediator refused or unreachable (a closed ACL answers 403 to a `did:webvh` VTA), or `tsp` not built in | `docker compose --profile messaging logs vta mediator`; confirm the mediator ACL is open and the VTA image has `tsp` |
 | public hosts answer 502 | tunnel is up but nothing listens behind it | `docker compose ps`; start the service |
 | public hosts answer 530 / 1033 | the tunnel process is gone | `npm run down` and `up` (new URLs, new DIDs) |
-| right after `up`, a public URL does not resolve | DNS for a fresh host lags a few seconds | wait and run `npm run tunnel:probe` again |
+| right after `up`, a public URL does not resolve | your resolver looked the name up too early and remembers that for a minute | wait and run `npm run tunnel:probe` again |
 | VTA and VTC answer 500 "No challenge found" | the mediator's redis was flushed | restart the VTA and VTC; avoid flushing |
 | hosted or organiser mediator rejects the VTA | its ACL is closed to your DID | ask the operator for its ACL mode; otherwise use this mode's own mediator |
 | a template's dev page cannot reach the VTA | the page runs on a port other than 3000, 5173 or 8000 | those are the allowed origins (as in local mode) |

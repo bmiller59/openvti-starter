@@ -26,10 +26,10 @@ key folders, no temp files. The lab VTA is left alone unless you ask for it to b
 All commands run from the repo root. `npm run agent-connect -- <command>` is `examples/agent-connect/agent-connect.sh <command>`.
 
 1. **Start the lab** (once; skip if it is running): `npm ci && npm run images:pull && npm run up -- --tunnel`.
-2. **Link your phone to the lab VTA as its administrator.** In Keyring add the lab VTA (its DID is `VTA_DID` in `.env`). Keyring's link screen
-   shows a code ("Send this code to your agent's admin"). Give it to the lab:
-   `npm run agent-connect:link -- <code>`. Finish linking in Keyring, then `npm run agent-connect:link -- list`: the newest `admin`
-   line is your phone's long-term DID (Keyring swaps the code for it). Agent connect asks for an administrator phone on purpose; this is a shortcut for the lab only.
+2. **Link your phone to the lab VTA as its administrator.** In Keyring add the lab VTA (its DID is `VTA_DID` in `.env`). Keyring shows
+   **Your owner code**. Give it to the lab: `npm run agent-connect:link -- <code>`, and leave Keyring open: it continues by itself. The command
+   then prints your phone's long-term DID (Keyring swaps the code for it) and names it as the one HCP requests go to
+   ([what linking does](../../docs/phone-sign-in.md#what-linking-does)). Agent connect asks for an administrator phone on purpose; this is a shortcut for the lab only.
 3. **Version rule** for the VTA's `[hcp] management_client` line (see [below](#vta-version-note)). The starter's pinned VTA is 0.111.0 (`pins.json`; not re-checked for this line since the 0.100.0 pin: the check below decides): run
    `npm run agent-connect -- vta-config check`; it must say there is no line (a fresh lab has none). Only on a 0.95.x lab, run
    `npm run agent-connect -- vta-config set <the phone's DID>`.
@@ -68,7 +68,7 @@ Agent connect's HCP parts need to know which key is "the phone". Which VTA versi
 | Lab VTA | `[hcp] management_client` in the VTA's `config.toml` |
 |---|---|
 | 0.95.x (older labs) | **needed**: `npm run agent-connect -- vta-config set <the phone's DID>`. Without it, a lab with two administrators (the lab's own plus the phone) has no Management Client and HCP requests are refused. |
-| 0.97.0 or later (what `pins.json` has on main) | **must not be there**: with the line set the VTA treats it as fixed and refuses to let the phone set it (`fixedByProvider`). `vta-config clear` removes it. |
+| 0.97.0 or later (what `pins.json` has on main) | **must not be there**: with the line set the VTA treats it as fixed and refuses to let the phone set it (`fixedByProvider`). `vta-config clear` removes it. `npm run agent-connect:link` sets the phone at the VTA instead. |
 
 This kit's lab never writes that line, so a fresh lab has none; `vta-config` edits the config in the VTA's volume and restarts the VTA.
 The version it applies is `pins.json`'s, or `VTA_VERSION` if you run another ([.env.example](.env.example)). `start` runs `vta-config check` and tells you, but pairing itself does not depend on it.

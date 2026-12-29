@@ -164,11 +164,12 @@ STARTER=<path to this repository> VTA_IMAGE=vta:0.111.0-34414d8f MEDIATOR_IMAGE=
 It needs the redis image and the front image named in its `lab/stack.sh` pulled first (`npm run demo:hcp` does that), and it rewrites
 the tracked `lab/RESULTS.md` (`git checkout lab/RESULTS.md` afterwards).
 
-**3c. With a real phone.** Not run. The run-book is [hcp-step-5-run-book.md](hcp-step-5-run-book.md): the two school sites against a local VTA and mediator with Keyring on a
+**3c. With a real phone.** `npm run start:hcp-phone`. Run on 2026-12-28 with the Keyring app in an Android emulator (link, note, request, number, approve,
+confirm, site restart, revoke, decline), **not on a physical phone**. The run-book is [hcp-step-5-run-book.md](hcp-step-5-run-book.md): the two school sites against a local VTA and mediator with Keyring on a
 phone (connect, confirm, restart, revoke). It needs a mediator, which this starter's default local stack does not have (`MODE=tunnel` does, [MODES.md](MODES.md)).
 
 What 3a and 3b prove: the kit's HCP client and the two school sites connect to a real VTA through a real mediator, get a grant, read,
-and see a revoke, **with a stand-in for the phone**. What they do not prove: Keyring, a phone, or a person's real consent screen.
+and see a revoke, **with a stand-in for the phone**. What they do not prove (3c does, in an emulator): Keyring, a phone, or a person's real consent screen.
 The consent request the VTA sends (0.111.0) says "Agent …xxxxxxxx, operated by OpenVTI starter lab (demo)", that it asks on
 behalf of the school (stated by the agent, not verified), and the school's purpose sentence. This needs a developer kit whose
 HCP library sends `purposeDescriptions` and `requestingParty` (OpenVTC/vta-developer-kit PR #1), and a VTA volume made by

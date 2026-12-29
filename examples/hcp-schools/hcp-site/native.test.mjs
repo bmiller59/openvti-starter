@@ -18,6 +18,7 @@ import { createTraceLog } from "./trace.mjs";
 delete process.env.ANTHROPIC_API_KEY;
 const kit = await import("@vta-developer-kit/hcp").catch(() => null);
 const fakes = kit ? await import("@vta-developer-kit/hcp/testing") : null;
+const { matchNumber } = kit ? await import("@vta-developer-kit/interface") : {};
 const skip = kit ? false : "the developer kit is not installed (npm install in examples/hcp-schools)";
 
 const PURPOSE = fakes?.PURPOSE;
@@ -59,6 +60,7 @@ function visit(w, k, opts = {}) {
     purpose: PURPOSE,
     vtaDid: w.vta.did,
     rememberVta: (d) => w.remembered.set("vta", d),
+    matchNumber,
     callModel: null,
     pollMs: 0,
     trace,
@@ -78,6 +80,28 @@ async function until(s, ok, ms = 5000) {
 }
 const idOf = (k) => k.client.connections()[0].id;
 const everything = (s, k, w) => JSON.stringify([s.snapshot(), renderPage(s.snapshot(), { trace: s.trace?.list() }), s.trace?.list(), k.client.connections()]);
+
+test("a typed address: the page shows the number the phone will ask for, on the first ask and on asking again", { skip }, async () => {
+  const w = world();
+  const seen = [];
+  for (const again of [false, true]) {
+    const k = w.boot();
+    const s = visit(w, k, { again });
+    await s.start();
+    const snap = s.snapshot();
+    // What the phone computes, from the request it was sent: its thread and the client that signed it.
+    const expected = matchNumber(k.client.threadOf(idOf(k)), w.identity.did);
+    assert.match(expected, /^\d{4}$/);
+    assert.equal(snap.phase, "waiting");
+    assert.equal(snap.matchNumber, expected);
+    assert.ok(renderPage(snap).includes(`<p class="number">${expected}</p>`));
+    assert.ok(!JSON.stringify(s.trace.list()).includes(expected), "the sidebar never holds the digits");
+    seen.push(k.client.threadOf(idOf(k)));
+    s.stop();
+  }
+  assert.notEqual(seen[0], seen[1], "asking again is a new request, with its own number");
+  assert.throws(() => visit(w, w.boot(), { matchNumber: undefined }), /matchNumber/);
+});
 
 test("connect, then confirm: what arrived is shown and unused until the visitor confirms", { skip }, async () => {
   const w = world();
@@ -444,7 +468,7 @@ test("the school's request: its purpose and categories come from the environment
   assert.throws(() => schoolRequest({ SCHOOL_PURPOSE_URI: "to fill a form" }), /must be a URI/);
   assert.deepEqual(r.request.categories, ["profile", "courses"]);
   assert.deepEqual(r.request.actions, ["read"]);
-  assert.deepEqual(schoolRequest({}).request.categories, ["profile"]);
+  assert.deepEqual(schoolRequest({}).request.categories, ["general_preferences"], "what Keyring files notes under");
 });
 
 test("the host: the client's key, seal key and records are made once, private, and kept across a restart", { skip }, async () => {
