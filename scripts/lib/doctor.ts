@@ -9,13 +9,17 @@ export type Level = "ok" | "warn" | "fail";
 export interface Check { level: Level; name: string; detail: string; fix?: string }
 
 /** Ports the kit uses. `stack` ports must be free (or held by this stack) for `up`; `dev` ports only matter for the templates. */
-export const STACK_PORTS = [{ port: 8100, what: "VTA", env: "VTA_PORT" }, { port: 8200, what: "VTC", env: "VTC_PORT" }] as const;
+/** The ports the stack publishes: `VTA_PORT` / `VTC_PORT` (environment or .env) as compose reads them, else the defaults. */
+export const stackPorts = (get: (name: string) => string | undefined) => [
+  { port: Number(get("VTA_PORT")) || 8100, what: "VTA", env: "VTA_PORT" },
+  { port: Number(get("VTC_PORT")) || 8200, what: "VTC", env: "VTC_PORT" },
+];
 export const DEV_PORTS = [
   { port: 5173, what: "web-vta-app and community-dashboard (Vite)", use: (p: number) => `npm run dev -w @starter/web-vta-app -- --port ${p}` },
   { port: 3000, what: "tsp-ping page and npm run e2e", use: (p: number) => `npm run dev -w @starter/tsp-ping -- --port ${p}` },
   { port: 4000, what: "inbox-verifier", server: true, use: (p: number) => `INBOX_PORT=${p} npm start -w @starter/inbox-verifier` },
 ] as const;
-export const MEDIATOR_PORT = 7037;
+export const mediatorPort = (get: (name: string) => string | undefined): number => Number(get("MEDIATOR_PORT")) || 7037;
 /** Preferred origins to suggest when a template port is busy. The full default list is in packages/vta-client/src/cors.ts. */
 export const CORS_PORTS = [3000, 5173, 8000];
 /** Where a Vite dev server may land (3000s, vite preview, 5173+, 8000s); `detectViteServers` looks only here. */
@@ -97,7 +101,7 @@ export function stackPortCheck(p: PortProbe & { what: string; env: string }, fre
   return {
     level: "fail", name, detail: `already in use by another program`,
     fix: free
-      ? `stop that program, or start on another port: ${p.env}=${free} npm run up (a fresh stack only; set the matching ${p.env === "VTA_PORT" ? "VTA_URL" : "VTC_URL"}). Find the program with: lsof -i :${p.port}`
+      ? `stop that program, or start on another port: ${p.env}=${free} before the same command (a fresh stack only; put it in .env to keep it). Find the program with: lsof -i :${p.port}`
       : `stop that program (lsof -i :${p.port})`,
   };
 }
@@ -125,10 +129,10 @@ export function viteOriginCheck(port: number, allowed: boolean | undefined): Che
   };
 }
 
-export function mediatorPortCheck(busy: boolean): Check {
+export function mediatorPortCheck(busy: boolean, port = 7037): Check {
   return busy
-    ? { level: "fail", name: `Port ${MEDIATOR_PORT} (mediator)`, detail: "already in use by another program", fix: `stop it (lsof -i :${MEDIATOR_PORT}); MODE=tunnel needs this port for the mediator` }
-    : { level: "ok", name: `Port ${MEDIATOR_PORT} (mediator)`, detail: "free" };
+    ? { level: "fail", name: `Port ${port} (mediator)`, detail: "already in use by another program", fix: `stop it (lsof -i :${port}), or set MEDIATOR_PORT to a free port; MODE=tunnel needs one for the mediator` }
+    : { level: "ok", name: `Port ${port} (mediator)`, detail: "free" };
 }
 
 /** Which images a mode needs. */

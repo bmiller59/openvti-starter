@@ -82,7 +82,7 @@ async function tunnelUp(): Promise<void> {
     const wanted: ["vtaHost" | "medHost" | "vtcHost", string, number][] = [["vtaHost", "vta", 8100], ["medHost", "mediator", 7037]];
     if (wantVtc) wanted.push(["vtcHost", "vtc", 8200]);
     for (const [key, name, port] of wanted) {
-      const t = await startTunnel(name, Number(process.env[`${name.toUpperCase()}_PORT`] ?? port));
+      const t = await startTunnel(name, Number(env(`${name.toUpperCase()}_PORT`) ?? port));
       state[key] = t.host;
       state.pids.push(t.pid);
     }

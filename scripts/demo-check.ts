@@ -7,7 +7,7 @@ import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { VtaClient } from "@starter/vta-client";
-import { LOCAL_VTA_URL, loadAdmin } from "./env.js";
+import { LOCAL_VTA_URL, env, loadAdmin } from "./env.js";
 
 type Row = { id: string; what: string; status: "ok" | "FAIL" | "not run"; detail: string };
 const rows: Row[] = [];
@@ -18,9 +18,10 @@ const add = (id: string, what: string, status: Row["status"], detail: string) =>
 const OIDC_ENV = ".vta/oidc-lab-env.json";
 
 // 1. the VTA is up and serves the Trust Tasks both demos need
+const vtaUrl = (env("VTA_URL") ?? LOCAL_VTA_URL).replace(/\/+$/, ""); // .env has the address `npm run up` provisioned, whatever its port
 let admin: VtaClient | undefined;
 try {
-  admin = await VtaClient.connect(LOCAL_VTA_URL, loadAdmin(), undefined);
+  admin = await VtaClient.connect(vtaUrl, loadAdmin(), undefined);
   await admin.authenticate();
   const types = await admin.discover();
   add("vta", "the VTA answers and the admin signs in", "ok", `${admin.vtaDid}`);
@@ -29,7 +30,7 @@ try {
   const prov = types.filter((t) => /provision\/integration/.test(t));
   add("provision-0.5", "the VTA serves provision/integration 0.5 (what the OIDC provider's setup needs)", prov.some((t) => /integration\/0\.5/.test(t)) ? "ok" : "FAIL", prov.join(", ") || "no provision/integration type in discovery");
 } catch (e) {
-  add("vta", "the VTA answers and the admin signs in", "not run", `no VTA at ${LOCAL_VTA_URL} (${String(e).slice(0, 120)}). Run: npm run up`);
+  add("vta", "the VTA answers and the admin signs in", "not run", `no VTA at ${vtaUrl} (${String(e).slice(0, 120)}). Run: npm run up`);
 }
 
 // 2. OIDC sign-in with the scripted stand-in wallet, against the real provider

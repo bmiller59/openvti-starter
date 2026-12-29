@@ -31,7 +31,7 @@ test("a busy stack port fails with the env override and a free port, unless this
   const busy = { port: 8100, what: "VTA", env: "VTA_PORT", busy: true, ownStack: false };
   const c = stackPortCheck(busy, 8101);
   assert.equal(c.level, "fail");
-  assert.match(c.fix!, /VTA_PORT=8101 npm run up/);
+  assert.match(c.fix!, /VTA_PORT=8101 before the same command/);
   assert.match(c.fix!, /lsof -i :8100/);
   assert.equal(stackPortCheck({ ...busy, ownStack: true }, 8101).level, "ok");
   assert.equal(stackPortCheck({ ...busy, busy: false }, undefined).level, "ok");

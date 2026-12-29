@@ -9,7 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { VtaClient } from "@starter/vta-client";
-import { LOCAL_VTA_URL, die, loadAdmin, reachable } from "./env.js";
+import { LOCAL_VTA_URL, die, env, loadAdmin, reachable } from "./env.js";
 import { composeEnvNow } from "./lib/compose.js";
 import { imageSpecs, realDocker } from "./lib/images.js";
 import { pins } from "./pins.js";
@@ -65,7 +65,7 @@ for (let i = 0; i < 60 && !did; i++) {
 if (!did) die("the provider did not write its setup key in 2 minutes. See `docker compose -p <project> logs oidc-provider`.");
 console.log(`provider setup DID: ${did}`);
 
-const baseUrl = (process.env.VTA_URL ?? LOCAL_VTA_URL).replace(/\/+$/, "");
+const baseUrl = (env("VTA_URL") ?? LOCAL_VTA_URL).replace(/\/+$/, "");
 const admin = await reachable("VTA", baseUrl, () => VtaClient.connect(baseUrl, loadAdmin(), undefined));
 await reachable("VTA", baseUrl, () => admin.authenticate());
 
