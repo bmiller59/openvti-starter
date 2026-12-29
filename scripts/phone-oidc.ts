@@ -98,9 +98,10 @@ Ready. These addresses are public until you run \`npm run down\`.
               (the code above holds the same text: your phone's camera app can read it so you can copy it)
 
 On the phone (Tessero Keyring):
-  1. Link your agent: "No code? Use your agent's address", paste the VTA address above.
-  2. Keyring shows this phone's code. Here: npm run agent-connect:link -- <code>    then tap "I've been added".
-  3. On another screen open the demo page, press "Sign in with your VTA", scan the code with Keyring, "Check it", "Continue".
-  4. The first try is refused: nobody is on the allow list yet. Keyring shows the identifier it made for this app, with Copy.
+  1. Settings, My VTA, "No code? Use your agent's address": paste the VTA address above, "Continue".
+  2. Keyring shows "Your owner code". Here: npm run agent-connect:link -- <code>    Leave Keyring open: it continues by itself.
+  3. On another screen open the demo page and press "Sign in with your VTA". Scan the code inside Keyring (QR Code), not with the
+     camera app. The code lasts 2 minutes. "Check it", "Continue", and type the number the page shows.
+  4. The first try is refused: nobody is on the allow list yet. Keyring shows the identifier it made for this app, with "Copy identifier".
      Here: npm run oidc:allow -- <that did:webvh:...>    then start the sign-in again.
 Stop and delete everything: npm run stop:oidc-phone`);

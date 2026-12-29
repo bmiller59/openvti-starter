@@ -43,7 +43,7 @@ export const USE_CASES: readonly UseCase[] = [
   {
     name: "hcp-phone", what: "HCP consent with a real phone", starts: "VTA, mediator (then the school sites, by hand)", tunnels: true,
     up: [{ script: "up", args: ["--tunnel", "--no-vtc"] }, { script: "hcp:kit" }], down: [{ script: "down" }],
-    next: "Next, link the phone and start the school sites: docs/hcp-step-5-run-book.md, from step 2 (the sites: examples/hcp-schools/schools-start.sh, and schools-stop.sh).",
+    next: "Next, link the phone and start the school sites: docs/hcp-step-5-run-book.md, from setup step 2: npm run agent-connect:link -- <the owner code Keyring shows> (the sites: examples/hcp-schools/schools-start.sh, and schools-stop.sh).",
   },
 ];
 

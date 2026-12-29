@@ -32,19 +32,29 @@ Rust build). The command then:
 
 ## On the phone
 
-1. **Link your agent**: "No code? Use your agent's address", and paste the VTA address. (The printed QR holds the same text;
-   the phone's camera app can read it so you can copy it.)
-2. Keyring shows **Send this code to your agent's admin**. On the computer: `npm run agent-connect:link -- <code>`, then tap
-   **I've been added**.
-3. Open the demo page on the computer, press **Sign in with your VTA**, scan the code with Keyring, then **Check it** and
-   **Continue**.
-4. The first try is refused, because nobody is on the allow list. Keyring shows the identifier it made for this app (a
-   `did:webvh:...`), with a **Copy** button.
-5. Let that identifier in, then start the sign-in again:
+1. **Link your agent**: in Keyring, **Settings**, **My VTA**, **No code? Use your agent's address**. Paste the VTA address and
+   press **Continue**. (The printed QR holds the same text: the phone's camera app can read it so you can copy it.)
+2. Keyring shows **Your owner code**. **Share** or **Copy** it (Keyring asks for the phone's lock) and get it to the computer. There run:
+
+   ```sh
+   npm run agent-connect:link -- <code>
+   ```
+
+   Leave Keyring open. It says it is waiting for your agent host, and continues by itself a few seconds after the grant. The
+   command waits for that (up to 3 minutes), then names the phone ([what it does](#what-linking-does)).
+3. Open the demo page on the computer and press **Sign in with your VTA**. Scan the code **inside Keyring** (its **QR Code** tab), not
+   with the phone's camera app: the camera app opens a web page, not Keyring. **The code lasts 2 minutes**; if Keyring or
+   the page says it expired, start the sign-in again for a new one.
+4. In Keyring press **Check it**, look at the address under **Sign in to a new app?**, and press **Continue**. Type the two-digit number
+   the page now shows. You get one try.
+5. The first try is refused, because nobody is on the allow list. Keyring shows the identifier it made for this app (a
+   `did:webvh:...`), with **Copy identifier**. Let it in, then start the sign-in again:
 
    ```sh
    npm run oidc:allow -- did:webvh:...      # npm run oidc:allow -- list   shows who is allowed
    ```
+
+   This time Keyring ends with **Sign in this browser?**: press **Approve**, then **Continue** on the page.
 
 The page then shows the ID token's claims. The app sees a pairwise `sub`, not your DID.
 
@@ -57,11 +67,24 @@ npm run stop:oidc-phone
 It stops the tunnels, the demo page and the containers, and deletes their volumes and keys. Nothing can be resumed: the next
 start has new addresses and new DIDs, so **remove the agent and the app's identity in Keyring** and link again.
 
+## What linking does
+
+`agent-connect:link` makes the phone an administrator of the lab VTA, and then the person's **HCP Management Client**: the one key
+the VTA puts HCP requests to (a school asking to read your notes). With one administrator the VTA uses that one. A linked phone
+is a second, and the VTA does not choose between two, so until one is named every HCP request fails. The name must be the
+phone's long-term `did:peer`, which Keyring swaps in for its code when linking finishes; that is why the command waits. It also
+sets where your notes are kept on the VTA.
+
+- You left Keyring's waiting screen: **My VTA**, **Continue linking**, then **I've been added**.
+- Interrupted, or linked with an older copy of this repository: `npm run agent-connect:link -- name`.
+- Two phones: the first one named keeps the role. A second is linked, but HCP requests go to the first.
+- `npm run agent-connect:link -- list` shows the administrators.
+
 ## Signing in again
 
-The provider keeps its own session in the browser after a sign-in, so the next **Sign in** goes straight through without the
-phone. **Log out** on the demo page ends only the demo page's session. To be asked again, use a private window, or press
-**Not me** on the provider's page.
+The provider remembers the sign-in in that browser. **Log out** on the demo page ends only the demo page's session, so the next
+**Sign in with your VTA** shows **Continue to ...** and **Not me** instead of a code: **Continue** signs in without the phone, **Not me**
+asks for the phone again. A private window also starts afresh.
 
 ## Limits
 
