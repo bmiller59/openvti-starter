@@ -43,19 +43,25 @@ export const NAME_WAIT_MS = 30 * 60_000;
 /**
  * Wait until every host has a DNS record. The tunnel works as soon as its name is published, so a late name is waited for,
  * never answered with a new tunnel: that starts the wait again and soon meets the limit on new tunnels.
+ * After a wait it lets another minute pass: resolvers do not all see a new record at once, and one that was asked too early
+ * repeats "no such name" for 60 s (the zone's negative TTL), which made the VTA start without its mediator.
  * `published` must not throw. Returns the hosts still missing at the deadline.
  */
 export async function waitForNames(hosts: string[], published: (host: string) => Promise<boolean>, o: {
-  timeoutMs?: number; everyMs?: number; say?: (line: string) => void; now?: () => number; sleep?: (ms: number) => Promise<unknown>;
+  timeoutMs?: number; everyMs?: number; settleMs?: number; say?: (line: string) => void; now?: () => number; sleep?: (ms: number) => Promise<unknown>;
 } = {}): Promise<string[]> {
-  const { timeoutMs = NAME_WAIT_MS, everyMs = 5000, say = console.log, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = o;
+  const { timeoutMs = NAME_WAIT_MS, everyMs = 5000, settleMs = 60_000, say = console.log, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = o;
   const t0 = now();
   let missing = hosts;
   let nextSay = 15_000;
-  for (;;) {
+  for (let first = true; ; first = false) {
     const found = await Promise.all(missing.map(published));
     missing = missing.filter((_, i) => !found[i]);
     const waited = now() - t0;
+    if (!missing.length && !first) {
+      say(`the names are published after ${Math.round(waited / 1000)} s; giving DNS another ${settleMs / 1000} s to catch up...`);
+      await sleep(settleMs);
+    }
     if (!missing.length || waited >= timeoutMs) return missing;
     if (waited >= nextSay) {
       say(`waiting for Cloudflare to publish ${missing.length} tunnel name(s), ${Math.round(waited / 1000)} s so far. This can take 20 minutes; leave it running, a restart begins the wait again.`);

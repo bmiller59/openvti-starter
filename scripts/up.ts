@@ -118,7 +118,14 @@ async function tunnelUp(): Promise<void> {
   }
   await sleep(1000);
   console.log("\nrunning the tunnel probe:");
-  const probe = spawnSync("npm", ["run", "--silent", "tunnel:probe"], { stdio: "inherit", env: { ...process.env, DEV_BANNER_SHOWN: "1", MODE: "tunnel" } });
+  const runProbe = () => spawnSync("npm", ["run", "--silent", "tunnel:probe"], { stdio: "inherit", env: { ...process.env, DEV_BANNER_SHOWN: "1", MODE: "tunnel" } });
+  let probe = runProbe();
+  if (probe.status !== 0) {
+    // The VTA may still be connecting to the mediator (it retries by itself).
+    console.log("\nchecking once more in 30 s...");
+    await sleep(30_000);
+    probe = runProbe();
+  }
   if (probe.status !== 0) die("the tunnel probe found a problem (above). The stack is left running; fix it or tear it down with npm run down.");
   console.log(`\nVTA ${tunnelUrls(state).vta}\n${wantVtc ? `VTC ${tunnelUrls(state).vtc}\n` : ""}These URLs are public and die with this run. Tear down: npm run down.`);
 }

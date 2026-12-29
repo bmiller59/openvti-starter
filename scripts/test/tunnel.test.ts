@@ -44,9 +44,9 @@ test("waitForNames keeps waiting for a late name, asks again only for the missin
   const opts = { now: () => clock, sleep: async (ms: number) => { clock += ms; }, say: (l: string) => said.push(l) };
   const late = async (h: string) => { asked.push(h); return h === "a" || clock >= 8 * 60_000; };
   assert.deepEqual(await waitForNames(["a", "b"], late, opts), []);
-  assert.equal(clock, 8 * 60_000);
+  assert.equal(clock, 9 * 60_000); // a minute more, for resolvers that remember "no such name"
   assert.equal(asked.filter((h) => h === "a").length, 1);
-  assert.equal(said.length, 8);
+  assert.equal(said.length, 9);
   assert.match(said[0]!, /publish 1 tunnel name.*leave it running/);
 });
 
@@ -56,6 +56,7 @@ test("waitForNames says nothing when the names are there, and returns the missin
   const opts = { now: () => clock, sleep: async (ms: number) => { clock += ms; }, say: (l: string) => said.push(l) };
   assert.deepEqual(await waitForNames(["a"], async () => true, opts), []);
   assert.deepEqual(said, []);
+  assert.equal(clock, 0);
   assert.deepEqual(await waitForNames(["a", "b"], async (h) => h === "a", { ...opts, timeoutMs: 60_000 }), ["b"]);
   assert.equal(clock, 60_000);
 });
