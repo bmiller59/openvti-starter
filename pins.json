@@ -61,7 +61,7 @@
   },
   "images": {
     "available": true,
-    "why": "The vta 0.111.0 and vtc 0.58.0 images were published by images.yml on 2026-12-24 (runs 51681620093 and 51692675492); their digests are recorded and `npm run images:pull` pulls them. The mediator 0.57.0 digest is unchanged. The oidc-provider 0.1.0 image was published by images.yml run 51706016989 (digest recorded; `npm run images:pull oidc-provider` pulls it once the GHCR package is public, `npm run images:build oidc-provider` builds it locally).",
+    "why": "The vta 0.111.0 and vtc 0.58.0 images were published by images.yml on 2026-12-24 (runs 51681620093 and 51692675492); their digests are recorded and `npm run images:pull` pulls them. The mediator 0.57.0 digest is unchanged. The oidc-provider 0.1.0 image was published by images.yml run 51706016989 (digest recorded; `npm run images:pull oidc-provider` pulls it once the GHCR package is public, `npm run images:build oidc-provider` builds it locally). The did-host 0.12.0 image was published by images.yml run 52670773897 (digest recorded; `npm run images:pull did-host` pulls it).",
     "registry": "ghcr.io/bmiller59",
     "platforms": [
       "linux/amd64",
@@ -87,7 +87,7 @@
       "digest": "sha256:292d49462f49dd1c0089215ac8d6c7ebb3e78cdfb3067ad7e7820d3f67631362"
     },
     "didHost": {
-      "digest": null
+      "digest": "sha256:78ed40969252afdc226e57b8ce8a3df9b3041ada1b66d872ab8a4713f734034a"
     }
   },
   "farm": {
