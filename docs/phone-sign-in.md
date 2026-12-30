@@ -25,8 +25,8 @@ npm run start:oidc-phone
 > says it is waiting: restarting begins the wait again, and after a few restarts Cloudflare refuses new tunnels for up to
 > an hour. More in [troubleshooting](MODES.md#troubleshooting).
 
-Images are pulled when published and built here when not (the DID host is not published yet: the first start builds it, a
-Rust build). The command then:
+Images are pulled when published and built here when not (the DID host image is published: `npm run images:pull did-host`
+fetches it ahead of time). The command then:
 
 1. runs the stack in tunnel mode (VTA and mediator, no VTC);
 2. opens three more quick tunnels: the DID host, the OIDC provider and the demo page;
