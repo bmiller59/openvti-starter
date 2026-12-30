@@ -20,6 +20,11 @@ npm ci
 npm run start:oidc-phone
 ```
 
+> **Starting a phone lab can take 20 minutes or more.** It uses free Cloudflare quick tunnels, and since December 2026
+> Cloudflare has often been slow to publish their names. Start it well before you need it, and leave it running while it
+> says it is waiting: restarting begins the wait again, and after a few restarts Cloudflare refuses new tunnels for up to
+> an hour. More in [troubleshooting](MODES.md#troubleshooting).
+
 Images are pulled when published and built here when not (the DID host is not published yet: the first start builds it, a
 Rust build). The command then:
 

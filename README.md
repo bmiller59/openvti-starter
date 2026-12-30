@@ -26,6 +26,11 @@ phone and nothing public**: start there. The last two use a real phone over **pu
 | Sign in from a real phone (Tessero Keyring) | `npm run start:oidc-phone` | VTA, mediator, DID host, OIDC provider, demo page | Docker, `cloudflared`, a phone with Keyring | **yes, 5** | `npm run stop:oidc-phone` | [phone-sign-in](docs/phone-sign-in.md) |
 | HCP consent from a real phone | `npm run start:hcp-phone` | VTA, mediator; you start the school sites | Docker, `cloudflared`, a phone with Keyring | **yes, 2** | `npm run stop:hcp-phone` | [run-book](docs/hcp-step-5-run-book.md) |
 
+> **Starting a phone lab can take 20 minutes or more.** It uses free Cloudflare quick tunnels, and since December 2026
+> Cloudflare has often been slow to publish their names. Start it well before you need it, and leave it running while it
+> says it is waiting: restarting begins the wait again, and after a few restarts Cloudflare refuses new tunnels for up to
+> an hour. More in [troubleshooting](docs/MODES.md#troubleshooting).
+
 A stop keeps local data (`npm run reset` wipes it). A tunnel stack is deleted when it stops: it cannot be resumed.
 Quick tunnels are for a try-out only, with a new address every time. **A setup that stays up should use a real domain** with
 its own TLS and DNS, and real key storage ([SECURITY.md](docs/SECURITY.md)).
