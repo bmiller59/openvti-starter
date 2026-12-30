@@ -12,6 +12,11 @@ mediator or phone agrees. Keyring itself has been run in an Android emulator, no
 
 "No module" means: no connect service, no OIDC bridge, no helper program. The site is the only HCP client, in process.
 
+> **Starting a phone lab can take 20 minutes or more.** It uses free Cloudflare quick tunnels, and since December 2026
+> Cloudflare has often been slow to publish their names. Start it well before you need it, and leave it running while it
+> says it is waiting: restarting begins the wait again, and after a few restarts Cloudflare refuses new tunnels for up to
+> an hour. More in [troubleshooting](MODES.md#troubleshooting).
+
 ## What you need
 
 - A phone with a Keyring build that has the HCP request screens (Requests list, Your profile, revoke), on the account you
