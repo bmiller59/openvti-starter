@@ -61,9 +61,11 @@ const free = (port: number) =>
     s.listen(port, "127.0.0.1", () => s.close(() => ok(true)));
   });
 const labUp = spawnSync("docker", ["ps", "-q", "--filter", "label=com.docker.compose.project=hcplab"], { encoding: "utf8" }).stdout.trim() !== "";
-for (const port of [...(labUp ? [] : [18443, 18100]), 8788, 8789]) {
+// The lab's VTA is also published for looking at it from this machine; VTA_PORT moves that if something else has the port.
+const vtaPort = Number(process.env.VTA_PORT ?? 18100);
+for (const port of [...(labUp ? [] : [18443, vtaPort]), 8788, 8789]) {
   if (await free(port)) continue;
-  die(`port ${port} is in use. ${port === 18443 || port === 18100 ? "The starter's VTA publishes 18443 once the OIDC provider has been up, even after oidc:down: run `npm run oidc:down && npm run down`." : "Are the school sites already running? Run examples/hcp-schools/schools-stop.sh."}`);
+  die(`port ${port} is in use. ${port === vtaPort && port !== 18443 ? "Set VTA_PORT to a free port (VTA_PORT=18101 npm run start:hcp)." : port === 18443 ? "The starter's VTA publishes 18443 once the OIDC provider has been up, even after oidc:down: run `npm run oidc:down && npm run down`." : "Are the school sites already running? Run examples/hcp-schools/schools-stop.sh."}`);
 }
 
 if (!stack("up")) die("the lab did not start (see above). `npm run demo:hcp -- down` removes what did.");

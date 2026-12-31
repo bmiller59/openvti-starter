@@ -156,7 +156,8 @@ connection has ended or was revoked. Then `q` in terminal one and `npm run stop:
 | `this developer kit checkout does not have that example yet` (or `… does not have it yet`) | Your kit checkout is older than the example. `git -C ../vta-developer-kit pull`, or set `KIT_DIR` to a checkout that has it. The TypeScript examples, the lab settings for Python and the packaging script are on the kit's `ci/python-wheels` work and are not on its `main` until that merges. |
 | `the OIDC provider is not up` / `does not answer` | `npm run start:oidc`. After a reboot the provider's state is gone: the same command again. |
 | `the HCP lab is not running` | `npm run start:hcp` in another terminal and leave it open. |
-| `port 18443 is in use` (or `18100`, `8788`, `8789`) | The two stacks do not run together: `npm run stop:oidc` before `start:hcp`, and `q` or `npm run stop:hcp` before `start:oidc`. |
+| `port 18443 is in use` (or `8788`, `8789`) | The two stacks do not run together: `npm run stop:oidc` before `start:hcp`, and `q` or `npm run stop:hcp` before `start:oidc`. |
+| `port 18100 is in use` | Something else has it: `VTA_PORT=18101 npm run start:hcp`. |
 | `port is already allocated` from the sign-in app | `KIT_APP_PORT=8012 npm run kit:oidc -- …`. |
 | `could not listen on 127.0.0.1:19443` | Another `kit:oidc` or `demo:browser` is running, or set `OIDC_BROWSER_PORT`. |
 | `No Chromium-family browser found` | Set `BROWSER_BIN`, or run the printed command in one. |
