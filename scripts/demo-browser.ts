@@ -156,4 +156,8 @@ front.listen(frontPort, "127.0.0.1", () => {
   }
   browser = spawn(bin, args, { stdio: "ignore" });
   browser.on("error", (e) => console.error(`could not start ${bin}: ${e.message}`));
+  // Its own output is discarded, so say when it dies: a browser that cannot use its sandbox exits at once.
+  browser.on("exit", (code, signal) => {
+    if (code || (signal && signal !== "SIGTERM")) console.error(`the browser stopped (${signal ?? `exit ${code}`}). Set BROWSER_BIN to another Chromium-family browser, or use --no-open and start one yourself.`);
+  });
 });
