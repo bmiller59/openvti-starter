@@ -53,6 +53,9 @@ test("the sign-in containers: their own project, the app on loopback only, secre
     assert.equal(c.services.app.environment.OIDC_CLIENT_SECRET, null);
     assert.equal(c.services.app.environment.SESSION_SECRET, lang === "python" ? null : undefined);
     assert.ok(c.services.app.volumes.includes("/a:/app:ro"));
+    // pip must keep the public CAs: the lab's is set on the app's own command, never on the whole container.
+    assert.equal(c.services.app.environment.REQUESTS_CA_BUNDLE, undefined);
+    if (lang === "python") assert.match(c.services.app.command[2], /pip install .* && REQUESTS_CA_BUNDLE=\/ca\/root\.crt exec python app\.py$/);
     assert.deepEqual(c.services.front.networks.default.aliases, ["oidc-lab.test"]);
     assert.deepEqual(c.networks.default, { name: "s_default", external: true });
   }

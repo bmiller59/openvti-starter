@@ -90,10 +90,11 @@ export function signInCompose(o: SignInStack): string {
             ...o.settings,
             OIDC_CLIENT_SECRET: null,
             ...(python
-              ? { SESSION_SECRET: null, PYTHONDONTWRITEBYTECODE: "1", PYTHONUNBUFFERED: "1", REQUESTS_CA_BUNDLE: "/ca/root.crt" }
+              ? { SESSION_SECRET: null, PYTHONDONTWRITEBYTECODE: "1", PYTHONUNBUFFERED: "1" }
               : { NODE_EXTRA_CA_CERTS: "/ca/root.crt" }),
           },
-          command: python ? ["sh", "-c", "pip install -q --root-user-action=ignore -r requirements.txt && exec python app.py"] : ["node", "oidc.mjs"],
+          // The lab's CA is for the app only: set for pip too, it would replace the public ones and the install would fail.
+          command: python ? ["sh", "-c", "pip install -q --root-user-action=ignore -r requirements.txt && REQUESTS_CA_BUNDLE=/ca/root.crt exec python app.py"] : ["node", "oidc.mjs"],
         },
       },
       networks: { default: { name: o.network, external: true } },
