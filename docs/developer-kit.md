@@ -50,7 +50,8 @@ In the browser, press **Sign in with your VTA**. The provider's page shows a num
 DID). **Log out** returns to the sign-in link.
 
 Try the refusal: `npm run kit:oidc -- python --as=bob` signs in as someone who is not on the provider's allow list. The
-terminal prints `The provider refused at …`; the provider's page says so, and the site never gets an identifier.
+terminal prints `The provider refused at "prove" (auth/oob:notAuthorized)`, the browser shows `Sign-in did not complete.`, the
+app's log shows `sign-in refused: … access_denied`, and the site never gets an identifier.
 
 **Ctrl-C** ends the browser and removes the example's containers. The stack stays up for the next run;
 `npm run stop:oidc` stops it.

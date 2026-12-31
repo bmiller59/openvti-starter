@@ -130,12 +130,25 @@ const front = httpsServer({ key: readFileSync(join(dir, "key.pem")), cert }, (re
 });
 
 let browser: ChildProcess | undefined;
-function stop(code = 0): never {
-  browser?.kill();
+let stopping = false;
+function stop(code = 0): void {
+  if (stopping) return;
+  stopping = true;
   front.close();
   school?.close();
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  process.exit(code);
+  const done = () => {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      console.error(`could not remove the throwaway profile: delete ${dir} by hand`);
+    }
+    process.exit(code);
+  };
+  // The browser is still writing its profile until it has exited.
+  if (!browser || browser.exitCode !== null || browser.signalCode !== null) return done();
+  browser.once("exit", done);
+  setTimeout(done, 5000);
+  browser.kill();
 }
 process.on("SIGINT", () => stop());
 process.on("SIGTERM", () => stop());
