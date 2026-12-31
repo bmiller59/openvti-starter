@@ -13,7 +13,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { die } from "./env.js";
-import { KIT_REPO } from "./lib/kit.js";
+import { kitClone } from "./lib/kit.js";
 import { appDir, caddyfile, parseLang, pinnedSpec, sideProject, signInCompose } from "./lib/kit-examples.js";
 import { composeNamed, composeProject } from "./lib/tunnel.js";
 
@@ -35,7 +35,10 @@ const run = (cmd: string, args: string[], cwd?: string) => {
   console.log(`$ ${cmd} ${args.join(" ")}`);
   if (spawnSync(cmd, args, { stdio: "inherit", cwd }).status !== 0) die(`\`${cmd} ${args[0]}\` failed (see above).`);
 };
-if (!existsSync(kit)) run("git", ["clone", KIT_REPO, kit]);
+if (!existsSync(kit)) {
+  const [cmd, ...a] = kitClone(kit);
+  run(cmd!, a);
+}
 
 // Your copy of the example, made once.
 const dir = resolve(appDir("oidc", lang));

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KIT_REPO, kitSteps } from "../lib/kit.js";
+import { KIT_REPO, KIT_TAG, kitSteps } from "../lib/kit.js";
 
 test("a fresh clone gets the kit cloned, built and the sites installed", () => {
   assert.deepEqual(kitSteps("/k", "/s", () => false), [
-    ["git", "clone", KIT_REPO, "/k"],
+    ["git", "clone", "--branch", KIT_TAG, KIT_REPO, "/k"],
     ["npm", "--prefix", "/k", "install"],
     ["npm", "--prefix", "/k", "run", "build"],
     ["npm", "--prefix", "/s", "install"],

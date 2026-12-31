@@ -1,5 +1,7 @@
 // The parts of `npm run kit:oidc` and `npm run kit:hcp` that need no stack, so they can be tested. The examples themselves
 // are the developer kit's (KIT_DIR, default ../vta-developer-kit); nothing here is a copy of them.
+import { KIT_RELEASE, KIT_REPO, KIT_TAG } from "./kit.js";
+
 export type Lang = "python" | "typescript";
 export const HCP_STEPS = ["connect", "confirm", "show", "down"] as const;
 export type HcpStep = (typeof HCP_STEPS)[number];
@@ -34,6 +36,18 @@ export const wheelArch = (arch: string): string | undefined => ({ x64: "x86_64",
 
 export const wheelFor = (files: string[], arch: string): string | undefined =>
   files.filter((f) => f.startsWith("vta_kit_connect-") && f.endsWith(`_${wheelArch(arch)}.whl`)).sort().at(-1);
+
+/** Where a file of the kit release is downloaded from (no sign-in). */
+export const releaseUrl = (file: string): string => `${KIT_REPO}/releases/download/${KIT_TAG}/${file}`;
+export const releaseWheel = (arch: string): string | undefined => {
+  const a = wheelArch(arch);
+  return a && `vta_kit_connect-${KIT_RELEASE}-py3-none-manylinux_2_28_${a}.whl`;
+};
+/** The release's tarball of a kit package (`interface`, `hcp`). */
+export const releaseTarball = (name: string): string => releaseUrl(`vta-developer-kit-${name}-${KIT_RELEASE}.tgz`);
+/** The SHA-256 the release's `SHA256SUMS` gives for a file. */
+export const sha256For = (sums: string, file: string): string | undefined =>
+  sums.split("\n").map((l) => l.trim().split(/\s+/)).find(([, name]) => name === file)?.[0];
 
 /** What this starter adds to the kit's `compose.yaml` and `lab.yaml`: the secret file and your copy of the example. */
 export function pythonOverride(secretFile: string, example: string): string {

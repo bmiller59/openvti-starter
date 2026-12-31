@@ -20,16 +20,18 @@ the wallet. **Nothing here is for real users** ([Current limitations](#current-l
 
 You need Linux, Docker with Compose, Node 22 or newer with **npm 10 or newer**, `git` and `curl`, about 2 GB of free disk
 for the images, and for sign-in a Chrome or Chromium (`BROWSER_BIN=<path>` if it is not found). You do **not** need Python or
-Rust on your machine to run these: the examples run in containers. (Building the Python wheel yourself needs Rust, see
-[below](#the-python-wheel).)
+Rust on your machine: the examples run in containers, and the kit's packages are downloaded from its
+[release](https://github.com/OpenVTC/vta-developer-kit/releases/tag/kit-v0.1.0), ready built. No GitHub sign-in is needed.
+Docker must work without `sudo` (`docker ps`).
 
 ```sh
 git clone https://github.com/bmiller59/openvti-starter && cd openvti-starter
 npm ci
 ```
 
-The developer kit is cloned beside this folder (`../vta-developer-kit`) the first time it is needed. To use another
-checkout, set `KIT_DIR=<path>` in the shell for every command.
+The developer kit is cloned beside this folder (`../vta-developer-kit`, at the release tag `kit-v0.1.0`) the first time it
+is needed, for the examples and their compose files. To use another checkout, set `KIT_DIR=<path>` in the shell for every
+command; a checkout you already have is used as it is.
 
 The first run of a command copies the kit's example to `kit-apps/<name>/` (ignored by git). **That copy is yours:** edit it
 and run the same command again. Delete the folder to get the kit's version back.
@@ -64,10 +66,10 @@ Two terminals. The first one is the phone:
 npm run start:hcp             # a lab VTA and mediator; leave it running
 ```
 
-Wait for `This terminal is the phone`. In a second terminal, in the same folder, with a [wheel](#the-python-wheel):
+Wait for `This terminal is the phone`. In a second terminal, in the same folder:
 
 ```sh
-WHEEL=<file.whl> npm run kit:hcp -- python      # asks for access; only needed with WHEEL= the first time
+npm run kit:hcp -- python             # downloads the kit's wheel the first time, then asks for access
 ```
 
 It prints a four-digit number and waits. In the first terminal type `y` and Enter (the stand-in does not ask for the
@@ -86,24 +88,25 @@ Clean up: `npm run kit:hcp -- python down` (the two containers and what they kep
 
 ### The Python wheel
 
-The Python client needs the kit's **wheel** (the connect service and its client in one file). **No release of the kit has
-been made yet**, so there is nothing to download: build it once. It needs Rust through `rustup`,
-[uv](https://docs.astral.sh/uv/) and, on Debian or Ubuntu, `libdbus-1-dev pkg-config`; it compiles for many minutes and
-takes several GB of disk and memory.
+The Python client needs the kit's **wheel** (the connect service and its client in one file). `npm run kit:hcp -- python`
+downloads it from the kit's release for your CPU (Linux x86_64 or arm64), checks it against the release's `SHA256SUMS` and
+keeps it in `../vta-developer-kit/examples/python-connect/dist/`. A wheel already there is used instead.
+
+To use the wheel in your own project, outside this starter, follow the kit's
+[install steps](https://github.com/OpenVTC/vta-developer-kit/blob/kit-v0.1.0/examples/python-connect/README.md#install). The
+release files carry a build provenance attestation; with GitHub's `gh`, signed in:
+`gh attestation verify <file> --repo OpenVTC/vta-developer-kit`.
+
+**Only if the release does not suit you** (a change of your own to the kit), build the wheel. It needs Rust through
+`rustup`, [uv](https://docs.astral.sh/uv/) and, on Debian or Ubuntu, `libdbus-1-dev pkg-config`; it compiles for many
+minutes and takes several GB of disk and memory:
 
 ```sh
-git clone https://github.com/OpenVTC/vta-developer-kit ../vta-developer-kit   # unless it is there already
 CARGO_BUILD_JOBS=2 ../vta-developer-kit/examples/python-connect/build-wheel.sh
 ```
 
-The wheel lands in `../vta-developer-kit/examples/python-connect/dist/`, where `npm run kit:hcp -- python` finds it (no
-`WHEEL=` needed). A wheel someone built for your CPU works too: pass it as `WHEEL=<file.whl>`.
-
-**After the first release** you will not build anything: download the wheel from the
-[releases page](https://github.com/OpenVTC/vta-developer-kit/releases) (tags `kit-v…`) and `pip install` it in your own
-project, or pass it as `WHEEL=` here. The kit's
-[install steps](https://github.com/OpenVTC/vta-developer-kit/blob/main/examples/python-connect/README.md#install) are the
-reference.
+It lands in the same `dist/` folder. Remove the downloaded wheel from there first, or pass yours as `WHEEL=<file.whl>`
+if its version is higher.
 
 ## TypeScript
 
@@ -131,7 +134,7 @@ npm run start:hcp                 # leave it running
 Terminal two, once the first says `This terminal is the phone`:
 
 ```sh
-npm run kit:hcp -- typescript     # builds the kit's packages the first time, then asks for access
+npm run kit:hcp -- typescript     # installs the kit's released packages the first time, then asks for access
 ```
 
 It prints a four-digit number; type `y` and Enter in terminal one.
@@ -146,15 +149,16 @@ npm run kit:hcp -- typescript show     # reads again under the connection kept i
 `the connection has ended: run  node hcp.mjs <vta-did>  again` (here that is `npm run kit:hcp -- typescript`). Then `q` in
 terminal one and `npm run stop:hcp`.
 
-**The packages are not on npm and no release has been made**, so the command packs them from the kit checkout.
-**After the first release** you will install them by URL, as the kit's
-[install steps](https://github.com/OpenVTC/vta-developer-kit/blob/main/examples/typescript/README.md#install) show.
+The packages are not on npm: the command installs them from the kit's release by URL. To install them in your own
+project, follow the kit's [install steps](https://github.com/OpenVTC/vta-developer-kit/blob/kit-v0.1.0/examples/typescript/README.md#install).
+**Only for a change of your own to the kit:** `KIT_FROM_SOURCE=1 npm run kit:hcp -- typescript` builds and packs them from
+the checkout (delete `kit-apps/hcp-typescript/node_modules` first if the released ones are installed).
 
 ## Common errors
 
 | You see | Do this |
 |---|---|
-| `this developer kit checkout does not have that example yet` (or `… does not have it yet`) | Your kit checkout is older than the example, or a clone of a fork. Move `../vta-developer-kit` aside so it is cloned again, or set `KIT_DIR` to a checkout that has it. The TypeScript examples, the lab settings for Python and the packaging script are on the kit's `ci/python-wheels` work and are not on its `main` until that merges. |
+| `this developer kit checkout does not have that example yet` (or `… does not have it yet`) | Your kit checkout is older than the release, or a clone of a fork. Move `../vta-developer-kit` aside so it is cloned again, or set `KIT_DIR` to a checkout that has it. |
 | `the OIDC provider is not up` / `does not answer` | `npm run start:oidc`. After a reboot the provider's state is gone: the same command again. |
 | `the HCP lab is not running` | `npm run start:hcp` in another terminal and leave it open. |
 | `cannot reach the lab's VTA over TLS: unable to get local issuer certificate` | Your `node` ignores `NODE_EXTRA_CA_CERTS` (a binary with file capabilities does). Run with another Node first on `PATH`. |
@@ -176,8 +180,8 @@ terminal one and `npm run stop:hcp`.
 
 ## Current limitations
 
-- **No package release exists yet.** The packages are on neither PyPI nor npm; the wheel is built from source and the
-  TypeScript packages are packed from a checkout.
+- **Pre-release, and only on GitHub.** The packages are on neither PyPI nor npm; they come from the kit's release
+  `kit-v0.1.0`.
 - **Wheels are Linux only** (x86_64 and arm64). These steps were run on Linux; macOS is not tested.
 - **Python reaches HCP through the connect service**, a small program beside your application. A full native Python Trust
   Tasks library is planned ([dtgwg-trust-tasks-tf#1735](https://github.com/trustoverip/dtgwg-trust-tasks-tf/issues/1735);

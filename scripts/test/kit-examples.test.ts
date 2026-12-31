@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { parse } from "yaml";
-import { appDir, caddyfile, didFromLog, parseHcpStep, parseLang, pinnedSpec, pythonOverride, sideProject, signInCompose, wheelFor } from "../lib/kit-examples.js";
+import { appDir, caddyfile, didFromLog, parseHcpStep, parseLang, pinnedSpec, pythonOverride, releaseTarball, releaseUrl, releaseWheel, sha256For, sideProject, signInCompose, wheelFor } from "../lib/kit-examples.js";
 
 test("language and step arguments", () => {
   assert.equal(parseLang("python"), "python");
@@ -32,6 +32,17 @@ test("the wheel for this machine's architecture, never the other", () => {
   assert.match(wheelFor(files, "arm64")!, /aarch64/);
   assert.equal(wheelFor(files, "ia32"), undefined);
   assert.equal(wheelFor(files.slice(0, 1), "x64"), undefined);
+});
+
+test("the release files: the names the kit publishes, and only the listed checksum counts", () => {
+  assert.equal(releaseUrl("SHA256SUMS"), "https://github.com/OpenVTC/vta-developer-kit/releases/download/kit-v0.1.0/SHA256SUMS");
+  assert.equal(releaseWheel("x64"), "vta_kit_connect-0.1.0-py3-none-manylinux_2_28_x86_64.whl");
+  assert.equal(releaseWheel("arm64"), "vta_kit_connect-0.1.0-py3-none-manylinux_2_28_aarch64.whl");
+  assert.equal(releaseWheel("ia32"), undefined);
+  assert.match(releaseTarball("hcp"), /\/kit-v0\.1\.0\/vta-developer-kit-hcp-0\.1\.0\.tgz$/);
+  const sums = "aaa  a.whl\nbbb  example.py\n";
+  assert.equal(sha256For(sums, "example.py"), "bbb");
+  assert.equal(sha256For(sums, "a"), undefined);
 });
 
 test("the compose override names the secret file and mounts your example, with paths that need quoting", () => {
