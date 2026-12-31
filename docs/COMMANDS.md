@@ -20,6 +20,10 @@ Each starts only what that work needs ([the table](../README.md#what-do-you-want
 The pieces behind them: `phone:oidc` (the whole real-phone sign-in stack), `oidc:allow -- <did>` (let a person into the
 running provider; `-- list` shows who is allowed), `hcp:kit` (clone and build the developer kit and install the school sites).
 
+## The developer kit's examples (Python, TypeScript)
+
+`kit:oidc -- python|typescript` (the kit's sign-in example in a browser; after `start:oidc`), `kit:hcp -- python|typescript [show|confirm|down]` (the kit's memory example; with `start:hcp` running in another terminal). Guide: [developer-kit.md](developer-kit.md).
+
 ## Everyday (hour one)
 
 | Command | Does |

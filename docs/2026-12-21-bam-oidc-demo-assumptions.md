@@ -1,5 +1,7 @@
 # OIDC sign-in demo: assumptions, 2026-12-21
 
+> A dated record. Since it was written the provider merged to VTI main and has a pinned image here (`pins.json`), so the branch and host-binary route below are history. Current steps: [two-use-cases.md](two-use-cases.md).
+
 Scope: `examples/oidc-sign-in` and [oidc-sign-in-demo.md](oidc-sign-in-demo.md) on branch `feat/oidc-sign-in-demo`
 (local only, off `origin/main` `e44e374`; nothing pushed). The provider is `vti-oidc-provider` from VTI draft PR #3449
 (`feat/oidc-provider`, head `a49511d28`).

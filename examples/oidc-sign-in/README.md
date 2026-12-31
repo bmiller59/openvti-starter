@@ -23,6 +23,8 @@ The tests start a mock provider on localhost and check the round trip, the claim
 
 ## Use it in your own app
 
+In Python or TypeScript with a standard OpenID Connect library, run the developer kit's examples: [developer-kit.md](../../docs/developer-kit.md).
+
 The pattern is the same in any language; here it is, in the order the browser meets it:
 
 1. The button is a link to `/login` (a GET; there is no secret in it).
@@ -35,6 +37,6 @@ The pattern is the same in any language; here it is, in the order the browser me
    store it as the account key and do not expect it to match another app's.
 
 The demo's other school pages (the HCP ones, which read a profile with the person's approval) are in
-[`examples/hcp-schools`](../hcp-schools/README.md); they run on the developer kit's library (merged into this branch from `feat/hcp-step5-native-sites`).
+[`examples/hcp-schools`](../hcp-schools/README.md); they run on the developer kit's library.
 To put the button on one of them, mount `createSite(...).handler` for `/login`, `/callback`, `/signed-in` and `/logout`, or
 copy the `<a class="button" href="/login">` and the four routes into its server.
