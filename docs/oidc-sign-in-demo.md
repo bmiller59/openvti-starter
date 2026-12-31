@@ -25,7 +25,7 @@ separate binary run next to a VTA, and it holds no VTA credential (the VTA only 
 | Piece | In the run below | Real? |
 |---|---|---|
 | The provider (`vti-oidc-provider serve`: HTTP, config, allow list, keys, ID-token signing) | the real process | yes |
-| The VTA that provisions the provider's DID | the starter's VTA container (`npm run up`); in route B a `vta` host binary | yes |
+| The VTA that provisions the provider's DID | the starter's VTA container (`npm run up`) | yes |
 | This demo page and its OIDC code | the real code | yes |
 | The wallet that approves | a scripted did:key stand-in from the VTI lab (`oob.mjs`) | **no** |
 | The browser | the provider's real page script run under Node, a cookie jar | partly |
@@ -48,40 +48,26 @@ with the generic one (provider text is never echoed), the page copy, and the ref
 Every response is `no-store` (with Pragma and Vary: Cookie), and a signed-in page that Chrome restores with Back reloads itself, so Back after Log out shows the home page. A stale callback (Back twice, then Continue) while still signed in goes to the signed-in page; with no session it is the error. Inline code wraps on a phone.
 Log out ends only the school session; the provider's own session stays until the person chooses Not me on its page.
 
-## B. Against the real provider (the lab run)
+## B. Against the real provider
 
-Needs: the VTI checkout on branch `feat/oidc-provider` (head `a49511d28`, VTI draft PR #3449), `pnm`, `node` 22 or later,
-`python3`, `curl`, 20 GB or more free disk (a debug build of the VTA is about 4 GB of target). A debug build is heavy: check memory and
-load first, run it under `nice -n 10`, and keep the build in a task directory you remove afterwards.
+Use the starter's own stack: the provider image is pinned in [`pins.json`](../pins.json) (`vti.oidcProvider`).
 
 ```sh
-VTI=<your checkout of feat/oidc-provider, at a49511d28>   # a clean tree: `git archive a49511d28 | tar -x -C <dir>`
-export LAB_DIR=<a task directory, for example under /var/tmp>
-export CARGO_TARGET_DIR=$LAB_DIR/target TMPDIR=$LAB_DIR/tmp CARGO_BUILD_JOBS=4 CARGO_PROFILE_DEV_DEBUG=0
-umask 002
-cd $VTI
-nice -n 10 sh -c '
-  cargo build --locked -p vti-oidc-provider &&
-  cargo build --locked -p vta-service --bin vta --features webvh'
-
-export VTA_BIN=$CARGO_TARGET_DIR/debug/vta BIN=$CARGO_TARGET_DIR/debug/vti-oidc-provider
-$VTI/vti-oidc-provider/lab/lab.sh up        # VTA, pnm profile, template, provider setup, two clients (app-1, app-2), check
-$VTI/vti-oidc-provider/lab/lab.sh serve     # the provider on 127.0.0.1:18443; the allow list holds the lab's alice and bob
-VTI_OIDC_LAB=$VTI/vti-oidc-provider/lab/node node examples/oidc-sign-in/lab/real-run.mjs $LAB_DIR/lab-env.json
-$VTI/vti-oidc-provider/lab/lab.sh down
+npm run start:oidc        # the VTA and the OIDC provider
+npm run demo:check        # this demo end to end: stand-in wallet, real provider
 ```
 
-`real-run.mjs` plays a browser and a stand-in wallet against the demo page and the real provider, and checks, in order:
-the home page has the button; `/login` redirects to the provider's `/authorize` with PKCE S256; the provider's page and the
-wallet's steps run to "approved"; the provider redirects to the registered `redirect_uri` with a code; the callback signs the
-person in; the signed-in page lists `iss`, `sub`, `aud`, `exp`, `iat`, `nonce`, with a `sub` that is not the person's DID; logout
-ends the session. It writes `$LAB_DIR/oidc-demo-results.json`.
-
-What you should see: lines beginning `ok` for each of those steps, then `PASS`.
+`demo:check` plays `examples/oidc-sign-in/lab/real-run.mjs`, which plays a browser and a stand-in wallet against the demo page
+and the real provider, and checks, in order: the home page has the button; `/login` redirects to the provider's `/authorize`
+with PKCE S256; the provider's page and the wallet's steps run to "approved"; the provider redirects to the registered
+`redirect_uri` with a code; the callback signs the person in; the signed-in page lists the ID token's claims, with a `sub`
+that is not the person's DID; logout ends the session. [two-use-cases.md](two-use-cases.md) shows the expected output.
+Before the provider had an image, this was run with host binaries built from its pull request (see the record below).
 
 ### In a browser on this machine, with no phone
 
-`npm run demo:browser` ([two-use-cases.md](two-use-cases.md), section 2a).
+`npm run demo:browser` ([two-use-cases.md](two-use-cases.md), section 2a). To put your own Python or TypeScript app in place
+of the school page: [developer-kit.md](developer-kit.md).
 
 ### The same, by hand, on a public name (not run)
 
@@ -109,13 +95,13 @@ and is not used by this demo. To combine them, mount this demo's four routes in 
 
 ## What is NOT run
 
-See the results below; in short: a real wallet, a real phone, a real browser, TLS or a DNS name, the starter's local stack
-(`npm run up`) with the provider, a pinned image carrying the provider (none exists), back-channel logout (the provider has
-it; the demo does not receive it), refresh tokens, `/userinfo`, the mediator, tunnel and farm modes.
+A real wallet, a real phone, TLS on a public DNS name, back-channel logout (the provider has it; the demo does not receive
+it), refresh tokens, `/userinfo`. The provider on the starter's stack and a real browser have been run since the record
+below: [two-use-cases.md](two-use-cases.md).
 
-## Results of the run
+## Record of the first run (2026-12-21, host binaries)
 
-Run on 2026-12-21, one Linux host, local only.
+One Linux host, local only, before the provider had an image here.
 
 | What | Result |
 |---|---|
@@ -139,6 +125,6 @@ ok   logout ends the site's session: /signed-in now 302 to /
 The lab's client has no `groups` or `email` setting, so those two claims did not appear. The `sub` is a 43-character
 base64url string, not the persona's DID (the script also checks the DID is nowhere on the page).
 
-Not run: the pinned image route (it cannot work, see the top of this page); the refusal paths against the real provider
-(a DID off the allow list, a declined wallet): they are covered only by the mock; the rest of "What is NOT run" above.
+Not run then: the refusal paths against the real provider
+(a DID off the allow list, a declined wallet), which the mock covered.
 A real wallet, phone or browser has not touched this demo.

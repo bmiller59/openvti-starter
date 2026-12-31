@@ -15,6 +15,9 @@ Back to the [docs index](README.md). Written 2026-12-24 from a run on one Linux 
 `demo:browser` and `demo:hcp` your terminal plays the phone. `demo:check` also has no real browser. No public TLS or DNS is
 exercised (the issuer is `https://oidc-lab.test`, a made-up name). Details in [What is real and what is not](#what-is-real-and-what-is-not).
 
+**Writing your own app in Python or TypeScript?** [developer-kit.md](developer-kit.md) runs the developer kit's examples
+against these same two stacks.
+
 **Shortest way in:** `npm run start:oidc` (use case 1) or `npm run start:hcp` (use case 2), both local and with no phone;
 `stop:` with the same name ends them. For a real phone, after that: [phone-sign-in.md](phone-sign-in.md). The sections below
 do the same steps one at a time.
@@ -124,17 +127,16 @@ Without any provider: `node --test examples/oidc-sign-in/*.test.mjs` (24 tests a
 HCP is served by the VTA itself, so the stack from section 1 already has it (`demo:check` row `hcp-served`). The app side is the developer kit.
 
 **3a. The developer kit.** It is not in this repository and not published as a package; the school sites depend on it by a local
-path, `../vta-developer-kit` next to this repository. Clone the fork's `main`, which has the code:
+path, `../vta-developer-kit` next to this repository. Clone it (`npm run start:hcp` does this for you):
 
 ```sh
-git clone https://github.com/bmiller59/vta-developer-kit ../vta-developer-kit
+git clone https://github.com/OpenVTC/vta-developer-kit ../vta-developer-kit
 npm --prefix ../vta-developer-kit install && npm --prefix ../vta-developer-kit run build
 (cd examples/hcp-schools && npm install && npm test)                          # the sites against the kit's fake VTA
 npm run demo:check                                                            # the hcp-site row now runs
 ```
 
-The upstream repository ([OpenVTC/vta-developer-kit](https://github.com/OpenVTC/vta-developer-kit)) has only a README on `main` until
-its PR #1 merges. Do not clone it for this yet.
+For your own application on the kit (not the school sites): [developer-kit.md](developer-kit.md).
 
 **3b. The school sites against a real VTA and a real mediator (no phone).**
 
@@ -172,7 +174,7 @@ What 3a and 3b prove: the kit's HCP client and the two school sites connect to a
 and see a revoke, **with a stand-in for the phone**. What they do not prove (3c does, in an emulator): Keyring, a phone, or a person's real consent screen.
 The consent request the VTA sends (0.111.0) says "Agent …xxxxxxxx, operated by OpenVTI starter lab (demo)", that it asks on
 behalf of the school (stated by the agent, not verified), and the school's purpose sentence. This needs a developer kit whose
-HCP library sends `purposeDescriptions` and `requestingParty` (OpenVTC/vta-developer-kit PR #1), and a VTA volume made by
+HCP library sends `purposeDescriptions` and `requestingParty` (on the kit's `main`), and a VTA volume made by
 the current `vta-entrypoint.sh`.
 
 ## What is real and what is not
@@ -189,7 +191,7 @@ the current `vta-entrypoint.sh`.
 
 ## Known limits
 
-- The developer kit's limits and supported versions: [KNOWN-LIMITS.md](https://github.com/OpenVTC/vta-developer-kit/blob/feat/bring-in-kit/docs/KNOWN-LIMITS.md) (on the branch of its PR #1 until that merges).
+- The developer kit's limits and supported versions: [KNOWN-LIMITS.md](https://github.com/OpenVTC/vta-developer-kit/blob/main/docs/KNOWN-LIMITS.md).
 - The OIDC demo's own: [oidc-sign-in-demo.md](oidc-sign-in-demo.md) and the assumptions file dated 2026-12-21.
 - Logout ends only the school's session (the provider has no RP-initiated logout; back-channel logout is not wired in this demo).
 - `npm run up` after `npm run oidc:up` recreates the VTA and drops the provider's port: run `npm run oidc:down` first, then `up`, then `oidc:up`.
@@ -201,7 +203,7 @@ the current `vta-entrypoint.sh`.
 ## What still needs publishing
 
 The VTA, VTC, mediator and OIDC provider images are published and pull anonymously; their digests are in `pins.json`.
-Still open: merge OpenVTC/vta-developer-kit PR #1, then point 3a at upstream and replace the sibling-path dependency in
+Still open: a release of the developer kit's packages, then replace the sibling-path dependency in
 `examples/hcp-schools/package.json` with a published package.
 
 ## Assumptions

@@ -4,6 +4,7 @@ Back to the [repo README](../README.md). Everything here is for a local playgrou
 
 ## Start here
 
+- [developer-kit.md](developer-kit.md): build your own Python or TypeScript app with wallet sign-in and HCP memory, using the VTA developer kit against this stack.
 - [What do you want to build?](../README.md#what-do-you-want-to-build): one start command per kind of work.
 - [phone-sign-in.md](phone-sign-in.md): sign in to the demo page from a real phone (Tessero Keyring), over public tunnels.
 - [TRY-THIS.md](TRY-THIS.md): guided exercises, easy to advanced, with expected output.

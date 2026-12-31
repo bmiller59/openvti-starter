@@ -12,6 +12,13 @@ disposable local VTA and VTC in Docker (or a hosted VTA from VTA Farm), small cl
 runnable templates: a signed-document inbox, a browser app, and a React community dashboard.
 It is for developers who want to see a signed Trust Task round trip working in minutes, then build on it.
 
+## Building an app in Python or TypeScript? Start here
+
+**Wallet sign-in (OpenID Connect) and a person's memory (HCP), with the [VTA developer kit](https://github.com/OpenVTC/vta-developer-kit) and this repository as your local VTA.** One command starts the stack, one runs each example, settings filled in, no phone:
+
+- **[Python guide](docs/developer-kit.md#python)**: `npm run start:oidc`, then `npm run kit:oidc -- python`
+- **[TypeScript guide](docs/developer-kit.md#typescript)**: `npm run start:oidc`, then `npm run kit:oidc -- typescript`
+
 ## What do you want to build?
 
 One command starts only what that work needs. Do `npm ci` once, then pick a row. The first four run **on your machine, with no
@@ -109,6 +116,7 @@ plus approving a gated task from a second key ([docs/APPROVALS.md](docs/APPROVAL
 | `examples/agent-connect` | Pair the vta-agent-memory plugin (an AI agent in Claude Code) with the Keyring phone app against this kit's tunnel-mode lab, chat with it, and stop with nothing left behind. `npm run agent-connect -- start`; see its [README](examples/agent-connect/README.md). |
 | `examples/oidc-sign-in` | A demo school page with a "Sign in with your VTA" button: OIDC code + PKCE against the VTA's OIDC provider, a signed-in page that lists the ID token's claims, and logout. `npm run demo:browser` tries it with no phone; see [two-use-cases](docs/two-use-cases.md). |
 | `examples/hcp-schools` | Two made-up school sites that ask your VTA, through your phone (Keyring), to read part of your profile over HCP. They call the developer kit's TypeScript HCP library in process (no helper program). `npm run demo:hcp` runs them against a lab VTA with no phone ([two-use-cases](docs/two-use-cases.md)); see its [README](examples/hcp-schools/README.md). |
+| `kit-apps/` | Your copies of the developer kit's examples, made by `npm run kit:oidc` / `kit:hcp` ([guide](docs/developer-kit.md)); ignored by git. |
 | `scripts/` | The npm commands (`up`, `hello`, `vtc:*`, `farm:*`, `vta:call`, checks). |
 | `docker-compose.yml`, `docker/` | Local VTA and VTC. |
 | `docs/` | Everything else: see the [docs index](docs/README.md). |
@@ -117,7 +125,7 @@ Code tour with a diagram: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Docs
 
-[Docs index](docs/README.md): [TRY-THIS](docs/TRY-THIS.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [CHEATSHEET](docs/CHEATSHEET.md),
+[Docs index](docs/README.md): [developer kit (Python, TypeScript)](docs/developer-kit.md), [TRY-THIS](docs/TRY-THIS.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [CHEATSHEET](docs/CHEATSHEET.md),
 [VTC](docs/VTC.md), [VTC-SURFACE](docs/VTC-SURFACE.md), [ROOMS](docs/ROOMS.md), [ROLES](docs/ROLES.md), [MODES](docs/MODES.md), [FARM](docs/FARM.md), [PINS](docs/PINS.md), [EVENT](docs/EVENT.md),
 [TRACKS](docs/TRACKS.md), [SECURITY](docs/SECURITY.md), [Trust Tasks guide](docs/trust-tasks/README.md).
 

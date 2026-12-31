@@ -67,3 +67,12 @@ export function signInRequest(posted: string, answered: string): SignInRequest |
 export function codeShown(method: string | undefined, url: string | undefined, status: number | undefined): string | undefined {
   return method === "GET" && status === 200 ? /^\/signin\/qr\/([A-Za-z0-9_-]+)$/.exec(url ?? "")?.[1] : undefined;
 }
+
+/** `--app-port=<n>`: the local port of an app to show instead of the demo school page. Throws on anything else after the `=`. */
+export function appPortArg(argv: string[]): number | undefined {
+  const a = argv.find((x) => x.startsWith("--app-port="));
+  if (!a) return undefined;
+  const port = Number(a.slice("--app-port=".length));
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`${a}: not a port number`);
+  return port;
+}

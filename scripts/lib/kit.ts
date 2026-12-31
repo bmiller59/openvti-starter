@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-export const KIT_REPO = "https://github.com/bmiller59/vta-developer-kit";
+export const KIT_REPO = "https://github.com/OpenVTC/vta-developer-kit";
 
 /** The commands still needed for the HCP school sites, given what is already on disk. */
 export function kitSteps(kit: string, sites: string, exists: (path: string) => boolean): string[][] {
