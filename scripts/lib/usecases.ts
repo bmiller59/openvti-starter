@@ -23,7 +23,7 @@ export const USE_CASES: readonly UseCase[] = [
     name: "oidc", what: "Sign in with your VTA (OIDC), scripted wallet", starts: "VTA, OIDC provider", tunnels: false,
     up: [{ script: "up", args: ["--local", "--no-vtc"] }, { script: "oidc:up", env: { WITH_VTC: "0" } }],
     down: [{ script: "oidc:down" }, { script: "down", env: { WITH_VTC: "0" } }],
-    next: "Try it: npm run demo:check (headless) or npm run demo:browser (a real browser; this terminal plays the phone).",
+    next: "Try it: npm run demo:check (headless) or npm run demo:browser (a real browser; this terminal plays the phone).\nDeveloper kit examples (docs/developer-kit.md): npm run kit:oidc -- python   (or typescript)",
   },
   {
     name: "vta", what: "Plain VTA work", starts: "VTA", tunnels: false,

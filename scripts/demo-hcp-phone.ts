@@ -79,6 +79,8 @@ Open http://localhost:8788/ and http://localhost:8789/ and paste this VTA addres
 
   ${s.vtaDid}
 
+Developer kit examples, from another terminal here: npm run kit:hcp -- typescript   (or python)
+
 This terminal is the phone (a stand-in, not Keyring). y approve, n decline, r revoke the sites' access, q quit.
 `);
 

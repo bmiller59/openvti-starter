@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-const SKIP_DIRS = new Set(["node_modules", ".git", ".vta", "dist", ".webauthn", ".claude"]);
+const SKIP_DIRS = new Set(["node_modules", ".git", ".vta", "dist", ".webauthn", ".claude", "kit-apps"]);
 /** Files .gitignore excludes that a plain walk would otherwise pick up. */
 const SKIP_FILE = /(^|\/)(\.env($|\.)|[^/]*\.log$|[^/]*\.pem$|[^/]*\.key$|[^/]*passkey[^/]*$|\.mcp\.json$)/;
 /** apps/ holds the user's own code (git-ignored) apart from its README. */

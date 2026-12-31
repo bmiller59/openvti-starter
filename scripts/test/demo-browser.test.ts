@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { browserArgs, codeShown, findBrowser, signInRequest, spkiPin } from "../lib/demo-browser.js";
+import { appPortArg, browserArgs, codeShown, findBrowser, signInRequest, spkiPin } from "../lib/demo-browser.js";
 
 test("the throwaway browser maps only the two demo names to loopback and trusts one certificate by its key", () => {
   const a = browserArgs({ profile: "/x/p", issuerHost: "oidc-lab.test", appHost: "app-1.oidc-lab.test", frontPort: 19443, pin: "PIN=", url: "https://app-1.oidc-lab.test/" });
@@ -42,4 +42,11 @@ test("the stand-in claims only once the page has its code image (a claimed reque
   assert.equal(codeShown("GET", "/signin/qr/VHKa0QuHSYdM__ZdqmOaww", 404), undefined);
   assert.equal(codeShown("POST", "/signin/qr/x", 200), undefined);
   assert.equal(codeShown("GET", "/signin/signin.js", 200), undefined);
+});
+
+test("--app-port names the port of your own app, and nothing else", () => {
+  assert.equal(appPortArg(["node", "x"]), undefined);
+  assert.equal(appPortArg(["--as=bob", "--app-port=8011"]), 8011);
+  assert.throws(() => appPortArg(["--app-port=http://x"]), /not a port/);
+  assert.throws(() => appPortArg(["--app-port=0"]), /not a port/);
 });

@@ -2,6 +2,8 @@
 //   npm run demo:browser                 open a throwaway browser on the demo school page
 //   npm run demo:browser -- --as=bob     approve as a person who is NOT on the allow list (to see the refusal)
 //   npm run demo:browser -- --no-open    do not start a browser: print the command to run one yourself
+//   npm run demo:browser -- --app-port=8011   put your own app (listening on 127.0.0.1:8011) behind https://app-1.<issuer>
+//                                        instead of the demo school page (`npm run kit:oidc` does this for the kit's examples)
 // STAND-IN, not Keyring: this terminal plays the phone's wallet with a scripted did:key person. When the page shows a
 // two- or four-digit number, type it here to approve; press Enter to ignore the request.
 // LOCAL ONLY: a TLS front on 127.0.0.1 with a self-signed certificate made for this run, which only the throwaway browser
@@ -11,6 +13,7 @@ import "./lib/cli.js";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import type { Server } from "node:http";
 import { createServer as httpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,7 +21,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { die } from "./env.js";
-import { browserArgs, codeShown, findBrowser, signInRequest, spkiPin, type SignInRequest } from "./lib/demo-browser.js";
+import { appPortArg, browserArgs, codeShown, findBrowser, signInRequest, spkiPin, type SignInRequest } from "./lib/demo-browser.js";
 
 const ENV_FILE = ".vta/oidc-lab-env.json";
 if (!existsSync(ENV_FILE)) die("the OIDC provider is not set up. Run: npm run up && npm run oidc:up   (docs/two-use-cases.md)");
@@ -45,9 +48,14 @@ const transport = async (url: string, o: { method?: string; headers?: Record<str
   const r = await request(target, o.method ?? "GET", u.pathname + u.search, { headers: o.headers ?? {}, body: o.body });
   return { status: r.status, headers: r.headers, text: r.text };
 };
-const site = createSite({ rp: new OidcRp({ issuer, clientId: "app-1", clientSecret: client.secret, redirectUri: client.redirectUri, transport }), secureCookies: true });
-const school = await site.listen(0);
-const schoolPort = (school.address() as AddressInfo).port;
+// --app-port: the app is already running (the developer kit's examples); otherwise the demo school page is started here.
+const ownApp = appPortArg(process.argv);
+let school: Server | undefined;
+if (ownApp === undefined) {
+  const site = createSite({ rp: new OidcRp({ issuer, clientId: "app-1", clientSecret: client.secret, redirectUri: client.redirectUri, transport }), secureCookies: true });
+  school = await site.listen(0);
+}
+const schoolPort = ownApp ?? (school!.address() as AddressInfo).port;
 
 // The certificate for this run only.
 const dir = mkdtempSync(join(tmpdir(), "starter-demo-browser-"));
@@ -125,7 +133,7 @@ let browser: ChildProcess | undefined;
 function stop(code = 0): never {
   browser?.kill();
   front.close();
-  school.close();
+  school?.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   process.exit(code);
 }
@@ -140,7 +148,7 @@ front.on("error", (e) => {
 front.listen(frontPort, "127.0.0.1", () => {
   const args = browserArgs({ profile: join(dir, "profile"), issuerHost: cfg.issuerHost, appHost, frontPort, pin: spkiPin(cert), url: `https://${appHost}/` });
   const bin = findBrowser();
-  console.log(`demo school page: https://${appHost}/  (only in the browser started with the arguments below; Ctrl-C to stop)`);
+  console.log(`${ownApp === undefined ? "demo school page" : "your app"}: https://${appHost}/  (only in the browser started with the arguments below; Ctrl-C to stop)`);
   if (process.argv.includes("--no-open") || !bin) {
     if (!bin) console.log("No Chromium-family browser found (set BROWSER_BIN). Run one yourself:");
     console.log(`${JSON.stringify(bin ?? "chromium")} ${args.map((a) => `'${a}'`).join(" ")}`);

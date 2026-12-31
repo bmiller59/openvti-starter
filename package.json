@@ -28,6 +28,8 @@
     "stop:hcp-phone": "tsx scripts/start.ts hcp-phone down",
     "phone:oidc": "tsx scripts/phone-oidc.ts",
     "hcp:kit": "tsx scripts/hcp-kit.ts",
+    "kit:hcp": "tsx scripts/kit-hcp.ts",
+    "kit:oidc": "tsx scripts/kit-oidc.ts",
     "oidc:allow": "tsx scripts/oidc-allow.ts",
     "up": "tsx scripts/up.ts",
     "doctor": "tsx scripts/doctor.ts",

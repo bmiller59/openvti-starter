@@ -26,9 +26,14 @@ const images = labImages({ vta: p.vti.vta, mediator: p.messaging.mediator });
 // The lab is its own compose project: a COMPOSE_PROJECT_NAME set for this repository's stack would make it reuse that stack's volumes.
 const env = { ...process.env, COMPOSE_PROJECT_NAME: "hcplab", STARTER: process.cwd(), LAB_DIR: labDir, VTA_IMAGE: images.vta, MEDIATOR_IMAGE: images.mediator };
 const stack = (cmd: string) => spawnSync("bash", [stackScript, cmd], { stdio: "inherit", env }).status === 0;
+// `npm run kit:hcp -- python` leaves two containers on the lab's network; they go first, or the network cannot be removed.
+const labDown = () => {
+  if (existsSync(".vta/kit/python.override.yaml")) spawnSync("npm", ["run", "--silent", "kit:hcp", "--", "python", "down"], { stdio: "inherit" });
+  return stack("down");
+};
 
 if (process.argv.includes("down")) {
-  const ok = stack("down");
+  const ok = labDown();
   rmSync(labDir, { recursive: true, force: true });
   process.exit(ok ? 0 : 1);
 }
@@ -69,5 +74,5 @@ const phone = spawnSync(
 );
 spawnSync("examples/hcp-schools/schools-stop.sh", { stdio: "inherit" });
 if (process.argv.includes("--keep")) console.log("the lab is still running. Remove it with: npm run demo:hcp -- down");
-else stack("down");
+else labDown();
 process.exit(phone.status ?? 1);
