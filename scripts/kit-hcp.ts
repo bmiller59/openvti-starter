@@ -126,7 +126,10 @@ if (!existsSync(secret)) writeFileSync(secret, `${randomBytes(32).toString("base
 chmodSync(secret, 0o444); // read by the containers' user; the 0700 folder keeps other users of this machine out
 writeFileSync(override, pythonOverride(secret, example));
 
-if (compose(["up", "-d", "--build"]) !== 0) die("could not start the connect service and the app (see above).");
+// Built only to connect. Without buildx every build makes a new image, so a build before `show` would restart the service,
+// which then forgets how an ended connection ended. Building first also avoids compose trying to pull the local image.
+const up = step === "connect" ? [["build"], ["up", "-d"]] : [["up", "-d", "--no-recreate"]];
+if (up.some((a) => compose(a) !== 0)) die("could not start the connect service and the app (see above).");
 // The service says "listening on" once it can be asked; the first call would fail before that.
 let listening = false;
 for (let i = 0; i < 60 && !listening; i++) {
