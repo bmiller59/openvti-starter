@@ -18,7 +18,7 @@ the wallet. **Nothing here is for real users** ([Current limitations](#current-l
 
 ## Once: get ready
 
-You need Linux, Docker with Compose, Node 22 or newer with **npm 10 or newer**, `git` and `curl`, about 5 GB of free disk
+You need Linux, Docker with Compose, Node 22 or newer with **npm 10 or newer**, `git` and `curl`, about 2 GB of free disk
 for the images, and for sign-in a Chrome or Chromium (`BROWSER_BIN=<path>` if it is not found). You do **not** need Python or
 Rust on your machine to run these: the examples run in containers. (Building the Python wheel yourself needs Rust, see
 [below](#the-python-wheel).)
@@ -142,8 +142,9 @@ It prints a four-digit number; type `y` and Enter in terminal one.
 npm run kit:hcp -- typescript show     # reads again under the connection kept in kit-apps/hcp-typescript/hcp-state
 ```
 
-`show` prints the lines with `"displayOnly": false`. Type `r` in terminal one and `show` no longer reads them: it says the
-connection has ended or was revoked. Then `q` in terminal one and `npm run stop:hcp`.
+`show` prints the lines with `"displayOnly": false`. Type `r` in terminal one and `show` answers
+`the connection has ended: run  node hcp.mjs <vta-did>  again` (here that is `npm run kit:hcp -- typescript`). Then `q` in
+terminal one and `npm run stop:hcp`.
 
 **The packages are not on npm and no release has been made**, so the command packs them from the kit checkout.
 **After the first release** you will install them by URL, as the kit's
@@ -153,7 +154,7 @@ connection has ended or was revoked. Then `q` in terminal one and `npm run stop:
 
 | You see | Do this |
 |---|---|
-| `this developer kit checkout does not have that example yet` (or `… does not have it yet`) | Your kit checkout is older than the example. `git -C ../vta-developer-kit pull`, or set `KIT_DIR` to a checkout that has it. The TypeScript examples, the lab settings for Python and the packaging script are on the kit's `ci/python-wheels` work and are not on its `main` until that merges. |
+| `this developer kit checkout does not have that example yet` (or `… does not have it yet`) | Your kit checkout is older than the example, or a clone of a fork. Move `../vta-developer-kit` aside so it is cloned again, or set `KIT_DIR` to a checkout that has it. The TypeScript examples, the lab settings for Python and the packaging script are on the kit's `ci/python-wheels` work and are not on its `main` until that merges. |
 | `the OIDC provider is not up` / `does not answer` | `npm run start:oidc`. After a reboot the provider's state is gone: the same command again. |
 | `the HCP lab is not running` | `npm run start:hcp` in another terminal and leave it open. |
 | `cannot reach the lab's VTA over TLS: unable to get local issuer certificate` | Your `node` ignores `NODE_EXTRA_CA_CERTS` (a binary with file capabilities does). Run with another Node first on `PATH`. |
@@ -163,7 +164,7 @@ connection has ended or was revoked. Then `q` in terminal one and `npm run stop:
 | `could not listen on 127.0.0.1:19443` | Another `kit:oidc` or `demo:browser` is running, or set `OIDC_BROWSER_PORT`. |
 | `No Chromium-family browser found` | Set `BROWSER_BIN`, or run the printed command in one. |
 | `no wheel for this machine` | [The Python wheel](#the-python-wheel). |
-| `subject-unavailable` or a request that waits and ends | Terminal one must still be running; answer `y` there within a minute or two. |
+| A request that waits and then ends without your answer | Terminal one must still be running; answer its `approve? [y/n]` there. |
 | `npm` fails with a 404 for `@vta-developer-kit/interface` | npm 9. Use npm 10 or newer. |
 | Anything about an image | `npm run doctor`, then `npm run images:pull` (`vta`, `mediator`, `oidc-provider`). |
 
