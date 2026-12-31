@@ -136,17 +136,19 @@ function stop(code = 0): void {
   stopping = true;
   front.close();
   school?.close();
-  const done = () => {
+  // Chrome's helper processes can write to the profile for a moment after the browser has exited: try again a few times.
+  const done = (left = 20) => {
     try {
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      rmSync(dir, { recursive: true, force: true });
     } catch {
+      if (left > 0) return void setTimeout(done, 250, left - 1);
       console.error(`could not remove the throwaway profile: delete ${dir} by hand`);
     }
     process.exit(code);
   };
   // The browser is still writing its profile until it has exited.
-  if (!browser || browser.exitCode !== null || browser.signalCode !== null) return done();
-  browser.once("exit", done);
+  if (!browser || browser.exitCode !== null || browser.signalCode !== null) return void done();
+  browser.once("exit", () => setTimeout(done, 500));
   setTimeout(done, 5000);
   browser.kill();
 }
