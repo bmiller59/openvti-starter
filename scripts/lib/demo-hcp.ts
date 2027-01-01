@@ -21,3 +21,14 @@ export function consentLines(payload: unknown): string[] {
     .filter(([k]) => !["challenge", "payloadDigest", "payload", "proof"].includes(k))
     .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
 }
+
+/** How long the stand-in phone keeps one session. The mediator closes it after about 15 minutes, and it does not reconnect. */
+export const PHONE_SESSION_MS = 5 * 60_000;
+
+/** A fresh session for the stand-in phone. The old one is closed first (a mediator keeps one socket per DID); what it held is kept. */
+export async function renewWallet<W extends { inbox: unknown[]; close(): void }>(old: W, open: () => Promise<W>): Promise<W> {
+  old.close();
+  const fresh = await open();
+  fresh.inbox.unshift(...old.inbox.splice(0));
+  return fresh;
+}

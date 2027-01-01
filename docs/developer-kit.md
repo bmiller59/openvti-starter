@@ -18,7 +18,7 @@ the wallet. **Nothing here is for real users** ([Current limitations](#current-l
 
 ## Once: get ready
 
-You need Linux, Docker with Compose, Node 22 or newer with **npm 10 or newer**, `git` and `curl`, about 2 GB of free disk
+You need Linux, Docker with Compose, Node 22 or newer with **npm 10 or newer** (`node -v`; Ubuntu 24.04's own `nodejs` package is too old), `git` and `curl`, about 2 GB of free disk
 for the images, and for sign-in a Chrome or Chromium (`BROWSER_BIN=<path>` if it is not found). You do **not** need Python or
 Rust on your machine: the examples run in containers, and the kit's packages are downloaded from its
 [release](https://github.com/OpenVTC/vta-developer-kit/releases/tag/kit-v0.1.0), ready built. No GitHub sign-in is needed.
@@ -170,6 +170,7 @@ the checkout (delete `kit-apps/hcp-typescript/node_modules` first if the release
 | `no wheel for this machine` | [The Python wheel](#the-python-wheel). |
 | A request that waits and then ends without your answer | Terminal one must still be running; answer its `approve? [y/n]` there. |
 | `npm` fails with a 404 for `@vta-developer-kit/interface` | npm 9. Use npm 10 or newer. |
+| `Docker Compose is configured to build using Bake, but buildx isn't installed` | Nothing: the build still works. |
 | Anything about an image | `npm run doctor`, then `npm run images:pull` (`vta`, `mediator`, `oidc-provider`). |
 
 ## Cleaning up
