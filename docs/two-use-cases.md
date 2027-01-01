@@ -122,6 +122,10 @@ public-key pin. No sudo, no hosts file, no system or personal trust store. Ctrl-
 
 Without any provider: `node --test examples/oidc-sign-in/*.test.mjs` (24 tests against a mock provider; part of `npm test`).
 
+### 2b. Off-the-shelf apps
+
+oauth2-proxy, Grafana and Gitea sign in through the same provider with configuration only: [third-party-apps.md](third-party-apps.md).
+
 ## 3. Use case 2: HCP consent
 
 HCP is served by the VTA itself, so the stack from section 1 already has it (`demo:check` row `hcp-served`). The app side is the developer kit.

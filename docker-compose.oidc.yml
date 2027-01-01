@@ -35,3 +35,5 @@ services:
       - /var/lib/oidc:uid=1000,gid=1000,mode=0700
     volumes:
       - ./oidc-provider-entrypoint.sh:/oidc-provider-entrypoint.sh:ro
+      # More apps than the demo's app-1: a file of [[clients]] tables (docs/third-party-apps.md).
+      - ${OIDC_CLIENTS_FILE:-/dev/null}:/oidc-clients.toml:ro
