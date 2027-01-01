@@ -203,8 +203,8 @@ the current `vta-entrypoint.sh`.
 ## What still needs publishing
 
 The VTA, VTC, mediator and OIDC provider images are published and pull anonymously; their digests are in `pins.json`.
-Still open: a release of the developer kit's packages, then replace the sibling-path dependency in
-`examples/hcp-schools/package.json` with a published package.
+The developer kit's packages are released ([`kit-v0.1.0`](https://github.com/OpenVTC/vta-developer-kit/releases/tag/kit-v0.1.0)).
+Still open: replace the sibling-path dependency in `examples/hcp-schools/package.json` with the released packages.
 
 ## Assumptions
 

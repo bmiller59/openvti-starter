@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import { consentLines } from "./lib/demo-hcp.js";
+import { consentLines, PHONE_SESSION_MS, renewWallet } from "./lib/demo-hcp.js";
 
 const kit = process.env.KIT_DIR!;
 const lab = await import(pathToFileURL(join(kit, "lab/node/lab.mjs")).href);
@@ -24,7 +24,8 @@ try {
   );
   process.exit(1);
 }
-const wallet = await lab.Wallet.open();
+let wallet = await lab.Wallet.open();
+let opened = Date.now();
 
 const decide = async (m: any, decision: "approve" | "deny") => {
   const c = (m.body ?? m).payload;
@@ -115,6 +116,14 @@ terminal.on("line", (line) => {
 });
 
 while (!quit) {
+  if (Date.now() - opened > PHONE_SESSION_MS) {
+    // Queued behind any answer being sent. If it fails, the next turn tries again; the VTA's requests wait at the mediator.
+    busy = busy.then(async () => {
+      wallet = await renewWallet(wallet, () => lab.Wallet.open());
+      opened = Date.now();
+    }).catch((e) => console.log(`could not reconnect the stand-in phone: ${(e as Error).message}`));
+    await busy;
+  }
   const m = pending ? undefined : await wallet.next(isConsent, 1);
   if (m) {
     pending = m;

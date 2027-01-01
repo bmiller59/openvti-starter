@@ -8,16 +8,17 @@
 //   npm run kit:hcp -- python down           remove the two Python containers and what they kept
 // The example is copied once to kit-apps/hcp-<language>/ (git-ignored): edit it there and run the command again. The VTA's
 // address, the lab's certificate authority and the service's secret are filled in.
-// KIT_DIR (default ../vta-developer-kit) is the kit checkout. Python needs a wheel: WHEEL=<file.whl>, or one in
-// <kit>/examples/python-connect/dist/ (docs/developer-kit.md says how to get or build one).
+// KIT_DIR (default ../vta-developer-kit) is the kit checkout. The kit's Python wheel and TypeScript packages are
+// downloaded from its release and checked against the release's SHA256SUMS (the packages by npm, over https).
+// WHEEL=<file.whl> uses a wheel of your own; KIT_FROM_SOURCE=1 packs the TypeScript packages from the checkout.
 import "./lib/cli.js";
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { die } from "./env.js";
 import { composeNamed, composeProject } from "./lib/tunnel.js";
-import { appDir, didFromLog, LAB_CATEGORY, LAB_NETWORK, parseHcpStep, parseLang, pinnedSpec, pythonOverride, sideProject, wheelFor } from "./lib/kit-examples.js";
+import { appDir, didFromLog, LAB_CATEGORY, LAB_NETWORK, parseHcpStep, parseLang, pinnedSpec, pythonOverride, releaseTarball, releaseUrl, releaseWheel, sha256For, sideProject, wheelFor } from "./lib/kit-examples.js";
 
 const usage = "usage: npm run kit:hcp -- python|typescript [show | confirm | down]";
 const [first, second] = process.argv.slice(2);
@@ -69,22 +70,34 @@ const copyOnce = (from: string, name: string) => {
   return to;
 };
 
+/** The release's wheel for this machine into `dist`, only if its SHA-256 is the one the release lists. */
+function downloadWheel(): void {
+  const name = releaseWheel(process.arch) ?? die(`the kit release has wheels for x86_64 and arm64 only. Build one and pass WHEEL=<file.whl>.`);
+  const down = join(work, "download");
+  mkdirSync(down, { recursive: true });
+  for (const f of [name, "SHA256SUMS"]) need("curl", ["-fSL", "--retry", "3", "-o", join(down, f), releaseUrl(f)]);
+  const sum = createHash("sha256").update(readFileSync(join(down, name))).digest("hex");
+  if (sum !== sha256For(readFileSync(join(down, "SHA256SUMS"), "utf8"), name)) die(`${name} does not match the release's SHA256SUMS. Delete ${down} and try again.`);
+  mkdirSync(dist, { recursive: true });
+  copyFileSync(join(down, name), join(dist, name));
+}
+
 if (lang === "typescript") {
   const examples = join(kit, "examples/typescript");
   copyOnce(join(examples, "hcp.mjs"), "hcp.mjs");
   if (!existsSync(join(dir, "node_modules/@vta-developer-kit/hcp"))) {
-    // No release has the packages yet, so they are packed from the checkout (the kit's scripts/release.mjs).
-    if (!existsSync(join(kit, "scripts/release.mjs"))) missing(join(kit, "scripts/release.mjs"));
-    if (!existsSync(join(kit, "packages/hcp/dist/src/index.js"))) {
+    let kitPackages = ["interface", "hcp"].map(releaseTarball);
+    if (process.env.KIT_FROM_SOURCE === "1") {
+      if (!existsSync(join(kit, "scripts/release.mjs"))) missing(join(kit, "scripts/release.mjs"));
       need("npm", ["--prefix", kit, "install"]);
       need("npm", ["--prefix", kit, "run", "build"]);
+      const packages = join(work, "packages");
+      need("node", [join(kit, "scripts/release.mjs"), "local", packages]);
+      kitPackages = readdirSync(packages).filter((f) => f.endsWith(".tgz")).map((f) => join(packages, f));
     }
-    const packages = join(work, "packages");
-    need("node", [join(kit, "scripts/release.mjs"), "local", packages]);
-    const tarballs = readdirSync(packages).filter((f) => f.endsWith(".tgz")).map((f) => join(packages, f));
     const didcomm = pinnedSpec(readFileSync(join(examples, "README.md"), "utf8"), "@openvtc/vti-didcomm-js") ?? "@openvtc/vti-didcomm-js";
     if (!existsSync(join(dir, "package.json"))) writeFileSync(join(dir, "package.json"), `${JSON.stringify({ private: true, type: "module" }, null, 2)}\n`);
-    need("npm", ["install", "--no-audit", "--no-fund", ...tarballs, didcomm], dir);
+    need("npm", ["install", "--no-audit", "--no-fund", ...kitPackages, didcomm], dir);
   }
   // In a container on the lab's network, as you, so what it keeps (hcp-state/) stays yours.
   const user = process.getuid ? ["--user", `${process.getuid()}:${process.getgid!()}`] : [];
@@ -103,15 +116,20 @@ if (process.env.WHEEL) {
   mkdirSync(dist, { recursive: true });
   copyFileSync(process.env.WHEEL, join(dist, basename(process.env.WHEEL)));
 }
-const wheel = existsSync(dist) ? wheelFor(readdirSync(dist), process.arch) : undefined;
-if (!wheel) die(`no wheel for this machine in ${dist}. Get or build one: docs/developer-kit.md, "The Python wheel". Then: WHEEL=<file.whl> npm run kit:hcp -- python`);
+const found = () => (existsSync(dist) ? wheelFor(readdirSync(dist), process.arch) : undefined);
+if (!found()) downloadWheel();
+const wheel = found() ?? die(`no wheel for this machine in ${dist}. docs/developer-kit.md, "The Python wheel".`);
+console.log(`using the wheel ${wheel}`);
 mkdirSync(join(work, "secret"), { recursive: true, mode: 0o700 });
 const secret = join(work, "secret/connect");
 if (!existsSync(secret)) writeFileSync(secret, `${randomBytes(32).toString("base64")}\n`);
 chmodSync(secret, 0o444); // read by the containers' user; the 0700 folder keeps other users of this machine out
 writeFileSync(override, pythonOverride(secret, example));
 
-if (compose(["up", "-d", "--build"]) !== 0) die("could not start the connect service and the app (see above).");
+// Built only to connect. Without buildx every build makes a new image, so a build before `show` would restart the service,
+// which then forgets how an ended connection ended. Building first also avoids compose trying to pull the local image.
+const up = step === "connect" ? [["build"], ["up", "-d"]] : [["up", "-d", "--no-recreate"]];
+if (up.some((a) => compose(a) !== 0)) die("could not start the connect service and the app (see above).");
 // The service says "listening on" once it can be asked; the first call would fail before that.
 let listening = false;
 for (let i = 0; i < 60 && !listening; i++) {

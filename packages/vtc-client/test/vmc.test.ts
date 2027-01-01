@@ -74,7 +74,7 @@ const grantFor = (memberDid: string, extra: Record<string, unknown> = {}): Recor
   issuer: VTC_DID,
   issuerScope: "public",
   validFrom: "2026-01-01T00:00:00Z",
-  validUntil: "2027-01-01T00:00:00.500Z",
+  validUntil: "2099-01-01T00:00:00.500Z",
   credentialSubject: { id: memberDid },
   proof: { type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", proofValue: "zfake" },
   ...extra,
@@ -86,7 +86,7 @@ test("memberVmc with the grant: digestMultibase of the grant (proof excluded), v
   assert.deepEqual(vc.credentialSubject, { id: VTC_DID, digestMultibase: digestMultibase(grant) });
   const { proof: _p, ...unproofed } = grant;
   assert.equal((vc.credentialSubject as any).digestMultibase, digestMultibase(unproofed));
-  assert.equal(vc.validUntil, "2027-01-01T00:00:00Z", "whole seconds, never after the grant");
+  assert.equal(vc.validUntil, "2099-01-01T00:00:00Z", "whole seconds, never after the grant");
   assert.equal(vc.issuerScope, "directed");
   assert.equal(isBound(vc), true);
   assert.equal(isBound(memberVmc({ memberDid: "a", communityDid: VTC_DID })), false);
@@ -107,7 +107,7 @@ test("memberVmc refuses a grant it cannot acknowledge, before anything is signed
   assert.equal(reason(grantFor(m, { issuer: "did:example:other" })), "notTheCommunity");
   assert.equal(reason(grantFor(m, { issuer: { id: VTC_DID } })), "ok");
   assert.equal(reason(grantFor(m, { issuerScope: "directed" })), "grantScope");
-  assert.equal(reason(grantFor(m), new Date("2027-06-01T00:00:00Z")), "grantExpired");
+  assert.equal(reason(grantFor(m), new Date("2099-06-01T00:00:00Z")), "grantExpired");
 });
 
 test("membershipGrantOf: the MembershipCredential about this member in a credential-exchange/issue document, nothing else", () => {
