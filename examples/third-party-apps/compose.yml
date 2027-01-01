@@ -1,0 +1,93 @@
+# Off-the-shelf apps signing in through the starter's OIDC provider. DEV ONLY. Run by scripts/third-party-apps.ts
+# (`npm run apps:up`), which makes the certificate and the secrets under .vta/third-party/ and sets the variables below.
+# Every app and the browser reach the provider as https://oidc-lab.test through `front`, on the starter stack's network.
+services:
+  front:
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    ports:
+      - "127.0.0.1:${TPA_PORT:-19643}:443"
+    environment:
+      OIDC_PORT: "${OIDC_PORT:-18443}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${TPA_DIR:?run npm run apps:up}/tls.pem:/certs/tls.pem:ro
+      - ${TPA_DIR}/tls.key:/certs/tls.key:ro
+    networks:
+      default:
+        aliases: [oidc-lab.test, oauth2-proxy.oidc-lab.test, grafana.oidc-lab.test, gitea.oidc-lab.test]
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    env_file: ["${TPA_DIR}/oauth2-proxy.env"]
+    # oauth2-proxy runs discovery at start and exits if it fails; the issuer's name resolves only once `front` is up.
+    depends_on: [front]
+    restart: on-failure:10
+    environment:
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: "your VTA"
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://oidc-lab.test
+      OAUTH2_PROXY_CLIENT_ID: oauth2-proxy
+      OAUTH2_PROXY_REDIRECT_URL: https://oauth2-proxy.oidc-lab.test/oauth2/callback
+      # Required: the provider refuses a request without PKCE, and oauth2-proxy sends none unless told to.
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_SCOPE: "openid email"
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_PROVIDER_CA_FILES: /certs/ca.pem
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      # Stands in for the app behind the proxy. Who signed in is at /oauth2/userinfo.
+      OAUTH2_PROXY_UPSTREAMS: static://200
+    volumes:
+      - ${TPA_DIR}/ca.pem:/certs/ca.pem:ro
+
+  grafana:
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    env_file: ["${TPA_DIR}/grafana.env"]
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.oidc-lab.test/
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: "your VTA"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_SCOPES: "openid email"
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: https://oidc-lab.test/authorize
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: https://oidc-lab.test/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: https://oidc-lab.test/userinfo
+      # Required: off by default, and the provider refuses a request without PKCE.
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA: /certs/ca.pem
+      # Off by default: check the ID token's signature against the provider's keys. The key set is fetched without
+      # TLS_CLIENT_CA, so the private CA has to be in SSL_CERT_FILE too.
+      GF_AUTH_GENERIC_OAUTH_VALIDATE_ID_TOKEN: "true"
+      GF_AUTH_GENERIC_OAUTH_JWK_SET_URL: https://oidc-lab.test/jwks.json
+      SSL_CERT_FILE: /certs/ca.pem
+      GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP: "true"
+      # `groups` comes from the provider's allow list (client setting `groups = true`).
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(groups[*], 'editors') && 'Editor' || 'Viewer'"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ${TPA_DIR}/ca.pem:/certs/ca.pem:ro
+
+  gitea:
+    image: docker.gitea.com/gitea:29.0.0@sha256:33bc0c980fc8e4b4760f14b4c0beeed6c0539127f8c14d7b1a474091b54b2605
+    env_file: ["${TPA_DIR}/gitea.env"]
+    environment:
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__server__ROOT_URL: https://gitea.oidc-lab.test/
+      GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
+      GITEA__oauth2_client__USERNAME: email
+      GITEA__oauth2_client__OPENID_CONNECT_SCOPES: email
+      GITEA__oauth2_client__ACCOUNT_LINKING: disabled
+      GITEA__cron_0X2E_update_checker__ENABLED: "false"
+      # Gitea has no CA setting of its own: Go reads this file instead of the system store.
+      SSL_CERT_FILE: /certs/ca.pem
+    volumes:
+      - ${TPA_DIR}/ca.pem:/certs/ca.pem:ro
+
+networks:
+  default:
+    name: ${TPA_NETWORK:?run npm run apps:up}
+    external: true

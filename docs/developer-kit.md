@@ -16,6 +16,8 @@ stack, with the settings filled in for you. For what each program does, its sett
 Jump to: [Python](#python) or [TypeScript](#typescript). There is **no phone** anywhere on this page: your terminal plays
 the wallet. **Nothing here is for real users** ([Current limitations](#current-limitations)).
 
+Connecting an existing product instead of writing code? [third-party-apps.md](third-party-apps.md).
+
 ## Once: get ready
 
 You need Linux, Docker with Compose, Node 22 or newer with **npm 10 or newer** (`node -v`; Ubuntu 24.04's own `nodejs` package is too old), `git` and `curl`, about 2 GB of free disk

@@ -1,0 +1,30 @@
+# TLS front for the third-party apps lab. DEV ONLY: the certificate is made per run by `npm run apps:up`.
+{
+	admin off
+	auto_https off
+}
+
+(tls) {
+	tls /certs/tls.pem /certs/tls.key
+}
+
+https://oidc-lab.test {
+	import tls
+	# The provider shares the VTA container's network.
+	reverse_proxy vta:{$OIDC_PORT}
+}
+
+https://oauth2-proxy.oidc-lab.test {
+	import tls
+	reverse_proxy oauth2-proxy:4180
+}
+
+https://grafana.oidc-lab.test {
+	import tls
+	reverse_proxy grafana:3000
+}
+
+https://gitea.oidc-lab.test {
+	import tls
+	reverse_proxy gitea:3000
+}

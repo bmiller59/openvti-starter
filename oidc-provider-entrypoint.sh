@@ -61,6 +61,9 @@ TOML
   # The published port reaches the provider from the Docker bridge, not from 127.0.0.1: trust private ranges (dev only).
   sed -i 's|^trusted_proxies = \[\]|trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]|' "$CONFIG"
   printf '{"clientId":"app-1","secret":"%s","redirectUri":"%s"}\n' "$SECRET" "$RU" > "$DIR/client.json"
+  # Your own apps: extra [[clients]] tables from the host file named by OIDC_CLIENTS_FILE (digests only, no secrets; an
+  # empty mount when unset). Read on first boot only: after changing it, `npm run oidc:down && npm run oidc:up`.
+  [ ! -s /oidc-clients.toml ] || { printf '\n'; cat /oidc-clients.toml; } >> "$CONFIG"
   vti-oidc-provider check --config "$CONFIG"
 fi
 

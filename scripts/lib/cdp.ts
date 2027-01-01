@@ -30,11 +30,11 @@ export class Browser {
   private statuses = new Map<string, string>();
 
   /** `profile` is a user-data-dir that survives between launches (so localStorage does too). */
-  static async launch(chrome: string, profile: string, size = { width: 1100, height: 900 }): Promise<Browser> {
+  static async launch(chrome: string, profile: string, size = { width: 1100, height: 900 }, extraArgs: string[] = []): Promise<Browser> {
     const b = new Browser();
     b.proc = spawn(chrome, [
       "--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-      "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--window-size=${size.width},${size.height}`, "about:blank",
+      "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--window-size=${size.width},${size.height}`, ...extraArgs, "about:blank",
     ], { stdio: ["ignore", "ignore", "pipe"] });
     let stderr = "";
     b.proc.stderr?.on("data", (d) => { stderr = (stderr + String(d)).slice(-1500); });
@@ -59,6 +59,9 @@ export class Browser {
     return b;
   }
 
+  /** Also see every protocol event (method, params). */
+  onEvent?: (method: string, params: any) => void;
+
   private onMessage(m: any) {
     if (m.id && this.pending.has(m.id)) {
       const p = this.pending.get(m.id)!; this.pending.delete(m.id);
@@ -66,6 +69,7 @@ export class Browser {
       return;
     }
     const p = m.params;
+    if (m.method) this.onEvent?.(m.method, p);
     switch (m.method) {
       case "Runtime.consoleAPICalled": if (p.type === "error") this.problems.console.push(p.args.map((a: any) => a.value ?? a.description ?? "").join(" ")); break;
       case "Runtime.exceptionThrown": this.problems.exceptions.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text ?? "exception"); break;
